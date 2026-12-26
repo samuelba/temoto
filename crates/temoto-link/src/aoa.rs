@@ -14,6 +14,7 @@ use nusb::io::{EndpointRead, EndpointWrite};
 use nusb::transfer::{Bulk, ControlIn, ControlOut, ControlType, Direction, In, Out, Recipient};
 use nusb::{Device, DeviceInfo, ErrorKind};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::time::Instant;
 
 const GOOGLE: u16 = 0x18d1;
 /// Accessory mode, alone and together with USB debugging.
@@ -27,12 +28,16 @@ const START: u8 = 53;
 const STRINGS: [(u16, &str); 5] = [
     (0, "Samuel Bachmann"),
     (1, "Temoto"),
-    (2, "Your desktop's controls, at hand"),
+    // Android asks "Open Temoto to handle your desktop?"
+    (2, "your desktop"),
     (3, "1"),
     (4, "https://samuelba.dev/temoto"),
 ];
 
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long udev may take to let the user at a phone that just reappeared.
+const ALLOWED_WITHIN: Duration = Duration::from_secs(3);
+const ALLOWED_POLL: Duration = Duration::from_millis(50);
 const WRITE_SIZE: usize = 16 * 1024;
 const READS_IN_FLIGHT: usize = 16;
 
@@ -125,7 +130,7 @@ async fn send(device: &Device, request: u8, index: u16, data: &[u8]) -> Result<(
 
 /// Opens the byte stream to a phone in accessory mode.
 pub async fn open(info: &DeviceInfo) -> Result<AoaStream, AoaError> {
-    let device = info.open().await?;
+    let device = open_once_allowed(info).await?;
     // With USB debugging on, interface 1 is adb's.
     let interface = device.claim_interface(0).await?;
     let descriptor = interface.descriptor().ok_or(AoaError::Gone)?;
@@ -148,6 +153,18 @@ pub async fn open(info: &DeviceInfo) -> Result<AoaStream, AoaError> {
         output: output.writer(WRITE_SIZE),
         unfinished: false,
     })
+}
+
+async fn open_once_allowed(info: &DeviceInfo) -> Result<Device, AoaError> {
+    let deadline = Instant::now() + ALLOWED_WITHIN;
+    loop {
+        match info.open().await.map_err(AoaError::from) {
+            Err(AoaError::NotAllowed) if Instant::now() < deadline => {
+                tokio::time::sleep(ALLOWED_POLL).await;
+            }
+            opened => return opened,
+        }
+    }
 }
 
 /// The bytes to and from a phone in accessory mode.
