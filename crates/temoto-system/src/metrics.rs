@@ -1,0 +1,344 @@
+//! How busy and how warm the computer is.
+
+mod gpu;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use temoto_deck::Metric;
+
+use gpu::Gpu;
+
+/// The chips that measure the processor, the best first.
+const CPU_SENSORS: [&str; 5] = ["coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz"];
+/// When to look again for a sensor that was missing or stopped answering.
+const LOOK_AGAIN: Duration = Duration::from_secs(30);
+const HOT: f32 = 100.0;
+const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    /// From 0 to 1, for a bar or a graph.
+    pub fill: f32,
+    /// Such as "42 %" or "61 °C".
+    pub text: String,
+}
+
+impl Reading {
+    pub fn percent(fill: f32) -> Self {
+        let fill = if fill.is_finite() {
+            fill.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        Self {
+            fill,
+            text: format!("{:.0} %", fill * 100.0),
+        }
+    }
+
+    fn temperature(celsius: f32) -> Self {
+        Self {
+            fill: (celsius / HOT).clamp(0.0, 1.0),
+            text: format!("{celsius:.0} °C"),
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "shown with one decimal"
+    )]
+    fn memory(used: u64, total: u64) -> Self {
+        let share = if total == 0 {
+            0.0
+        } else {
+            used as f64 / total as f64
+        };
+        Self {
+            fill: share.clamp(0.0, 1.0) as f32,
+            text: format!("{:.1} GB", used as f64 / GIB),
+        }
+    }
+}
+
+/// Jiffies since the start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CpuTimes {
+    busy: u64,
+    total: u64,
+}
+
+/// Measures. Looks for sensors only once they are asked for, so that a laptop's graphics card
+/// can sleep when nobody watches it.
+#[derive(Debug)]
+pub struct Meter {
+    root: PathBuf,
+    cpu: Option<CpuTimes>,
+    cpu_sensor: Sensor<PathBuf>,
+    gpu: Sensor<Gpu>,
+}
+
+/// Found when it is first asked for. A driver can start late, or start anew.
+#[derive(Debug)]
+struct Sensor<T> {
+    found: Option<T>,
+    looked: Option<Instant>,
+}
+
+impl<T> Sensor<T> {
+    const UNKNOWN: Self = Self {
+        found: None,
+        looked: None,
+    };
+
+    fn read<R>(
+        &mut self,
+        find: impl FnOnce() -> Option<T>,
+        read: impl Fn(&T) -> Option<R>,
+    ) -> Option<R> {
+        if let Some(reading) = self.found.as_ref().and_then(&read) {
+            return Some(reading);
+        }
+        if self.looked.is_some_and(|at| at.elapsed() < LOOK_AGAIN) {
+            return None;
+        }
+        self.looked = Some(Instant::now());
+        self.found = find();
+        self.found.as_ref().and_then(read)
+    }
+}
+
+impl Default for Meter {
+    fn default() -> Self {
+        Self::at("/")
+    }
+}
+
+impl Meter {
+    fn at(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            cpu: None,
+            cpu_sensor: Sensor::UNKNOWN,
+            gpu: Sensor::UNKNOWN,
+        }
+    }
+
+    /// Reads one metric; blocks for a moment. Nothing when this computer cannot measure it, and
+    /// the first time for the processor's load, which is measured from one time to the next.
+    /// Batteries are read elsewhere.
+    pub fn read(&mut self, metric: &Metric) -> Option<Reading> {
+        match metric {
+            Metric::Cpu => self.load(),
+            Metric::CpuTemperature => self.cpu_temperature(),
+            Metric::Memory => {
+                memory(&std::fs::read_to_string(self.root.join("proc/meminfo")).ok()?)
+            }
+            Metric::Gpu => self.gpu(Gpu::load).map(Reading::percent),
+            Metric::GpuMemory => {
+                let (used, total) = self.gpu(Gpu::memory)?;
+                Some(Reading::memory(used, total))
+            }
+            Metric::GpuTemperature => self.gpu(Gpu::temperature).map(Reading::temperature),
+            Metric::Battery | Metric::DeviceBattery(_) | Metric::PhoneBattery => None,
+        }
+    }
+
+    fn load(&mut self) -> Option<Reading> {
+        let now = cpu_times(&std::fs::read_to_string(self.root.join("proc/stat")).ok()?)?;
+        let before = self.cpu.replace(now)?;
+        share(before, now).map(Reading::percent)
+    }
+
+    fn cpu_temperature(&mut self) -> Option<Reading> {
+        let chips = self.root.join("sys/class/hwmon");
+        self.cpu_sensor
+            .read(|| cpu_sensor(&chips), |sensor| millidegrees(sensor))
+            .map(Reading::temperature)
+    }
+
+    fn gpu<R>(&mut self, read: impl Fn(&Gpu) -> Option<R>) -> Option<R> {
+        let cards = self.root.join("sys/class/drm");
+        self.gpu.read(|| Gpu::find(&cards), read)
+    }
+}
+
+fn cpu_times(stat: &str) -> Option<CpuTimes> {
+    let numbers: Vec<u64> = stat
+        .lines()
+        .next()?
+        .strip_prefix("cpu ")?
+        .split_whitespace()
+        // Guests are counted among the first ones already.
+        .take(8)
+        .map_while(|number| number.parse().ok())
+        .collect();
+    let [_, _, _, idle, waiting, ..] = numbers[..] else {
+        return None;
+    };
+    let total = numbers.iter().sum();
+    Some(CpuTimes {
+        busy: total - idle - waiting,
+        total,
+    })
+}
+
+#[expect(clippy::cast_precision_loss, reason = "shown as whole percents")]
+fn share(before: CpuTimes, now: CpuTimes) -> Option<f32> {
+    let total = now.total.checked_sub(before.total)?;
+    let busy = now.busy.saturating_sub(before.busy);
+    (total > 0).then(|| busy as f32 / total as f32)
+}
+
+fn memory(meminfo: &str) -> Option<Reading> {
+    let bytes = |name: &str| -> Option<u64> {
+        let line = meminfo.lines().find_map(|line| line.strip_prefix(name))?;
+        let kib: u64 = line.split_whitespace().next()?.parse().ok()?;
+        Some(kib * 1024)
+    };
+    let total = bytes("MemTotal:")?;
+    Some(Reading::memory(
+        total.saturating_sub(bytes("MemAvailable:")?),
+        total,
+    ))
+}
+
+fn cpu_sensor(chips: &Path) -> Option<PathBuf> {
+    let chips: Vec<(String, PathBuf)> = std::fs::read_dir(chips)
+        .ok()?
+        .flatten()
+        .filter_map(|chip| {
+            let name = std::fs::read_to_string(chip.path().join("name")).ok()?;
+            Some((name.trim().to_owned(), chip.path().join("temp1_input")))
+        })
+        .collect();
+    CPU_SENSORS.iter().find_map(|wanted| {
+        chips
+            .iter()
+            .find(|(name, sensor)| name == wanted && sensor.exists())
+            .map(|(_, sensor)| sensor.clone())
+    })
+}
+
+#[expect(clippy::cast_precision_loss, reason = "temperatures are small")]
+fn millidegrees(sensor: &Path) -> Option<f32> {
+    let value: i32 = std::fs::read_to_string(sensor).ok()?.trim().parse().ok()?;
+    Some(value as f32 / 1000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(root: &Path, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_load_is_measured_between_two_readings() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut meter = Meter::at(folder.path());
+        write(
+            folder.path(),
+            &[("proc/stat", "cpu  100 0 100 700 100 0 0 0 50 0\n")],
+        );
+        assert_eq!(meter.read(&Metric::Cpu), None);
+        write(
+            folder.path(),
+            &[("proc/stat", "cpu  120 0 105 760 115 0 0 0 60 0\n")],
+        );
+        assert_eq!(meter.read(&Metric::Cpu).unwrap().text, "25 %");
+        assert_eq!(meter.read(&Metric::Cpu), None, "no time has passed");
+    }
+
+    #[test]
+    fn memory_in_use_leaves_out_caches() {
+        let folder = tempfile::tempdir().unwrap();
+        let info = "MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 25165824 kB\n";
+        write(folder.path(), &[("proc/meminfo", info)]);
+        let reading = Meter::at(folder.path()).read(&Metric::Memory).unwrap();
+        assert_eq!(
+            reading,
+            Reading {
+                fill: 0.25,
+                text: "8.0 GB".into()
+            }
+        );
+    }
+
+    #[test]
+    fn the_processor_is_told_from_other_sensors() {
+        let folder = tempfile::tempdir().unwrap();
+        write(
+            folder.path(),
+            &[
+                ("sys/class/hwmon/hwmon0/name", "acpitz\n"),
+                ("sys/class/hwmon/hwmon0/temp1_input", "27800\n"),
+                ("sys/class/hwmon/hwmon1/name", "nvme\n"),
+                ("sys/class/hwmon/hwmon1/temp1_input", "50000\n"),
+                ("sys/class/hwmon/hwmon2/name", "k10temp\n"),
+                ("sys/class/hwmon/hwmon2/temp1_input", "61250\n"),
+            ],
+        );
+        let reading = Meter::at(folder.path()).read(&Metric::CpuTemperature);
+        assert_eq!(reading.unwrap().text, "61 °C");
+    }
+
+    #[test]
+    fn an_amd_card_is_read_from_its_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let card = "sys/class/drm/card1/device";
+        write(
+            folder.path(),
+            &[
+                (&format!("{card}/gpu_busy_percent"), "37\n"),
+                (&format!("{card}/mem_info_vram_used"), "2147483648\n"),
+                (&format!("{card}/mem_info_vram_total"), "8589934592\n"),
+                (&format!("{card}/hwmon/hwmon5/temp1_input"), "55000\n"),
+            ],
+        );
+        let gpu = Gpu::amd(&folder.path().join("sys/class/drm")).unwrap();
+        assert_eq!(gpu.load(), Some(0.37));
+        assert_eq!(gpu.memory(), Some((2_147_483_648, 8_589_934_592)));
+        assert_eq!(gpu.temperature(), Some(55.0));
+    }
+
+    #[test]
+    fn a_sensor_that_moved_is_found_again_after_a_while() {
+        let mut sensor = Sensor::UNKNOWN;
+        let mut read = |place: Option<u32>, answers: bool| {
+            sensor.read(|| place, |found| answers.then_some(*found))
+        };
+        assert_eq!(read(None, true), None);
+        assert_eq!(read(Some(1), true), None, "looked a moment ago");
+        let Some(before) = Instant::now().checked_sub(LOOK_AGAIN) else {
+            return;
+        };
+        sensor.looked = Some(before);
+        let mut read = |place: Option<u32>, answers: bool| {
+            sensor.read(|| place, |found| answers.then_some(*found))
+        };
+        assert_eq!(read(Some(1), true), Some(1));
+        assert_eq!(read(Some(2), true), Some(1), "found already");
+        assert_eq!(read(Some(2), false), None);
+    }
+
+    #[test]
+    fn what_cannot_be_measured_is_missing() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut meter = Meter::at(folder.path());
+        for metric in [
+            Metric::Cpu,
+            Metric::Memory,
+            Metric::CpuTemperature,
+            Metric::Battery,
+        ] {
+            assert_eq!(meter.read(&metric), None, "{metric:?}");
+        }
+    }
+}

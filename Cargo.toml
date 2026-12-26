@@ -14,6 +14,7 @@ authors = ["Samuel Bachmann <samuel.bachmann@gmail.com>"]
 temoto-deck = { path = "crates/temoto-deck" }
 temoto-link = { path = "crates/temoto-link" }
 temoto-protocol = { path = "crates/temoto-protocol" }
+temoto-system = { path = "crates/temoto-system" }
 temoto-ui = { path = "crates/temoto-ui" }
 anyhow = "1"
 iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "tokio", "canvas", "svg", "image-without-codecs", "advanced", "wayland", "x11", "web-colors"] }

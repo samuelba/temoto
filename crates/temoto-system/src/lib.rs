@@ -1,0 +1,12 @@
+//! What Temoto controls and measures on a Linux desktop. Everything here works without a phone,
+//! and nothing here knows about one.
+
+pub mod apps;
+pub mod art;
+pub mod audio;
+pub mod battery;
+pub mod icons;
+pub mod launch;
+pub mod media;
+pub mod metrics;
+mod picture;

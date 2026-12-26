@@ -75,7 +75,8 @@ pub enum Metric {
     GpuTemperature,
     /// The computer's own battery.
     Battery,
-    /// The battery of a device connected to the computer, by its `UPower` path.
+    /// The battery of a device connected to the computer, by its serial number, or by
+    /// its `UPower` path when it has none.
     DeviceBattery(String),
     /// The battery of the phone that shows the deck.
     PhoneBattery,
