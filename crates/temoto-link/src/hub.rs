@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::{fmt, io};
 
-use bytes::Bytes;
+pub use bytes::Bytes;
 use temoto_protocol::{BlobId, Frame, FromDesktop, FromPhone, Message as _};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};

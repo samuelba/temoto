@@ -1,0 +1,90 @@
+//! Starts the service with everything of the real desktop.
+
+use anyhow::Context as _;
+use temoto_link::hub::{Config, Hub};
+use temoto_link::network::DEFAULT_PORT;
+use temoto_system::audio::Audio;
+use temoto_system::media::Media;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::{mpsc, watch};
+use zbus::Connection;
+
+use super::request::Status;
+use super::running::{Parts, run};
+use crate::desktop::{ipc, tray};
+use crate::starter;
+use crate::storage::Storage;
+
+pub async fn serve() -> anyhow::Result<()> {
+    let bus = Connection::session()
+        .await
+        .context("Temoto needs a desktop session")?;
+    let (requests, asked) = mpsc::channel(32);
+    if !ipc::serve(&bus, requests.clone()).await? {
+        tracing::info!("Temoto runs already");
+        return Ok(());
+    }
+    let storage = Storage::of_user()?;
+    let deck = match storage.deck()? {
+        Some(deck) => deck,
+        None => starter::deck()?,
+    };
+    let devices = storage.devices()?;
+    let (hub, events) = Hub::start(Config {
+        identity: storage.identity()?,
+        name: computer(),
+        app: env!("CARGO_PKG_VERSION").to_owned(),
+        port: DEFAULT_PORT,
+        announce: true,
+        paired: devices.paired(),
+        usb: devices.serials(),
+    })
+    .await?;
+    tracing::info!(port = hub.port(), "ready for phones");
+    let (changes, changed) = watch::channel(Status::default());
+    tokio::spawn({
+        let shown = tray::show(bus.clone(), changed.clone(), requests);
+        async move {
+            if let Err(error) = shown.await {
+                tracing::warn!(%error, "no icon in the panel");
+            }
+        }
+    });
+    tokio::spawn(async move {
+        if let Err(error) = ipc::announce(bus, changed).await {
+            tracing::warn!(%error, "the editor will not notice changes");
+        }
+    });
+    let (mut terminated, mut interrupted) = (
+        signal(SignalKind::terminate())?,
+        signal(SignalKind::interrupt())?,
+    );
+    let parts = Parts {
+        storage,
+        deck,
+        devices,
+        hub,
+        events,
+        audio: Audio::start(),
+        media: Media::start(),
+        requests: asked,
+        changes,
+    };
+    run(parts, async move {
+        tokio::select! {
+            _ = terminated.recv() => {}
+            _ = interrupted.recv() => {}
+        }
+    })
+    .await;
+    Ok(())
+}
+
+/// What phones call this computer.
+fn computer() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .and_then(|name| Some(name.trim().split('.').next()?.to_owned()))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Linux".to_owned())
+}

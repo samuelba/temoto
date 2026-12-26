@@ -1,0 +1,272 @@
+//! Turns a profile of the deck into what a phone draws. What a component runs stays here.
+
+use temoto_deck::{
+    Component, Deck, IconSource, Kind, Metric, MetricView, Orientation, Profile, Rgb, VolumeControl,
+};
+use temoto_protocol as protocol;
+
+const ACCENT: Rgb = Rgb([0xe4, 0x57, 0x2e]);
+
+/// Finds what is not in the deck itself.
+pub trait Looks {
+    fn app_name(&self, id: &str) -> Option<String>;
+    /// The picture to send for an icon, unless it cannot be drawn.
+    fn icon(&self, source: &IconSource) -> Option<protocol::Icon>;
+}
+
+pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::Layout {
+    let pages = profile.pages.iter().map(|page| protocol::Page {
+        id: page.id.0,
+        name: page.name.clone(),
+        components: page
+            .placements
+            .iter()
+            .filter_map(|placement| {
+                let component = deck.component(placement.component)?;
+                let area = placement.area;
+                Some(protocol::Placed {
+                    id: component.id.0,
+                    area: protocol::Area {
+                        column: area.column,
+                        row: area.row,
+                        width: area.width,
+                        height: area.height,
+                    },
+                    control: control(&component.kind),
+                    face: face(component, looks),
+                })
+            })
+            .collect(),
+    });
+    protocol::Layout {
+        columns: profile.grid.columns(),
+        rows: profile.grid.rows(),
+        orientation: match profile.orientation {
+            Orientation::Portrait => protocol::Orientation::Portrait,
+            Orientation::Landscape => protocol::Orientation::Landscape,
+        },
+        light: profile.theme.light,
+        accent: profile.theme.accent.unwrap_or(ACCENT).to_string(),
+        pages: pages.collect(),
+    }
+}
+
+fn control(kind: &Kind) -> protocol::Control {
+    match kind {
+        Kind::Volume(control) => protocol::Control::Volume {
+            control: match control {
+                VolumeControl::Slider => protocol::VolumeControl::Slider,
+                VolumeControl::Up => protocol::VolumeControl::Up,
+                VolumeControl::Down => protocol::VolumeControl::Down,
+                VolumeControl::Mute => protocol::VolumeControl::Mute,
+            },
+        },
+        Kind::Microphone => protocol::Control::Microphone,
+        Kind::Media { .. } => protocol::Control::Media,
+        Kind::Clock { seconds, date } => protocol::Control::Clock {
+            seconds: *seconds,
+            date: *date,
+        },
+        Kind::Countdown { seconds } => protocol::Control::Countdown { seconds: *seconds },
+        Kind::Stopwatch => protocol::Control::Stopwatch,
+        Kind::App { .. } => protocol::Control::Button { confirm: false },
+        Kind::Command { confirm, .. } => protocol::Control::Button { confirm: *confirm },
+        Kind::System { metric, view } => {
+            let view = match view {
+                MetricView::Value => protocol::View::Value,
+                MetricView::Bar => protocol::View::Bar,
+                MetricView::Graph => protocol::View::Graph,
+            };
+            if *metric == Metric::PhoneBattery {
+                protocol::Control::PhoneBattery { view }
+            } else {
+                protocol::Control::Gauge { view }
+            }
+        }
+    }
+}
+
+fn face(component: &Component, looks: &impl Looks) -> protocol::Face {
+    let style = &component.style;
+    let label = style
+        .label
+        .clone()
+        .or_else(|| usual_label(&component.kind, looks))
+        .filter(|label| !style.hide_label && !label.is_empty());
+    let usual = usual_icon(&component.kind);
+    let icon = style
+        .icon
+        .as_ref()
+        .and_then(|icon| looks.icon(icon))
+        .or_else(|| looks.icon(usual.as_ref()?));
+    protocol::Face {
+        label,
+        icon,
+        background: style.background.map(|color| color.to_string()),
+        foreground: style.foreground.map(|color| color.to_string()),
+    }
+}
+
+fn usual_label(kind: &Kind, looks: &impl Looks) -> Option<String> {
+    let label = match kind {
+        Kind::App { id } => return Some(looks.app_name(id).unwrap_or_else(|| id.clone())),
+        Kind::System { metric, .. } => match metric {
+            Metric::Cpu | Metric::CpuTemperature => "CPU",
+            Metric::Memory => "RAM",
+            Metric::Gpu | Metric::GpuTemperature => "GPU",
+            Metric::GpuMemory => "VRAM",
+            Metric::Battery => "Battery",
+            Metric::DeviceBattery(_) => "Device",
+            Metric::PhoneBattery => "Phone",
+        },
+        _ => return None,
+    };
+    Some(label.to_owned())
+}
+
+pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
+    let name = match kind {
+        Kind::App { id } => return Some(IconSource::App(id.clone())),
+        Kind::Volume(VolumeControl::Slider | VolumeControl::Up) => "volume-2",
+        Kind::Volume(VolumeControl::Down) => "volume-1",
+        Kind::Volume(VolumeControl::Mute) => "volume-x",
+        Kind::Microphone => "mic",
+        Kind::Media { .. } => "eighth-notes",
+        Kind::Countdown { .. } => "hourglass",
+        Kind::Stopwatch => "timer",
+        Kind::Command { .. } => "terminal",
+        Kind::Clock { .. } => return None,
+        Kind::System { metric, .. } => match metric {
+            Metric::Cpu => "cpu",
+            Metric::CpuTemperature | Metric::GpuTemperature => "thermometer",
+            Metric::Memory | Metric::GpuMemory => "memory-stick",
+            Metric::Gpu => "gpu",
+            Metric::Battery => "battery",
+            Metric::DeviceBattery(_) => "bluetooth",
+            Metric::PhoneBattery => "smartphone",
+        },
+    };
+    Some(IconSource::Library(name.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use temoto_deck::{Area, Grid, Style};
+    use temoto_protocol::{Control, Hex};
+
+    use super::*;
+
+    /// Draws library icons, and those of one app.
+    struct Installed;
+
+    impl Looks for Installed {
+        fn app_name(&self, id: &str) -> Option<String> {
+            (id == "calc").then(|| "Calculator".to_owned())
+        }
+
+        fn icon(&self, source: &IconSource) -> Option<protocol::Icon> {
+            let (byte, tint) = match source {
+                IconSource::Library(name) => {
+                    (temoto_system::icons::library(name).map(|_| 1)?, true)
+                }
+                IconSource::App(id) => ((id == "calc").then_some(2)?, false),
+                IconSource::File(_) => return None,
+            };
+            let blob = Hex([byte; 16]);
+            Some(protocol::Icon { blob, tint })
+        }
+    }
+
+    fn shown(kind: Kind, style: Style) -> protocol::Placed {
+        let grid = Grid::new(4, 6).unwrap();
+        let (deck, profile) = Deck::new("Phone", grid, Orientation::Landscape).unwrap();
+        let (deck, component) = deck.add_component(kind, style).unwrap();
+        let page = deck.profiles[0].pages[0].id;
+        let area = Area::new(1, 2, 2, 3);
+        let deck = deck.place(profile, page, component, area).unwrap();
+        let layout = layout(&deck, &deck.profiles[0], &Installed);
+        assert_eq!((layout.columns, layout.rows), (4, 6));
+        assert_eq!(layout.orientation, protocol::Orientation::Landscape);
+        assert_eq!(layout.accent, "#e4572e");
+        layout.pages[0].components[0].clone()
+    }
+
+    #[test]
+    fn a_command_never_leaves_the_desktop() {
+        let kind = Kind::Command {
+            script: "reboot now".into(),
+            confirm: true,
+        };
+        let placed = shown(kind, Style::default());
+        assert_eq!(placed.control, Control::Button { confirm: true });
+        assert_eq!(placed.face.label, None);
+        assert!(!format!("{placed:?}").contains("reboot"));
+        let area = placed.area;
+        assert_eq!(
+            (area.column, area.row, area.width, area.height),
+            (1, 2, 2, 3)
+        );
+    }
+
+    #[test]
+    fn an_app_looks_like_itself_unless_styled() {
+        let app = || Kind::App { id: "calc".into() };
+        let plain = shown(app(), Style::default()).face;
+        assert_eq!(plain.label.as_deref(), Some("Calculator"));
+        assert!(!plain.icon.unwrap().tint);
+        let style = Style {
+            label: Some("Sums".into()),
+            icon: Some(IconSource::Library("play".into())),
+            background: Some(Rgb([1, 2, 3])),
+            ..Style::default()
+        };
+        let styled = shown(app(), style.clone()).face;
+        assert_eq!(styled.label.as_deref(), Some("Sums"));
+        assert!(styled.icon.unwrap().tint);
+        assert_eq!(styled.background.as_deref(), Some("#010203"));
+        let hidden = Style {
+            hide_label: true,
+            icon: Some(IconSource::File("/gone.png".into())),
+            ..style
+        };
+        let hidden = shown(app(), hidden).face;
+        assert_eq!(hidden.label, None);
+        assert!(!hidden.icon.unwrap().tint, "falls back to the app's own");
+    }
+
+    #[test]
+    fn every_kind_has_an_icon_that_exists() {
+        let metrics = [
+            Metric::Cpu,
+            Metric::CpuTemperature,
+            Metric::Memory,
+            Metric::Gpu,
+            Metric::GpuMemory,
+            Metric::GpuTemperature,
+            Metric::Battery,
+            Metric::DeviceBattery("/a".into()),
+            Metric::PhoneBattery,
+        ];
+        let system = metrics.map(|metric| Kind::System {
+            metric,
+            view: MetricView::Bar,
+        });
+        let volume = [
+            VolumeControl::Slider,
+            VolumeControl::Up,
+            VolumeControl::Down,
+            VolumeControl::Mute,
+        ]
+        .map(Kind::Volume);
+        let others = [
+            Kind::Microphone,
+            Kind::Media { player: None },
+            Kind::Countdown { seconds: 60 },
+            Kind::Stopwatch,
+        ];
+        for kind in system.into_iter().chain(volume).chain(others) {
+            let placed = shown(kind.clone(), Style::default());
+            assert!(placed.face.icon.is_some(), "{kind:?}");
+        }
+    }
+}

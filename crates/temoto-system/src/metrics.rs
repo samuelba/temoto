@@ -125,6 +125,11 @@ impl Meter {
         }
     }
 
+    /// The next load is measured from then on, not from the last time.
+    pub fn forget_load(&mut self) {
+        self.cpu = None;
+    }
+
     /// Reads one metric; blocks for a moment. Nothing when this computer cannot measure it, and
     /// the first time for the processor's load, which is measured from one time to the next.
     /// Batteries are read elsewhere.

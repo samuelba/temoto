@@ -1,0 +1,209 @@
+//! What Temoto keeps between runs: the deck, the devices, and the certificate phones know it by.
+
+mod store;
+
+use std::collections::BTreeSet;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use anyhow::Context as _;
+use serde::{Deserialize, Serialize};
+use temoto_deck::{Deck, ProfileId};
+use temoto_link::identity::{Fingerprint, Identity, IdentityPem};
+
+#[derive(Debug, Clone)]
+pub struct Storage {
+    settings: PathBuf,
+    data: PathBuf,
+}
+
+/// The phones that may connect, and those to use over USB.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Devices {
+    pub phones: Vec<PairedPhone>,
+    pub usb: Vec<UsbDevice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairedPhone {
+    /// In hexadecimal.
+    pub fingerprint: String,
+    pub name: String,
+    /// The first profile unless set, or when it was deleted.
+    #[serde(default)]
+    pub profile: Option<ProfileId>,
+    /// The screen in density-independent pixels, as last seen.
+    pub width: u16,
+    pub height: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsbDevice {
+    pub serial: String,
+    pub name: String,
+}
+
+impl Devices {
+    pub fn paired(&self) -> BTreeSet<Fingerprint> {
+        let phones = self.phones.iter();
+        phones
+            .filter_map(|phone| phone.fingerprint.parse().ok())
+            .collect()
+    }
+
+    pub fn serials(&self) -> BTreeSet<String> {
+        self.usb.iter().map(|usb| usb.serial.clone()).collect()
+    }
+
+    pub fn phone(&self, fingerprint: Fingerprint) -> Option<&PairedPhone> {
+        let fingerprint = fingerprint.to_string();
+        self.phones
+            .iter()
+            .find(|phone| phone.fingerprint == fingerprint)
+    }
+
+    /// Adds a phone, or replaces what was known about it.
+    #[must_use]
+    pub fn with_phone(&self, phone: PairedPhone) -> Self {
+        let mut devices = self.without_phone(&phone.fingerprint);
+        devices.phones.push(phone);
+        devices
+            .phones
+            .sort_by_key(|phone| phone.name.to_lowercase());
+        devices
+    }
+
+    #[must_use]
+    pub fn without_phone(&self, fingerprint: &str) -> Self {
+        let mut devices = self.clone();
+        devices
+            .phones
+            .retain(|phone| phone.fingerprint != fingerprint);
+        devices
+    }
+}
+
+impl Storage {
+    pub fn of_user() -> anyhow::Result<Self> {
+        let folders = directories::ProjectDirs::from("dev", "samuelba", "temoto")
+            .context("there is no home folder")?;
+        Ok(Self {
+            settings: folders.config_dir().to_owned(),
+            data: folders.data_dir().to_owned(),
+        })
+    }
+
+    /// Keeps everything in one folder.
+    pub fn at(folder: &Path) -> Self {
+        Self {
+            settings: folder.join("config"),
+            data: folder.join("data"),
+        }
+    }
+
+    pub fn deck(&self) -> io::Result<Option<Deck>> {
+        store::read(&self.deck_file(), |deck: &Deck| {
+            deck.validate().map_err(|error| error.to_string())
+        })
+    }
+
+    pub fn save_deck(&self, deck: &Deck) -> io::Result<()> {
+        store::save(&self.deck_file(), deck)
+    }
+
+    pub fn devices(&self) -> io::Result<Devices> {
+        store::read(&self.devices_file(), |_| Ok(())).map(Option::unwrap_or_default)
+    }
+
+    pub fn save_devices(&self, devices: &Devices) -> io::Result<()> {
+        store::save(&self.devices_file(), devices)
+    }
+
+    /// The certificate phones know this desktop by. A new one means that all must pair again.
+    pub fn identity(&self) -> anyhow::Result<Identity> {
+        let path = self.data.join("identity.pem");
+        if let Some(bytes) = store::bytes(&path)? {
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            let saved = IdentityPem {
+                certificate: text.clone(),
+                key: text,
+            };
+            match Identity::from_pem(&saved) {
+                Ok(identity) => return Ok(identity),
+                Err(error) => store::keep_aside(&path, &bytes, &error.to_string())?,
+            }
+        }
+        let (identity, pem) = Identity::generate()?;
+        store::write(&path, format!("{}{}", pem.certificate, pem.key))?;
+        Ok(identity)
+    }
+
+    fn deck_file(&self) -> PathBuf {
+        self.settings.join("deck.ron")
+    }
+
+    fn devices_file(&self) -> PathBuf {
+        self.settings.join("devices.ron")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use temoto_deck::{Grid, Orientation};
+
+    use super::*;
+
+    fn phone(fingerprint: &str, name: &str) -> PairedPhone {
+        PairedPhone {
+            fingerprint: fingerprint.repeat(32),
+            name: name.into(),
+            profile: None,
+            width: 400,
+            height: 800,
+        }
+    }
+
+    #[test]
+    fn the_certificate_stays_the_same() {
+        let folder = tempfile::tempdir().unwrap();
+        let storage = Storage::at(folder.path());
+        let first = storage.identity().unwrap().fingerprint();
+        assert_eq!(storage.identity().unwrap().fingerprint(), first);
+        std::fs::write(folder.path().join("data/identity.pem"), "broken").unwrap();
+        assert_ne!(storage.identity().unwrap().fingerprint(), first);
+    }
+
+    #[test]
+    fn the_deck_comes_back_unless_it_breaks_the_rules() {
+        let folder = tempfile::tempdir().unwrap();
+        let storage = Storage::at(folder.path());
+        assert_eq!(storage.deck().unwrap(), None);
+        let grid = Grid::new(4, 6).unwrap();
+        let (deck, _) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
+        storage.save_deck(&deck).unwrap();
+        assert_eq!(storage.deck().unwrap(), Some(deck.clone()));
+        let mut broken = deck;
+        broken.profiles.clear();
+        storage.save_deck(&broken).unwrap();
+        assert_eq!(storage.deck().unwrap(), None);
+    }
+
+    #[test]
+    fn a_phone_is_listed_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let storage = Storage::at(folder.path());
+        let devices = Devices::default()
+            .with_phone(phone("a1", "Tablet"))
+            .with_phone(phone("b2", "old name"))
+            .with_phone(phone("b2", "Phone"));
+        storage.save_devices(&devices).unwrap();
+        let devices = storage.devices().unwrap();
+        let names: Vec<_> = devices.phones.iter().map(|phone| &*phone.name).collect();
+        assert_eq!(names, ["Phone", "Tablet"]);
+        let fingerprint = "b2".repeat(32).parse().unwrap();
+        assert_eq!(devices.phone(fingerprint).unwrap().name, "Phone");
+        assert_eq!(devices.paired().len(), 2);
+        assert_eq!(devices.without_phone(&"b2".repeat(32)).paired().len(), 1);
+    }
+}

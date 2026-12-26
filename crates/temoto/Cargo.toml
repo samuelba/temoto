@@ -1,0 +1,38 @@
+[package]
+name = "temoto"
+description = "Turns an Android phone into a control deck for a Linux desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+directories = "6"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+qrcode = { version = "0.14", default-features = false }
+ron = "0.12"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+temoto-deck.workspace = true
+temoto-link.workspace = true
+temoto-protocol.workspace = true
+temoto-system.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zbus = { version = "6", default-features = false, features = ["tokio", "proxy", "service"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,7 @@
+//! Temoto on the desktop: the background service that phones connect to, and the ways to it.
+
+pub mod cli;
+pub mod desktop;
+pub mod service;
+pub mod starter;
+pub mod storage;

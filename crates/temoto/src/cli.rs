@@ -1,0 +1,209 @@
+//! The command line. Without a command, Temoto opens its editor.
+
+use std::io::{self, BufRead as _, IsTerminal as _, Write as _};
+
+use anyhow::{Context as _, bail};
+use clap::{Parser, Subcommand};
+use futures_util::StreamExt as _;
+use qrcode::QrCode;
+use qrcode::render::unicode::Dense1x2;
+use temoto_link::hub::usb_phones;
+use zbus::Connection;
+
+use crate::desktop::ipc::Client;
+use crate::desktop::{autostart, usb_rule};
+use crate::service;
+use crate::service::request::{Status, Way};
+use crate::storage::UsbDevice;
+
+/// Turns an Android phone into a control deck for this computer.
+#[derive(Debug, Parser)]
+#[command(name = "temoto", version)]
+pub struct Arguments {
+    /// Open the editor ready to pair a phone.
+    #[arg(long)]
+    pair: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Serve phones in the background.
+    Serve,
+    /// Show the paired phones and those on USB.
+    Status,
+    /// Pair a phone from this terminal.
+    Pair,
+    /// Use a phone over USB, or stop doing so.
+    Usb {
+        /// The serial number, as `temoto status` shows it.
+        serial: String,
+        #[arg(long)]
+        off: bool,
+    },
+    /// Let your user use the chosen phones over USB. Asks for the administrator's password.
+    UsbSetup {
+        /// Only show the rule.
+        #[arg(long)]
+        show: bool,
+    },
+    /// Start with the desktop session, or not.
+    Autostart {
+        #[arg(value_enum)]
+        state: Switch,
+    },
+    /// Stop the background service.
+    Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Switch {
+    On,
+    Off,
+}
+
+pub async fn run(arguments: Arguments) -> anyhow::Result<()> {
+    match arguments.command {
+        None => bail!("the editor is not built yet; see `temoto --help`"),
+        Some(Command::Serve) => service::start::serve().await,
+        Some(Command::Status) => status().await,
+        Some(Command::Pair) => pair().await,
+        Some(Command::Usb { serial, off }) => use_usb(serial, !off).await,
+        Some(Command::UsbSetup { show }) => usb_setup(show).await,
+        Some(Command::Autostart { state }) => Ok(autostart::set(state == Switch::On)?),
+        Some(Command::Quit) => Ok(client().await?.quit().await?),
+    }
+}
+
+async fn client() -> anyhow::Result<Client> {
+    let bus = Connection::session()
+        .await
+        .context("Temoto needs a desktop session")?;
+    Ok(Client::new(&bus).await?)
+}
+
+async fn status() -> anyhow::Result<()> {
+    let status = client().await?.status().await?;
+    let plugged = usb_phones().await?;
+    let mut out = io::stdout().lock();
+    if status.phones.is_empty() {
+        writeln!(out, "No phone is paired. Pair one with: temoto pair")?;
+    }
+    for phone in &status.phones {
+        let way = match phone.connected {
+            Some(Way::Network) => "connected over the network",
+            Some(Way::Usb) => "connected over USB",
+            None => "not connected",
+        };
+        writeln!(out, "{}: {way}", phone.name)?;
+    }
+    for phone in plugged {
+        let state = if status.usb_blocked.contains(&phone.serial) {
+            "on, but not allowed yet; run: temoto usb-setup"
+        } else if status.usb.iter().any(|usb| usb.serial == phone.serial) {
+            "on"
+        } else {
+            "off"
+        };
+        writeln!(out, "USB {} ({}): {state}", phone.serial, phone.name)?;
+    }
+    Ok(())
+}
+
+async fn pair() -> anyhow::Result<()> {
+    let client = client().await?;
+    let mut changes = client.changes().await?;
+    let known = client.status().await?.phones.len();
+    let code = QrCode::new(client.open_pairing().await?)?;
+    // Not every scanner reads inverted codes, and most terminals are dark: draw the light parts.
+    let picture = code
+        .render::<Dense1x2>()
+        .dark_color(Dense1x2::Light)
+        .light_color(Dense1x2::Dark)
+        .build();
+    println!("{picture}\nScan this with Temoto on your phone, or connect it and compare digits.");
+    let mut asked = None;
+    loop {
+        let status = client.status().await?;
+        if let Some(comparing) = &status.comparing
+            && asked.as_ref() != Some(comparing)
+        {
+            let question = format!("Does {} show {}? [y/N] ", comparing.name, comparing.digits);
+            let same = tokio::task::spawn_blocking(move || confirm(&question)).await??;
+            client.answer_digits(&comparing.digits, same).await?;
+            asked = Some(comparing.clone());
+        }
+        if !status.pairing && status.comparing.is_none() {
+            return ended(&status, known);
+        }
+        if changes.next().await.is_none() {
+            bail!("Temoto's service has stopped");
+        }
+    }
+}
+
+fn ended(status: &Status, known: usize) -> anyhow::Result<()> {
+    if status.phones.len() > known {
+        println!("Paired.");
+        Ok(())
+    } else {
+        bail!("no phone was paired");
+    }
+}
+
+fn confirm(question: &str) -> io::Result<bool> {
+    let mut out = io::stdout().lock();
+    write!(out, "{question}")?;
+    out.flush()?;
+    let mut line = String::new();
+    io::stdin().lock().read_line(&mut line)?;
+    Ok(matches!(line.trim(), "y" | "Y" | "yes"))
+}
+
+async fn use_usb(serial: String, on: bool) -> anyhow::Result<()> {
+    let client = client().await?;
+    let known = client.status().await?.usb;
+    let name = match known.into_iter().find(|usb| usb.serial == serial) {
+        Some(usb) => usb.name,
+        None => usb_phones()
+            .await?
+            .into_iter()
+            .find(|phone| phone.serial == serial)
+            .map(|phone| phone.name)
+            .context("no such phone is plugged in; see `temoto status`")?,
+    };
+    client.use_usb(&UsbDevice { serial, name }, on).await?;
+    Ok(())
+}
+
+async fn usb_setup(only_show: bool) -> anyhow::Result<()> {
+    let status = client().await?.status().await?;
+    if status.usb.is_empty() {
+        bail!("choose a phone first with: temoto usb SERIAL");
+    }
+    let rule = usb_rule::text(status.usb.iter().map(|usb| usb.serial.as_str()))?;
+    println!("{}:\n{rule}", usb_rule::PATH);
+    if only_show {
+        return Ok(());
+    }
+    let is_asked = io::stdin().is_terminal();
+    if is_asked && !confirm("Install this rule? [y/N] ")? {
+        return Ok(());
+    }
+    usb_rule::install(&rule)?;
+    println!("Installed. Your phone connects by itself now.");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory as _;
+
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_sound() {
+        Arguments::command().debug_assert();
+    }
+}

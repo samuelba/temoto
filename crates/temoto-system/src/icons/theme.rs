@@ -128,8 +128,14 @@ fn parse(index: &str) -> (Vec<String>, Vec<(String, u32)>) {
 
 /// The folder name of the theme that is set for the desktop.
 fn chosen() -> Option<String> {
-    let asked = Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
+    let asked = Command::new("timeout")
+        .args([
+            "2",
+            "gsettings",
+            "get",
+            "org.gnome.desktop.interface",
+            "icon-theme",
+        ])
         .output()
         .ok()
         .filter(|asked| asked.status.success())?;
