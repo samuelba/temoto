@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pairing_title">Pair your computer</string>
+    <string name="pairing_back">Back</string>
+    <string name="pairing_first">On your computer, start pairing in Temoto. It then shows a code.</string>
+    <string name="pairing_scan">Scan the code</string>
+    <string name="pairing_or">Or without the camera</string>
+    <string name="pairing_or_hint">Both screens show six digits to compare.</string>
+    <string name="pairing_on_usb">Computer on the USB cable</string>
+    <string name="pairing_searching">Looking for computers on this network</string>
+    <string name="pairing_address">Enter an address</string>
+    <string name="pairing_address_hint">For example 192.168.1.20</string>
+    <string name="pairing_address_wrong">This is not an address.</string>
+    <string name="pairing_connect">Connect</string>
+    <string name="pairing_cancel">Cancel</string>
+    <string name="pairing_connecting">Connecting</string>
+    <string name="pairing_compare">Does your computer show the same digits?</string>
+    <string name="pairing_compare_hint">If not, someone else may be answering. Then cancel.</string>
+    <string name="pairing_same">Yes, the same</string>
+    <string name="pairing_waiting">Now confirm on your computer</string>
+    <string name="pairing_done">Paired with %1$s</string>
+    <string name="pairing_failed">That did not work</string>
+    <string name="pairing_again">Try again</string>
+    <string name="pairing_failed_offer">This is not a code from Temoto.</string>
+    <string name="pairing_failed_unreachable">Your computer did not answer. Are both on the same network, or connected by cable? A firewall may block port 47810.</string>
+    <string name="pairing_failed_known">This computer already knows this phone. Remove the phone there first, or scan the code instead.</string>
+    <string name="pairing_failed_version">Temoto on this phone and on your computer do not fit together. Update both.</string>
+    <string name="pairing_failed_closed">Start pairing on your computer first.</string>
+    <string name="pairing_failed_expired">The code is too old. Start pairing on your computer again.</string>
+    <string name="pairing_failed_declined">It was declined on your computer.</string>
+    <string name="pairing_failed_busy">Your computer is pairing with another phone.</string>
+    <string name="pairing_aim">Point the camera at the code on your computer</string>
+    <string name="pairing_other_code">This is not a code from Temoto</string>
+    <string name="pairing_camera_needed">Temoto needs the camera to read the code. Pictures never leave this phone.</string>
+    <string name="pairing_allow_camera">Allow the camera</string>
+    <string name="pairing_no_camera">The camera cannot be used right now.</string>
+</resources>

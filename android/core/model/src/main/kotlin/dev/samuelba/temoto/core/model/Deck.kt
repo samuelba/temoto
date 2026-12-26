@@ -1,0 +1,79 @@
+package dev.samuelba.temoto.core.model
+
+@JvmInline
+value class ComponentId(val value: Long)
+
+@JvmInline
+value class PageId(val value: Long)
+
+/** The hash of a picture's content. */
+@JvmInline
+value class PictureId(val value: String)
+
+/** An opaque color. */
+@JvmInline
+value class Rgb(val value: Int) {
+    companion object {
+        /** Reads `#rrggbb`. */
+        fun parse(text: String): Rgb? =
+            text.takeIf(HEX::matches)?.let { Rgb(it.drop(1).toInt(16)) }
+
+        private val HEX = Regex("#[0-9a-fA-F]{6}")
+    }
+}
+
+/** What the desktop wants this phone to show. */
+data class Layout(
+    val columns: Int,
+    val rows: Int,
+    val orientation: Orientation,
+    val isLight: Boolean,
+    val accent: Rgb?,
+    val pages: List<Page>,
+)
+
+enum class Orientation { PORTRAIT, LANDSCAPE }
+
+data class Page(val id: PageId, val name: String, val components: List<Placed>)
+
+data class Placed(val id: ComponentId, val area: Area, val control: Control, val face: Face)
+
+/** In cells of the grid, counted from the top left. */
+data class Area(val column: Int, val row: Int, val width: Int, val height: Int)
+
+data class Face(
+    val label: String? = null,
+    val icon: Icon? = null,
+    val background: Rgb? = null,
+    val foreground: Rgb? = null,
+)
+
+/** [isTinted] pictures are a white shape to draw in the foreground color. */
+data class Icon(val picture: PictureId, val isTinted: Boolean)
+
+sealed interface Control {
+    data class Volume(val control: VolumeControl) : Control
+    data object Microphone : Control
+    data object Media : Control
+    data class Clock(val withSeconds: Boolean, val withDate: Boolean) : Control
+    data class Countdown(val seconds: Long) : Control
+    data object Stopwatch : Control
+    data class Button(val mustConfirm: Boolean) : Control
+    data class Gauge(val view: GaugeView) : Control
+    data class PhoneBattery(val view: GaugeView) : Control
+}
+
+enum class VolumeControl { SLIDER, UP, DOWN, MUTE }
+
+enum class GaugeView { VALUE, BAR, GRAPH }
+
+/** What the user did with a component; the desktop knows what that means. */
+sealed interface Gesture {
+    data object Tap : Gesture
+
+    /** From 0 to 1. */
+    data class Set(val value: Float) : Gesture
+    data object Previous : Gesture
+    data object PlayPause : Gesture
+    data object Next : Gesture
+}

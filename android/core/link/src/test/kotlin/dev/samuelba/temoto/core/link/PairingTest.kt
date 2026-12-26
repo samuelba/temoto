@@ -52,7 +52,7 @@ class PairingTest {
 
     @Test
     fun `names in place of addresses are left out`() {
-        listOf("evil.example.com", "face.de", "1.2.3", "").forEach {
+        listOf("evil.example.com", "face.de", "1.2.3", "999.1.1.1", "").forEach {
             val offer = Offer.parse(this["offer"].replace("192.168.1.20", it))
             assertNotNull(it, offer)
             assertEquals(it, listOf("fd00::20"), offer?.addresses)

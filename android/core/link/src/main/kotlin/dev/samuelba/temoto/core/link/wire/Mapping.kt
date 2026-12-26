@@ -1,0 +1,101 @@
+package dev.samuelba.temoto.core.link.wire
+
+import dev.samuelba.temoto.core.model.ActionStatus
+import dev.samuelba.temoto.core.model.Area
+import dev.samuelba.temoto.core.model.ComponentId
+import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.Face
+import dev.samuelba.temoto.core.model.GaugeView
+import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.Icon
+import dev.samuelba.temoto.core.model.Layout
+import dev.samuelba.temoto.core.model.Orientation
+import dev.samuelba.temoto.core.model.Page
+import dev.samuelba.temoto.core.model.PageId
+import dev.samuelba.temoto.core.model.PictureId
+import dev.samuelba.temoto.core.model.Placed
+import dev.samuelba.temoto.core.model.Refusal
+import dev.samuelba.temoto.core.model.Rgb
+import dev.samuelba.temoto.core.model.VolumeControl
+
+internal fun FromDesktop.Layout.toModel() = Layout(
+    columns = columns.coerceAtLeast(1),
+    rows = rows.coerceAtLeast(1),
+    orientation = when (orientation) {
+        WireOrientation.PORTRAIT -> Orientation.PORTRAIT
+        WireOrientation.LANDSCAPE -> Orientation.LANDSCAPE
+    },
+    isLight = light,
+    accent = Rgb.parse(accent),
+    pages = pages.map { page -> Page(PageId(page.id), page.name, page.components.map { it.toModel() }) },
+)
+
+private fun WirePlaced.toModel() = Placed(
+    id = ComponentId(id),
+    area = Area(area.column, area.row, area.width, area.height),
+    control = control.toModel(),
+    face = Face(
+        label = face.label,
+        icon = face.icon?.let { Icon(PictureId(it.blob), it.tint) },
+        background = face.background?.let(Rgb::parse),
+        foreground = face.foreground?.let(Rgb::parse),
+    ),
+)
+
+private fun WireControl.toModel(): Control = when (this) {
+    is WireControl.Volume -> Control.Volume(
+        when (control) {
+            WireVolumeControl.SLIDER -> VolumeControl.SLIDER
+            WireVolumeControl.UP -> VolumeControl.UP
+            WireVolumeControl.DOWN -> VolumeControl.DOWN
+            WireVolumeControl.MUTE -> VolumeControl.MUTE
+        },
+    )
+    WireControl.Microphone -> Control.Microphone
+    WireControl.Media -> Control.Media
+    is WireControl.Clock -> Control.Clock(withSeconds = seconds, withDate = date)
+    is WireControl.Countdown -> Control.Countdown(seconds)
+    WireControl.Stopwatch -> Control.Stopwatch
+    is WireControl.Button -> Control.Button(mustConfirm = confirm)
+    is WireControl.Gauge -> Control.Gauge(view.toModel())
+    is WireControl.PhoneBattery -> Control.PhoneBattery(view.toModel())
+}
+
+private fun WireView.toModel() = when (this) {
+    WireView.VALUE -> GaugeView.VALUE
+    WireView.BAR -> GaugeView.BAR
+    WireView.GRAPH -> GaugeView.GRAPH
+}
+
+internal fun WireState.toModel(): ComponentState = when (this) {
+    is WireState.Audio -> ComponentState.Audio(level.coerceIn(0f, 1f), muted)
+    is WireState.Media ->
+        ComponentState.Media(playing, title, artist, cover?.let(::PictureId), canPrevious, canNext)
+    is WireState.Gauge -> ComponentState.Gauge(fill.coerceIn(0f, 1f), text)
+    is WireState.Action -> ComponentState.Action(
+        when (status) {
+            WireActionStatus.IDLE -> ActionStatus.IDLE
+            WireActionStatus.RUNNING -> ActionStatus.RUNNING
+            WireActionStatus.DONE -> ActionStatus.DONE
+            WireActionStatus.FAILED -> ActionStatus.FAILED
+        },
+    )
+    WireState.Unavailable -> ComponentState.Unavailable
+}
+
+internal fun Gesture.toWire(): WireGesture = when (this) {
+    Gesture.Tap -> WireGesture.Tap
+    is Gesture.Set -> WireGesture.Set(value.coerceIn(0f, 1f))
+    Gesture.Previous -> WireGesture.Previous
+    Gesture.PlayPause -> WireGesture.PlayPause
+    Gesture.Next -> WireGesture.Next
+}
+
+internal fun WireRefusal.toModel() = when (this) {
+    WireRefusal.VERSION -> Refusal.VERSION
+    WireRefusal.NOT_PAIRED -> Refusal.NOT_PAIRED
+    WireRefusal.EXPIRED -> Refusal.EXPIRED
+    WireRefusal.DECLINED -> Refusal.DECLINED
+    WireRefusal.BUSY -> Refusal.BUSY
+}

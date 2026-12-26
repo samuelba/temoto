@@ -11,11 +11,12 @@ import java.io.IOException
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLSocket
+import kotlin.concurrent.thread
 
 internal class RefusedException(val reason: WireRefusal) : IOException("the desktop refused: $reason")
 
-/** Messages over an encrypted connection. One thread may read while another writes. */
-internal class DesktopWire(private val socket: SSLSocket) : AutoCloseable by socket {
+/** Messages over TLS, encrypted by [socket] and carried by [carrier]. One thread may read while another writes. */
+internal class DesktopWire(private val socket: SSLSocket, private val carrier: StreamSocket) : AutoCloseable {
 
     private val frames = FrameReader(socket.inputStream)
 
@@ -31,6 +32,22 @@ internal class DesktopWire(private val socket: SSLSocket) : AutoCloseable by soc
     fun hearMessage(): FromDesktop = when (val frame = hear()) {
         is Frame.Message -> frame.decode()
         is Frame.Blob -> throw IOException("a picture came at the wrong time")
+    }
+
+    /** How long nothing at all has come from the desktop. */
+    val silence get() = carrier.silence
+
+    /** Says goodbye if that works at once: over USB the desktop does not notice otherwise. Never blocks. */
+    override fun close() {
+        val goodbye = thread(name = "temoto-close", isDaemon = true) { runCatching { socket.close() } }
+        thread(name = "temoto-close", isDaemon = true) {
+            goodbye.join(GOODBYE_MILLIS)
+            carrier.close()
+        }
+    }
+
+    private companion object {
+        const val GOODBYE_MILLIS = 300L
     }
 }
 

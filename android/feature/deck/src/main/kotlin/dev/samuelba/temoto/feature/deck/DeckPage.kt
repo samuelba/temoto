@@ -1,0 +1,157 @@
+package dev.samuelba.temoto.feature.deck
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import dev.samuelba.temoto.core.designsystem.LocalPalette
+import dev.samuelba.temoto.core.model.Area
+import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.Layout
+import dev.samuelba.temoto.core.model.Page
+import dev.samuelba.temoto.core.model.Placed
+import dev.samuelba.temoto.core.model.VolumeControl
+import dev.samuelba.temoto.feature.deck.tile.ActionTile
+import dev.samuelba.temoto.feature.deck.tile.ClockTile
+import dev.samuelba.temoto.feature.deck.tile.CountdownTile
+import dev.samuelba.temoto.feature.deck.tile.GaugeTile
+import dev.samuelba.temoto.feature.deck.tile.MediaTile
+import dev.samuelba.temoto.feature.deck.tile.MicrophoneTile
+import dev.samuelba.temoto.feature.deck.tile.MuteTile
+import dev.samuelba.temoto.feature.deck.tile.SliderTile
+import dev.samuelba.temoto.feature.deck.tile.StepTile
+import dev.samuelba.temoto.feature.deck.tile.StopwatchTile
+import dev.samuelba.temoto.feature.deck.tile.TileFace
+import dev.samuelba.temoto.feature.deck.tile.tileFace
+
+private val EDGE = 12.dp
+private val GAP = 10.dp
+
+/** Cells are not stretched further than this when a deck is shown on a screen of another shape. */
+private const val MAX_RATIO = 1.8f
+
+/** Where the cells of a page are. */
+internal class CellGrid(width: Dp, height: Dp, columns: Int, rows: Int) {
+    private val cell: DpSize
+    private val left: Dp
+    private val top: Dp
+
+    init {
+        val full = DpSize((width + GAP) / columns - GAP, (height + GAP) / rows - GAP)
+        cell = DpSize(minOf(full.width, full.height * MAX_RATIO), minOf(full.height, full.width * MAX_RATIO))
+        left = (full.width - cell.width) * columns / 2
+        top = (full.height - cell.height) * rows / 2
+    }
+
+    fun x(area: Area): Dp = left + (cell.width + GAP) * area.column
+    fun y(area: Area): Dp = top + (cell.height + GAP) * area.row
+    fun size(area: Area) = DpSize(
+        (cell.width + GAP) * area.width - GAP,
+        (cell.height + GAP) * area.height - GAP,
+    )
+}
+
+@Composable
+internal fun DeckPage(
+    page: Page,
+    layout: Layout,
+    state: DeckUiState,
+    onEvent: (DeckEvent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.padding(EDGE)) {
+        if (page.components.isEmpty()) {
+            Text(
+                stringResource(R.string.deck_empty_page),
+                Modifier.align(Alignment.Center).padding(32.dp),
+                color = LocalPalette.current.muted,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
+        val grid = CellGrid(maxWidth, maxHeight, layout.columns, layout.rows)
+        page.components.forEach { placed ->
+            key(placed.id, placed.area) {
+                val size = grid.size(placed.area)
+                Component(
+                    placed,
+                    state,
+                    onEvent,
+                    size,
+                    Modifier.absoluteOffset(grid.x(placed.area), grid.y(placed.area)).size(size),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Component(
+    placed: Placed,
+    state: DeckUiState,
+    onEvent: (DeckEvent) -> Unit,
+    size: DpSize,
+    modifier: Modifier,
+) {
+    val face: TileFace = tileFace(placed.face, state.pictures, size)
+    val now = state.states[placed.id]
+    val onGesture = { gesture: Gesture -> onEvent(DeckEvent.Touched(placed, gesture)) }
+    val onTap = { onGesture(Gesture.Tap) }
+    val online = modifier.alpha(if (state.isConnected) 1f else 0.45f)
+    when (val control = placed.control) {
+        is Control.Volume -> {
+            val audio = now as? ComponentState.Audio
+            when (control.control) {
+                VolumeControl.SLIDER -> SliderTile(face, audio, onGesture, online)
+                VolumeControl.UP -> StepTile(face, audio, R.string.tile_volume_up, onTap, online)
+                VolumeControl.DOWN -> StepTile(face, audio, R.string.tile_volume_down, onTap, online)
+                VolumeControl.MUTE -> MuteTile(face, audio, onTap, online)
+            }
+        }
+        Control.Microphone -> MicrophoneTile(face, now as? ComponentState.Audio, onTap, online)
+        Control.Media -> {
+            val media = now as? ComponentState.Media
+            MediaTile(face, media, media?.cover?.let(state.pictures::get), onGesture, online)
+        }
+        is Control.Button -> ActionTile(face, now as? ComponentState.Action, onTap, online)
+        is Control.Gauge ->
+            GaugeTile(face, now as? ComponentState.Gauge, control.view, state.history[placed.id].orEmpty(), online)
+        is Control.PhoneBattery -> {
+            val battery = state.battery?.let {
+                ComponentState.Gauge(it.charge, stringResource(R.string.tile_percent, (it.charge * 100).toInt()))
+            }
+            GaugeTile(face, battery, control.view, state.history[placed.id].orEmpty(), modifier)
+        }
+        is Control.Clock -> ClockTile(face, control, modifier)
+        is Control.Countdown -> CountdownTile(
+            face,
+            total = control.millis,
+            run = state.runs[placed.id],
+            onToggle = { onEvent(DeckEvent.TimerToggled(placed)) },
+            onReset = { onEvent(DeckEvent.TimerReset(placed)) },
+            modifier,
+        )
+        Control.Stopwatch -> StopwatchTile(
+            face,
+            run = state.runs[placed.id],
+            onToggle = { onEvent(DeckEvent.TimerToggled(placed)) },
+            onReset = { onEvent(DeckEvent.TimerReset(placed)) },
+            modifier,
+        )
+    }
+}

@@ -1,0 +1,48 @@
+package dev.samuelba.temoto.feature.deck
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import dev.samuelba.temoto.core.model.Battery
+import dev.samuelba.temoto.core.model.ComponentId
+import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.Layout
+import dev.samuelba.temoto.core.model.LinkStatus
+import dev.samuelba.temoto.core.model.PageId
+import dev.samuelba.temoto.core.model.PictureId
+import dev.samuelba.temoto.core.model.Placed
+import dev.samuelba.temoto.core.model.Run
+import dev.samuelba.temoto.core.model.Settings
+
+@Immutable
+data class DeckUiState(
+    val status: LinkStatus = LinkStatus.Connecting,
+    val layout: Layout? = null,
+    val states: Map<ComponentId, ComponentState> = emptyMap(),
+    val pictures: Map<PictureId, ImageBitmap> = emptyMap(),
+    val runs: Map<ComponentId, Run> = emptyMap(),
+    /** What the graphs showed lately, the latest last. */
+    val history: Map<ComponentId, List<Float>> = emptyMap(),
+    val battery: Battery? = null,
+    val settings: Settings = Settings(),
+    /** The button that waits for the user to say that they mean it. */
+    val confirming: Placed? = null,
+) {
+    val isConnected get() = status is LinkStatus.Connected
+}
+
+sealed interface DeckEvent {
+    data class PageShown(val page: PageId) : DeckEvent
+    data class Touched(val component: Placed, val gesture: Gesture) : DeckEvent
+
+    /** Starts or pauses a countdown or stopwatch, or puts a countdown that ended back. */
+    data class TimerToggled(val component: Placed) : DeckEvent
+    data class TimerReset(val component: Placed) : DeckEvent
+    data object Confirmed : DeckEvent
+    data object Dismissed : DeckEvent
+}
+
+sealed interface DeckEffect {
+    /** A touch that no desktop heard. */
+    data object Unheard : DeckEffect
+}

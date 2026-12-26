@@ -22,6 +22,10 @@ internal object PhoneIdentity {
 
     fun fingerprint(): String = (load().getCertificate(ALIAS) as X509Certificate).fingerprint()
 
+    /** The next [load] makes another identity, which no desktop knows. */
+    @Synchronized
+    fun forget() = KeyStore.getInstance(PROVIDER).apply { load(null) }.deleteEntry(ALIAS)
+
     private fun generate() {
         val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))

@@ -1,71 +1,45 @@
 package dev.samuelba.temoto
 
-import android.content.Intent
-import android.hardware.usb.UsbManager
+import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.ui.Modifier
-import androidx.lifecycle.lifecycleScope
-import dev.samuelba.temoto.core.link.LinkTrial
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import dagger.hilt.android.AndroidEntryPoint
+import dev.samuelba.temoto.core.model.Orientation
 
-/** For now only tries the connection, over Wi-Fi with `--es desktop HOST:PORT`; the deck replaces this. */
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    private val lines = mutableStateListOf("Waiting for the desktop")
-    private var trial: Job? = null
+    private val bars by lazy { WindowInsetsControllerCompat(window, window.decorView) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.safeDrawingPadding()) { items(lines.reversed()) { Text(it) } }
-                }
-            }
-        }
-        connect()
+        setContent { Navigation(::onDeckShown, ::onDeckLeft) }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        connect()
-    }
-
-    private fun connect() {
-        if (trial?.isActive == true) return
-        val usb = getSystemService(UsbManager::class.java)
-        val address = intent.getStringExtra("desktop")
-        trial = lifecycleScope.launch(Dispatchers.IO) {
-            fun report(line: String) = runOnUiThread { lines += line }
-            while (isActive) {
-                val accessory = usb.accessoryList?.firstOrNull()?.takeIf(usb::hasPermission)
-                runCatching {
-                    when {
-                        address != null ->
-                            LinkTrial().overNetwork(address.substringBefore(':'), address.substringAfter(':').toInt(), ::report)
-                        accessory != null -> LinkTrial().overUsb(usb, accessory, ::report)
-                    }
-                }.onFailure { report("Ended: $it") }
-                delay(1_000)
-            }
+    private fun onDeckShown(orientation: Orientation?, keepScreenOn: Boolean) {
+        requestedOrientation = when (orientation) {
+            Orientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            Orientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            null -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        if (orientation == null) {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        if (keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
+
+    private fun onDeckLeft() = onDeckShown(orientation = null, keepScreenOn = false)
 }

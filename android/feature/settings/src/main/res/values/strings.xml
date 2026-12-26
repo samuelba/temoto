@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_computer">Computer</string>
+    <string name="settings_not_paired">Not paired</string>
+    <string name="settings_pair">Pair a computer</string>
+    <string name="settings_pair_other">Pair another computer</string>
+    <string name="settings_forget">Forget this computer</string>
+    <string name="settings_forget_question">Forget %1$s?</string>
+    <string name="settings_forget_hint">This phone then has to be paired again. Your pages stay on the computer.</string>
+    <string name="settings_forget_confirm">Forget</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_deck">Deck</string>
+    <string name="settings_haptics">Vibrate on touch</string>
+    <string name="settings_screen">Keep the screen on</string>
+    <string name="settings_screen_hint">While the deck is shown</string>
+    <string name="settings_sound">Sound when a countdown ends</string>
+    <string name="settings_sound_hint">Only while Temoto is open</string>
+    <string name="settings_edit_hint">Pages and components are arranged in Temoto on your computer.</string>
+    <string name="settings_version">Temoto %1$s</string>
+</resources>

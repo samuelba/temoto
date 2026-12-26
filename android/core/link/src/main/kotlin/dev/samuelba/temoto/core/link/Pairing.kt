@@ -53,7 +53,8 @@ internal class Offer(val desktop: String, val secret: String, val port: Int, val
         /** Only numbers, so that a forged code cannot make the phone look up a name. */
         private fun isAddress(text: String) = IPV4.matches(text) || IPV6.matches(text)
 
-        private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+        private const val OCTET = """(25[0-5]|2[0-4]\d|1?\d?\d)"""
+        private val IPV4 = Regex("""$OCTET(\.$OCTET){3}""")
         private val IPV6 = Regex("""[0-9a-fA-F:.]*:[0-9a-fA-F:.]*""")
     }
 }

@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -27,6 +28,7 @@ val fixtures = rootDir.resolve("../protocol/fixtures")
 tasks.withType<Test>().configureEach {
     inputs.dir(fixtures).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("temoto.fixtures", fixtures.path)
+    maxParallelForks = 2
 }
 
 dependencies {
@@ -34,8 +36,10 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
 
-    testImplementation(libs.junit)
+    testImplementation(project(":core:testing"))
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }

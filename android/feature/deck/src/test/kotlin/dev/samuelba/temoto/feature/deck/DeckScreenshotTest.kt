@@ -1,0 +1,220 @@
+package dev.samuelba.temoto.feature.deck
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toBitmap
+import dev.samuelba.temoto.core.model.ActionStatus
+import dev.samuelba.temoto.core.model.Area
+import dev.samuelba.temoto.core.model.Battery
+import dev.samuelba.temoto.core.model.ComponentId
+import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.GaugeView
+import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.Layout
+import dev.samuelba.temoto.core.model.LinkStatus
+import dev.samuelba.temoto.core.model.PictureId
+import dev.samuelba.temoto.core.model.Refusal
+import dev.samuelba.temoto.core.model.Run
+import dev.samuelba.temoto.core.model.VolumeControl
+import dev.samuelba.temoto.core.model.Way
+import dev.samuelba.temoto.feature.deck.tile.LocalNow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import kotlin.math.sin
+import dev.samuelba.temoto.core.designsystem.R as Design
+
+private const val PHONE = "w393dp-h851dp-xhdpi"
+private const val PHONE_TURNED = "w851dp-h393dp-land-xhdpi"
+private const val TABLET = "w800dp-h1280dp-hdpi"
+private const val TABLET_TURNED = "w1280dp-h800dp-land-hdpi"
+
+/** Draws the deck into `build/screenshots`, to be looked at, and touches it. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = PHONE)
+class DeckScreenshotTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val now = 1_766_779_800_000L
+    private val events = mutableListOf<DeckEvent>()
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+
+    private fun icon(drawable: Int): ImageBitmap =
+        checkNotNull(ContextCompat.getDrawable(context, drawable)).toBitmap(144, 144).asImageBitmap()
+
+    private val pictures by lazy {
+        mapOf(
+            "volume" to Design.drawable.ic_volume_2,
+            "mic" to Design.drawable.ic_mic,
+            "timer" to Design.drawable.ic_rotate_ccw,
+            "monitor" to Design.drawable.ic_monitor,
+            "usb" to Design.drawable.ic_usb,
+        ).entries.associate { (name, drawable) -> PictureId(name) to icon(drawable) } +
+            (PictureId("cover") to createBitmap(64, 64).apply { eraseColor(0xFF3B6E8F.toInt()) }.asImageBitmap())
+    }
+
+    private val home = arrayOf(
+        placed(1, Control.Clock(withSeconds = false, withDate = true), Area(0, 0, 4, 1)),
+        placed(2, Control.Media, Area(0, 1, 4, 2)),
+        placed(3, Control.Volume(VolumeControl.SLIDER), Area(0, 3, 1, 4), icon = "volume"),
+        placed(4, Control.Microphone, Area(1, 3, 3, 2), icon = "mic"),
+        placed(5, Control.Countdown(300), Area(1, 5, 2, 2), icon = "timer"),
+        placed(6, Control.Stopwatch, Area(3, 5, 1, 2), icon = "timer"),
+    )
+    private val zoo = arrayOf(
+        placed(11, Control.Gauge(GaugeView.GRAPH), Area(0, 0, 4, 2), "CPU", "monitor"),
+        placed(12, Control.Gauge(GaugeView.BAR), Area(0, 2, 2, 1), "RAM", "monitor"),
+        placed(13, Control.PhoneBattery(GaugeView.BAR), Area(2, 2, 2, 1), "Phone", "monitor"),
+        placed(14, Control.Gauge(GaugeView.VALUE), Area(0, 3, 2, 1), "GPU", "monitor"),
+        placed(15, Control.Gauge(GaugeView.VALUE), Area(2, 3, 1, 1), "VRAM", "monitor"),
+        placed(16, Control.Media, Area(3, 3, 1, 1)),
+        placed(17, Control.Button(false), Area(0, 4, 1, 1), "Files", "monitor", 0x2F6FED),
+        placed(18, Control.Button(false), Area(1, 4, 1, 1), "Terminal", "monitor"),
+        placed(19, Control.Button(true), Area(2, 4, 1, 1), "Backup everything", "usb", 0xFFC861),
+        placed(20, Control.Button(false), Area(3, 4, 1, 1), icon = "usb"),
+        placed(21, Control.Volume(VolumeControl.DOWN), Area(0, 5, 1, 1), icon = "volume"),
+        placed(22, Control.Volume(VolumeControl.MUTE), Area(1, 5, 1, 1), icon = "volume"),
+        placed(23, Control.Volume(VolumeControl.SLIDER), Area(2, 5, 2, 1), icon = "volume"),
+        placed(24, Control.Media, Area(0, 6, 3, 1)),
+        placed(25, Control.Microphone, Area(3, 6, 1, 1), icon = "mic"),
+    )
+
+    private fun state(layout: Layout) = DeckUiState(
+        status = LinkStatus.Connected(Way.USB),
+        layout = layout,
+        pictures = pictures,
+        states = buildMap {
+            val media = ComponentState.Media(true, "Clair de lune", "Claude Debussy", PictureId("cover"), true, true)
+            put(2, media)
+            put(3, ComponentState.Audio(0.42f, isMuted = false))
+            put(4, ComponentState.Audio(1f, isMuted = false))
+            put(11, ComponentState.Gauge(0.4f, "38 %"))
+            put(12, ComponentState.Gauge(0.62f, "19.8 GB"))
+            put(14, ComponentState.Gauge(0.5f, "54 °C"))
+            put(15, ComponentState.Gauge(0.3f, "4.2 GB"))
+            put(16, media)
+            put(17, ComponentState.Action(ActionStatus.DONE))
+            put(18, ComponentState.Action(ActionStatus.RUNNING))
+            put(19, ComponentState.Action(ActionStatus.FAILED))
+            put(21, ComponentState.Audio(0.42f, isMuted = true))
+            put(22, ComponentState.Audio(0.42f, isMuted = true))
+            put(23, ComponentState.Audio(0.42f, isMuted = false))
+            put(24, media.copy(canNext = false, isPlaying = false))
+            put(25, ComponentState.Audio(1f, isMuted = true))
+        }.mapKeys { (id, _) -> ComponentId(id.toLong()) },
+        runs = mapOf(
+            ComponentId(5) to Run(startedAt = now - 95_000),
+            ComponentId(6) to Run(startedAt = null, collected = 754_000),
+        ),
+        history = mapOf(ComponentId(11) to List(48) { 0.4f + 0.25f * sin(it / 4f) }),
+        battery = Battery(charge = 0.8f, isCharging = false),
+    )
+
+    /** The clock never stands still, so the test moves it by hand. */
+    private fun show(state: DeckUiState) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, events::add, {}, {}) }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+    }
+
+    private fun shoot(name: String, state: DeckUiState) {
+        show(state)
+        val directory = File("build/screenshots").apply { mkdirs() }
+        val picture = compose.onRoot().captureToImage().asAndroidBitmap()
+        File(directory, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun home() = shoot("phone_home", state(layout(*home)))
+
+    @Test
+    fun zoo() = shoot("phone_zoo", state(layout(*zoo)))
+
+    @Test
+    fun light() = shoot("phone_light", state(layout(*home, isLight = true)))
+
+    @Test
+    fun offline() = shoot("phone_offline", state(layout(*home)).copy(status = LinkStatus.Connecting))
+
+    @Test
+    fun confirm() = shoot("phone_confirm", state(layout(*zoo)).copy(confirming = zoo[8]))
+
+    @Test
+    fun `not paired`() = shoot("phone_not_paired", DeckUiState(status = LinkStatus.NotPaired))
+
+    @Test
+    fun refused() = shoot("phone_refused", DeckUiState(status = LinkStatus.Refused(Refusal.NOT_PAIRED)))
+
+    @Test
+    @Config(qualifiers = PHONE_TURNED)
+    fun `phone turned`() = shoot("phone_turned", state(layout(*home)))
+
+    @Test
+    @Config(qualifiers = TABLET)
+    fun tablet() = shoot("tablet", state(layout(*zoo)))
+
+    @Test
+    @Config(qualifiers = TABLET_TURNED)
+    fun `tablet turned`() = shoot("tablet_turned", state(layout(*home)))
+
+    @Test
+    fun `touches say what was meant`() {
+        show(state(layout(*home)).copy(runs = emptyMap()))
+        compose.onNodeWithContentDescription("Microphone").performClick()
+        compose.onNodeWithContentDescription("Next").performClick()
+        compose.onNodeWithContentDescription("Countdown").performClick()
+        compose.onNodeWithContentDescription("Stopwatch").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(
+            listOf(
+                DeckEvent.Touched(home[3], Gesture.Tap),
+                DeckEvent.Touched(home[1], Gesture.Next),
+                DeckEvent.TimerToggled(home[4]),
+                DeckEvent.TimerReset(home[5]),
+            ),
+            events.filterNot { it is DeckEvent.PageShown },
+        )
+    }
+
+    @Test
+    fun `the slider follows the finger from where it was`() {
+        show(state(layout(*home)))
+        compose.onNodeWithContentDescription("Volume").performTouchInput {
+            swipe(center, center.copy(y = center.y - height / 4f), durationMillis = 300)
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        val said = events.mapNotNull { ((it as? DeckEvent.Touched)?.gesture as? Gesture.Set)?.value }
+        assertTrue("$said", said.isNotEmpty() && said.first() < 0.55f && said.last() in 0.55f..0.68f)
+        compose.onNodeWithContentDescription("Volume").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(DeckEvent.Touched(home[2], Gesture.Tap), events.last())
+    }
+}

@@ -1,0 +1,53 @@
+package dev.samuelba.temoto.feature.settings
+
+import app.cash.turbine.test
+import dev.samuelba.temoto.core.model.PairedDesktop
+import dev.samuelba.temoto.core.model.Settings
+import dev.samuelba.temoto.core.testing.FakeDesktopRepository
+import dev.samuelba.temoto.core.testing.FakePairingRepository
+import dev.samuelba.temoto.core.testing.FakeSettingsRepository
+import dev.samuelba.temoto.core.testing.MainDispatcherRule
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class SettingsViewModelTest {
+
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private val settings = FakeSettingsRepository()
+    private val pairing = FakePairingRepository()
+    private val model by lazy {
+        val desktops = FakeDesktopRepository(PairedDesktop("ab", "Workshop", emptyList()))
+        SettingsViewModel(settings, pairing, desktops)
+    }
+
+    @Test
+    fun `switches are stored`() {
+        model.onEvent(SettingsEvent.HapticsChanged(false))
+        model.onEvent(SettingsEvent.KeepScreenOnChanged(false))
+        model.onEvent(SettingsEvent.CountdownSoundChanged(false))
+        assertEquals(Settings(haptics = false, keepScreenOn = false, countdownSound = false), settings.settings.value)
+    }
+
+    @Test
+    fun `the computer is forgotten only after asking`() = runTest {
+        model.state.test {
+            assertEquals("Workshop", expectMostRecentItem().desktop)
+            model.onEvent(SettingsEvent.ForgetAsked)
+            assertTrue(awaitItem().isForgetting)
+            model.onEvent(SettingsEvent.ForgetCancelled)
+            assertFalse(awaitItem().isForgetting)
+            assertFalse(pairing.isForgotten)
+            model.onEvent(SettingsEvent.ForgetAsked)
+            awaitItem()
+            model.onEvent(SettingsEvent.ForgetConfirmed)
+            assertFalse(awaitItem().isForgetting)
+            assertTrue(pairing.isForgotten)
+        }
+    }
+}

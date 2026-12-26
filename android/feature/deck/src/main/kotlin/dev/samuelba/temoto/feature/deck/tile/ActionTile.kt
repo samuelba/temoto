@@ -1,0 +1,53 @@
+package dev.samuelba.temoto.feature.deck.tile
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import dev.samuelba.temoto.core.designsystem.LocalPalette
+import dev.samuelba.temoto.core.model.ActionStatus
+import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.feature.deck.R
+import dev.samuelba.temoto.core.designsystem.R as Design
+
+/** Starts an app or a command, and shows in its corner how that goes. */
+@Composable
+internal fun ActionTile(face: TileFace, state: ComponentState.Action?, onTap: () -> Unit, modifier: Modifier) {
+    val status = state?.status ?: ActionStatus.IDLE
+    val description = when (status) {
+        ActionStatus.IDLE -> null
+        ActionStatus.RUNNING -> R.string.tile_running
+        ActionStatus.DONE -> R.string.tile_done
+        ActionStatus.FAILED -> R.string.tile_failed
+    }?.let { stringResource(it) }
+    val action = TileAction(face.label ?: stringResource(R.string.deck_run), description, onClick = onTap)
+    Tile(face, action, modifier) {
+        PictureAndText(face) { side -> FaceIcon(face, side) }
+        val corner = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp)
+        val palette = LocalPalette.current
+        when (status) {
+            ActionStatus.IDLE -> Unit
+            ActionStatus.RUNNING -> CircularProgressIndicator(corner, face.foreground, strokeWidth = 2.dp)
+            ActionStatus.DONE -> Icon(
+                painterResource(Design.drawable.ic_check),
+                null,
+                corner.background(palette.success, CircleShape).padding(2.dp),
+                palette.background,
+            )
+            ActionStatus.FAILED -> Icon(
+                painterResource(Design.drawable.ic_x),
+                null,
+                corner.background(palette.danger, CircleShape).padding(2.dp),
+                palette.onAccent,
+            )
+        }
+    }
+}
