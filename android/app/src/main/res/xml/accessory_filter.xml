@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The strings the desktop sends, in crates/temoto-link/src/aoa.rs. -->
+<resources>
+    <usb-accessory manufacturer="Samuel Bachmann" model="Temoto" version="1" />
+</resources>
