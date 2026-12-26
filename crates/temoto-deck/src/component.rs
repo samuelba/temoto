@@ -1,0 +1,197 @@
+//! The things a deck can show.
+
+use std::fmt;
+use std::path::PathBuf;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+use crate::grid::Size;
+
+/// Names a component for as long as it exists; never used again after it is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ComponentId(pub u32);
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Component {
+    pub id: ComponentId,
+    pub kind: Kind,
+    #[serde(default)]
+    pub style: Style,
+}
+
+/// What a component does. Only the desktop knows these; a phone learns how to draw a component,
+/// not what it runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    Volume(VolumeControl),
+    Microphone,
+    /// Controls the player with this MPRIS name, or the one used last.
+    Media {
+        player: Option<String>,
+    },
+    Clock {
+        seconds: bool,
+        date: bool,
+    },
+    Countdown {
+        seconds: u32,
+    },
+    Stopwatch,
+    /// Starts the app with this desktop file ID, such as `org.gnome.Calculator`.
+    App {
+        id: String,
+    },
+    Command {
+        /// Passed to `sh -c`.
+        script: String,
+        /// Whether the phone asks before running it.
+        confirm: bool,
+    },
+    System {
+        metric: Metric,
+        view: MetricView,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum VolumeControl {
+    /// Drag to set, tap to mute.
+    #[default]
+    Slider,
+    Up,
+    Down,
+    Mute,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Metric {
+    Cpu,
+    CpuTemperature,
+    Memory,
+    Gpu,
+    GpuMemory,
+    GpuTemperature,
+    /// The computer's own battery.
+    Battery,
+    /// The battery of a device connected to the computer, by its `UPower` path.
+    DeviceBattery(String),
+    /// The battery of the phone that shows the deck.
+    PhoneBattery,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum MetricView {
+    Value,
+    #[default]
+    Bar,
+    Graph,
+}
+
+impl Kind {
+    /// The size a component gets when it is first put on a page.
+    pub fn default_size(&self) -> Size {
+        let (width, height) = match self {
+            Self::Volume(VolumeControl::Slider) => (1, 2),
+            Self::Media { .. }
+            | Self::Clock { .. }
+            | Self::System {
+                view: MetricView::Graph,
+                ..
+            } => (2, 1),
+            _ => (1, 1),
+        };
+        Size { width, height }
+    }
+}
+
+/// How a component looks. What is left out follows the theme, or the app it starts.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Style {
+    pub label: Option<String>,
+    pub hide_label: bool,
+    pub icon: Option<IconSource>,
+    pub background: Option<Rgb>,
+    pub foreground: Option<Rgb>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum IconSource {
+    /// An app's own icon, by desktop file ID.
+    App(String),
+    /// An icon of the bundled library, by name.
+    Library(String),
+    File(PathBuf),
+}
+
+/// An opaque color, saved as `#rrggbb`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Rgb(pub [u8; 3]);
+
+impl fmt::Display for Rgb {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [red, green, blue] = self.0;
+        write!(f, "#{red:02x}{green:02x}{blue:02x}")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a color looks like #e4572e")]
+pub struct BadColor;
+
+impl FromStr for Rgb {
+    type Err = BadColor;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let digits = text.strip_prefix('#').ok_or(BadColor)?;
+        if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(BadColor);
+        }
+        let value = u32::from_str_radix(digits, 16).map_err(|_| BadColor)?;
+        let [_, red, green, blue] = value.to_be_bytes();
+        Ok(Self([red, green, blue]))
+    }
+}
+
+impl TryFrom<String> for Rgb {
+    type Error = BadColor;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<Rgb> for String {
+    fn from(color: Rgb) -> Self {
+        color.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_read_back() {
+        let shu = Rgb([0xe4, 0x57, 0x2e]);
+        assert_eq!(shu.to_string(), "#e4572e");
+        assert_eq!("#E4572E".parse(), Ok(shu));
+        for odd in ["", "e4572e", "#e4572", "#e4572eff", "#gggggg", "#ééé"] {
+            assert_eq!(odd.parse::<Rgb>(), Err(BadColor), "{odd}");
+        }
+    }
+
+    #[test]
+    fn sliders_start_tall_and_media_wide() {
+        let size = |kind: Kind| {
+            let size = kind.default_size();
+            (size.width, size.height)
+        };
+        assert_eq!(size(Kind::Volume(VolumeControl::Slider)), (1, 2));
+        assert_eq!(size(Kind::Media { player: None }), (2, 1));
+        assert_eq!(size(Kind::Microphone), (1, 1));
+    }
+}

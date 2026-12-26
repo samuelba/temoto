@@ -1,0 +1,54 @@
+package dev.samuelba.temoto.core.link.wire
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.floatOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Reads and writes the messages the desktop's tests use, so the two sides cannot drift apart. */
+class FixturesTest {
+
+    private fun fixture(name: String) = File(System.getProperty("temoto.fixtures"), name).readText()
+
+    /** Numbers by value: one side writes `1` where the other writes `1.0`. */
+    private fun normalized(element: JsonElement): Any? = when (element) {
+        is JsonObject -> element.mapValues { normalized(it.value) }
+        is JsonArray -> element.map(::normalized)
+        JsonNull -> null
+        is JsonPrimitive -> if (element.isString) element.content else element.floatOrNull ?: element.content
+    }
+
+    private fun <T> check(name: String, serializer: KSerializer<T>): List<T> {
+        val text = fixture(name)
+        val list = ListSerializer(serializer)
+        val messages = WireJson.decodeFromString(list, text)
+        assertEquals(
+            normalized(WireJson.parseToJsonElement(text)),
+            normalized(WireJson.encodeToJsonElement(list, messages)),
+        )
+        return messages
+    }
+
+    @Test
+    fun `what phones say matches the fixtures`() {
+        val messages = check("from_phone.json", FromPhone.serializer())
+        assertEquals(PROTOCOL_VERSION, (messages.first() as FromPhone.Hello).version)
+    }
+
+    @Test
+    fun `what the desktop says matches the fixtures`() {
+        val messages = check("from_desktop.json", FromDesktop.serializer())
+        assertEquals(PROTOCOL_VERSION, (messages.first() as FromDesktop.Welcome).version)
+        val layout = messages.filterIsInstance<FromDesktop.Layout>().single()
+        assertEquals("Grüezi", layout.pages.first().components.first().face.label)
+        assertTrue(layout.pages.last().components.isEmpty())
+    }
+}

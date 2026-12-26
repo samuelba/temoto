@@ -1,0 +1,281 @@
+//! Checks the messages against `protocol/fixtures`, which the Android app's tests read too.
+//! After changing a message on purpose, run with `UPDATE_FIXTURES=1`.
+
+use std::path::PathBuf;
+
+use serde_json::Value;
+use temoto_protocol::{
+    ActionStatus, Area, BlobId, ComponentState, Control, Face, FromDesktop, FromPhone, Gesture,
+    Icon, Layout, MAX_MESSAGE, MAX_WANTED, Orientation, Page, Placed, State, VERSION, View,
+    VolumeControl,
+};
+
+fn from_phone() -> Vec<FromPhone> {
+    let touched = |component, gesture| FromPhone::Touched { component, gesture };
+    vec![
+        FromPhone::Hello {
+            version: VERSION,
+            app: "0.1.0".into(),
+            device: "Pixel 6".into(),
+            width: 411,
+            height: 914,
+        },
+        FromPhone::PageShown { page: 2 },
+        touched(1, Gesture::Tap),
+        touched(1, Gesture::Set { value: 0.5.into() }),
+        touched(2, Gesture::Previous),
+        touched(2, Gesture::PlayPause),
+        touched(2, Gesture::Next),
+        FromPhone::WantBlobs {
+            ids: [BlobId([0xab; 16])].into(),
+        },
+        FromPhone::Pong { id: 7 },
+    ]
+}
+
+fn states() -> Vec<State> {
+    let action = |status| State::Action { status };
+    vec![
+        State::Audio {
+            level: 0.25.into(),
+            muted: false,
+        },
+        State::Media {
+            playing: true,
+            title: "Song".into(),
+            artist: "Artist".into(),
+            cover: Some(BlobId([0xcd; 16])),
+            can_previous: false,
+            can_next: true,
+        },
+        State::Media {
+            playing: false,
+            title: String::new(),
+            artist: String::new(),
+            cover: None,
+            can_previous: false,
+            can_next: false,
+        },
+        State::Gauge {
+            fill: 0.5.into(),
+            text: "61 °C".into(),
+        },
+        action(ActionStatus::Idle),
+        action(ActionStatus::Running),
+        action(ActionStatus::Done),
+        action(ActionStatus::Failed),
+        State::Unavailable,
+    ]
+}
+
+fn from_desktop() -> Vec<FromDesktop> {
+    let controls = [
+        Control::Volume {
+            control: VolumeControl::Slider,
+        },
+        Control::Volume {
+            control: VolumeControl::Up,
+        },
+        Control::Volume {
+            control: VolumeControl::Down,
+        },
+        Control::Volume {
+            control: VolumeControl::Mute,
+        },
+        Control::Microphone,
+        Control::Media,
+        Control::Clock {
+            seconds: true,
+            date: false,
+        },
+        Control::Countdown { seconds: 300 },
+        Control::Stopwatch,
+        Control::Button { confirm: true },
+        Control::Gauge { view: View::Value },
+        Control::Gauge { view: View::Bar },
+        Control::Gauge { view: View::Graph },
+        Control::PhoneBattery { view: View::Bar },
+    ];
+    let faces = [
+        Face {
+            label: Some("Grüezi".into()),
+            icon: Some(Icon {
+                blob: BlobId([0xab; 16]),
+                tint: true,
+            }),
+            background: Some("#1d2027".into()),
+            foreground: Some("#e6e8ee".into()),
+        },
+        Face::default(),
+    ];
+    let components = (0_u8..)
+        .zip(controls)
+        .map(|(index, control)| Placed {
+            id: u32::from(index) + 1,
+            area: Area {
+                column: index % 4,
+                row: index / 4,
+                width: 1,
+                height: 1,
+            },
+            control,
+            face: faces[usize::from(index != 0)].clone(),
+        })
+        .collect();
+    vec![
+        FromDesktop::Welcome {
+            version: VERSION,
+            app: "0.1.0".into(),
+            desktop: "fedora".into(),
+        },
+        FromDesktop::Layout(Layout {
+            columns: 4,
+            rows: 6,
+            orientation: Orientation::Portrait,
+            light: false,
+            accent: "#e4572e".into(),
+            pages: vec![
+                Page {
+                    id: 100,
+                    name: "Main".into(),
+                    components,
+                },
+                Page {
+                    id: 101,
+                    name: String::new(),
+                    components: vec![],
+                },
+            ],
+        }),
+        FromDesktop::States {
+            states: (1..)
+                .zip(states())
+                .map(|(component, state)| ComponentState { component, state })
+                .collect(),
+        },
+        FromDesktop::Ping { id: 7 },
+    ]
+}
+
+fn path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../protocol/fixtures")
+        .join(name)
+}
+
+fn check<T>(name: &str, messages: &[T])
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+{
+    let path = path(name);
+    let written = serde_json::to_value(messages).unwrap();
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        let text = serde_json::to_string_pretty(&written).unwrap() + "\n";
+        std::fs::write(&path, text).unwrap();
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), written);
+    assert_eq!(serde_json::from_str::<Vec<T>>(&text).unwrap(), messages);
+}
+
+#[test]
+fn what_phones_say_matches_the_fixtures() {
+    check("from_phone.json", &from_phone());
+}
+
+#[test]
+fn what_the_desktop_says_matches_the_fixtures() {
+    check("from_desktop.json", &from_desktop());
+}
+
+#[test]
+fn fields_a_newer_side_adds_are_ignored() {
+    let ping = FromDesktop::from_json(br#"{"type":"ping","id":7,"later":true}"#).unwrap();
+    assert_eq!(ping, FromDesktop::Ping { id: 7 });
+    assert!(FromPhone::from_json(br#"{"type":"run","script":"reboot"}"#).is_err());
+}
+
+#[test]
+fn odd_numbers_never_break_a_message() {
+    for (value, sent) in [
+        (f32::NAN, 0.0),
+        (f32::INFINITY, 0.0),
+        (-5.0, 0.0),
+        (1.5, 1.0),
+    ] {
+        let state = State::Gauge {
+            fill: value.into(),
+            text: String::new(),
+        };
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(json["fill"], sent, "{value}");
+    }
+    let far = br#"{"type":"touched","component":1,"gesture":{"type":"set","value":1e9}}"#;
+    let gesture = Gesture::Set { value: 1.0.into() };
+    assert_eq!(
+        FromPhone::from_json(far).unwrap(),
+        FromPhone::Touched {
+            component: 1,
+            gesture
+        }
+    );
+}
+
+#[test]
+fn a_phone_cannot_ask_for_endless_pictures() {
+    let ask = |ids: Vec<BlobId>| {
+        let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        let json = serde_json::json!({ "type": "want_blobs", "ids": ids });
+        FromPhone::from_json(json.to_string().as_bytes())
+    };
+    let same = ask(vec![BlobId([1; 16]); MAX_WANTED]).unwrap();
+    assert_eq!(
+        same,
+        FromPhone::WantBlobs {
+            ids: [BlobId([1; 16])].into()
+        }
+    );
+    assert!(ask(vec![BlobId([1; 16]); MAX_WANTED + 1]).is_err());
+}
+
+/// The limits of `temoto-deck`: 20 pages of 16 by 16 cells, and labels of 64 characters.
+#[test]
+fn the_largest_layout_fits_a_message() {
+    let color = Some("#e4572e".to_owned());
+    let text = "😀".repeat(64);
+    let placed = Placed {
+        id: u32::MAX,
+        area: Area {
+            column: 15,
+            row: 15,
+            width: 16,
+            height: 16,
+        },
+        control: Control::Volume {
+            control: VolumeControl::Slider,
+        },
+        face: Face {
+            label: Some(text.clone()),
+            icon: Some(Icon {
+                blob: BlobId([0xff; 16]),
+                tint: false,
+            }),
+            background: color.clone(),
+            foreground: color,
+        },
+    };
+    let page = Page {
+        id: u32::MAX,
+        name: text,
+        components: vec![placed; 16 * 16],
+    };
+    let layout = FromDesktop::Layout(Layout {
+        columns: 16,
+        rows: 16,
+        orientation: Orientation::Landscape,
+        light: false,
+        accent: "#e4572e".into(),
+        pages: vec![page; 20],
+    });
+    assert!(serde_json::to_vec(&layout).unwrap().len() < MAX_MESSAGE);
+}

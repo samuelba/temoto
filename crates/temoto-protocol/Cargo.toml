@@ -1,0 +1,23 @@
+[package]
+name = "temoto-protocol"
+description = "What Temoto's desktop and phones tell each other"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+bytes = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio-util = { version = "0.7", features = ["codec"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

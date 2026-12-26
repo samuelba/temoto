@@ -1,0 +1,16 @@
+//! What a deck consists of: a library of components, and profiles whose pages place them on a
+//! grid. Nothing here does I/O. Changes return a new value and leave the old one as it was, so
+//! the editor's undo only has to keep the old values.
+
+mod component;
+mod deck;
+mod grid;
+
+pub use component::{
+    Component, ComponentId, IconSource, Kind, Metric, MetricView, Rgb, Style, VolumeControl,
+};
+pub use deck::{
+    Deck, DeckError, MAX_PAGES, MAX_TEXT, Orientation, Page, PageId, Placement, Profile, ProfileId,
+    Theme,
+};
+pub use grid::{Area, Grid, GridError, Size};

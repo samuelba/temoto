@@ -1,0 +1,294 @@
+use super::*;
+use crate::component::VolumeControl;
+
+struct Fixture {
+    deck: Deck,
+    profile: ProfileId,
+    page: PageId,
+    volume: ComponentId,
+    mic: ComponentId,
+}
+
+fn fixture() -> Fixture {
+    let grid = Grid::new(4, 6).unwrap();
+    let (deck, profile) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
+    let page = deck.profiles[0].pages[0].id;
+    let (deck, volume) = deck
+        .add_component(Kind::Volume(VolumeControl::Slider), Style::default())
+        .unwrap();
+    let (deck, mic) = deck
+        .add_component(Kind::Microphone, Style::default())
+        .unwrap();
+    let deck = deck
+        .place(profile, page, volume, Area::new(0, 0, 1, 2))
+        .unwrap();
+    Fixture {
+        deck,
+        profile,
+        page,
+        volume,
+        mic,
+    }
+}
+
+fn areas(deck: &Deck, page: usize) -> Vec<Area> {
+    deck.profiles[0].pages[page]
+        .placements
+        .iter()
+        .map(|placement| placement.area)
+        .collect()
+}
+
+#[test]
+fn components_never_overlap_or_leave_the_page() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        mic,
+        ..
+    } = fixture();
+    let place = |area| deck.place(profile, page, mic, area);
+    assert_eq!(
+        place(Area::new(0, 1, 1, 1)),
+        Err(GridError::Occupied.into())
+    );
+    assert_eq!(place(Area::new(4, 0, 1, 1)), Err(GridError::Outside.into()));
+    assert!(place(Area::new(1, 0, 1, 1)).is_ok());
+}
+
+#[test]
+fn a_component_may_grow_over_its_own_cells_only() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        volume,
+        mic,
+    } = fixture();
+    let deck = deck
+        .place(profile, page, mic, Area::new(2, 0, 1, 1))
+        .unwrap();
+    let grown = deck
+        .arrange(profile, page, volume, Area::new(0, 1, 2, 3))
+        .unwrap();
+    assert_eq!(areas(&grown, 0)[0], Area::new(0, 1, 2, 3));
+    assert_eq!(
+        deck.arrange(profile, page, volume, Area::new(0, 0, 3, 1)),
+        Err(GridError::Occupied.into())
+    );
+}
+
+#[test]
+fn a_change_leaves_the_old_deck_alone() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        volume,
+        ..
+    } = fixture();
+    let before = deck.clone();
+    let after = deck.take_off(profile, page, volume).unwrap();
+    assert_eq!(deck, before);
+    assert!(areas(&after, 0).is_empty());
+}
+
+#[test]
+fn taking_off_keeps_a_component_and_deleting_removes_it_everywhere() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        volume,
+        ..
+    } = fixture();
+    let (deck, more) = deck.add_page(profile, "More").unwrap();
+    let deck = deck
+        .place(profile, more, volume, Area::new(3, 3, 1, 1))
+        .unwrap();
+
+    let off = deck.take_off(profile, page, volume).unwrap();
+    assert!(off.component(volume).is_some());
+    assert_eq!(areas(&off, 1).len(), 1);
+
+    let gone = deck.delete_component(volume).unwrap();
+    assert!(gone.component(volume).is_none());
+    assert!(areas(&gone, 0).is_empty() && areas(&gone, 1).is_empty());
+}
+
+#[test]
+fn a_page_shows_a_component_once() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        volume,
+        ..
+    } = fixture();
+    assert_eq!(
+        deck.place(profile, page, volume, Area::new(2, 2, 1, 1)),
+        Err(DeckError::AlreadyShown)
+    );
+}
+
+#[test]
+fn a_smaller_grid_sends_what_does_not_fit_back_to_the_library() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        volume,
+        mic,
+    } = fixture();
+    let deck = deck
+        .place(profile, page, mic, Area::new(3, 5, 1, 1))
+        .unwrap();
+    let grid = Grid::new(3, 3).unwrap();
+    assert_eq!(deck.displaced_by(profile, grid), [(page, mic)]);
+    let small = deck
+        .set_grid(profile, grid, Orientation::Landscape)
+        .unwrap();
+    let shown: Vec<_> = small.profiles[0].pages[0]
+        .placements
+        .iter()
+        .map(|placement| placement.component)
+        .collect();
+    assert_eq!(shown, [volume]);
+    assert!(small.component(mic).is_some());
+    assert_eq!(small.validate(), Ok(()));
+}
+
+#[test]
+fn free_spots_skip_what_is_taken() {
+    let Fixture { deck, .. } = fixture();
+    let (page, grid) = (&deck.profiles[0].pages[0], deck.profiles[0].grid);
+    let spot = |width, height| page.free_spot(grid, Size { width, height });
+    assert_eq!(spot(1, 1), Some(Area::new(1, 0, 1, 1)));
+    assert_eq!(spot(4, 1), Some(Area::new(0, 2, 4, 1)));
+    assert_eq!(spot(4, 5), None);
+}
+
+#[test]
+fn the_last_page_and_profile_stay() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        ..
+    } = fixture();
+    assert_eq!(deck.delete_page(profile, page), Err(DeckError::LastPage));
+    assert_eq!(
+        deck.delete_page(profile, PageId(99)),
+        Err(DeckError::NoPage)
+    );
+    assert_eq!(deck.delete_profile(profile), Err(DeckError::LastProfile));
+}
+
+#[test]
+fn pages_keep_their_id_when_reordered() {
+    let Fixture {
+        deck,
+        profile,
+        page,
+        ..
+    } = fixture();
+    let (deck, second) = deck.add_page(profile, "Two").unwrap();
+    let order =
+        |deck: &Deck| -> Vec<_> { deck.profiles[0].pages.iter().map(|page| page.id).collect() };
+    let moved = deck.move_page(profile, second, 0).unwrap();
+    assert_eq!(order(&moved), [second, page]);
+    let back = moved.move_page(profile, second, 99).unwrap();
+    assert_eq!(order(&back), [page, second]);
+    let renamed = moved.rename_page(profile, second, "Media").unwrap();
+    assert_eq!(renamed.profiles[0].page(second).unwrap().name, "Media");
+    assert_eq!(
+        deck.move_page(profile, PageId(99), 0),
+        Err(DeckError::NoPage)
+    );
+}
+
+#[test]
+fn pages_and_text_are_limited() {
+    let Fixture { deck, profile, .. } = fixture();
+    let full = (1..MAX_PAGES).fold(deck.clone(), |deck, _| {
+        deck.add_page(profile, "").unwrap().0
+    });
+    assert_eq!(full.add_page(profile, ""), Err(DeckError::TooManyPages));
+    assert_eq!(full.validate(), Ok(()));
+
+    let label = |text: String| {
+        let style = Style {
+            label: Some(text),
+            ..Style::default()
+        };
+        deck.add_component(Kind::Stopwatch, style).map(|_| ())
+    };
+    assert_eq!(label("ü".repeat(MAX_TEXT)), Ok(()));
+    assert_eq!(label("ü".repeat(MAX_TEXT + 1)), Err(DeckError::BadText));
+    assert_eq!(label("two\nlines".into()), Err(DeckError::BadText));
+    assert_eq!(deck.rename_profile(profile, "a\0"), Err(DeckError::BadText));
+}
+
+#[test]
+fn ids_are_not_given_out_again() {
+    let Fixture { deck, mic, .. } = fixture();
+    let (deck, new) = deck
+        .delete_component(mic)
+        .unwrap()
+        .add_component(Kind::Stopwatch, Style::default())
+        .unwrap();
+    assert_ne!(new, mic);
+    assert_eq!(deck.validate(), Ok(()));
+
+    let mut spent = deck;
+    spent.next_id = u32::MAX;
+    assert_eq!(
+        spent.add_component(Kind::Stopwatch, Style::default()),
+        Err(DeckError::BadId)
+    );
+}
+
+#[test]
+fn a_saved_deck_reads_back_and_a_broken_one_is_noticed() {
+    let Fixture {
+        deck,
+        profile,
+        volume,
+        mic,
+        ..
+    } = fixture();
+    let text = ron::to_string(&deck).unwrap();
+    let read: Deck = ron::from_str(&text).unwrap();
+    assert_eq!(read, deck);
+    assert_eq!(read.validate(), Ok(()));
+
+    let broken = |change: fn(&mut Deck, ComponentId, ComponentId)| {
+        let mut deck = deck.clone();
+        change(&mut deck, volume, mic);
+        deck.validate()
+    };
+    assert_eq!(
+        broken(|deck, _, _| deck.library.clear()),
+        Err(DeckError::NoComponent)
+    );
+    assert_eq!(broken(|deck, _, _| deck.next_id = 1), Err(DeckError::BadId));
+    assert_eq!(
+        broken(|deck, _, _| deck.profiles.clear()),
+        Err(DeckError::LastProfile)
+    );
+    assert_eq!(
+        broken(|deck, _, _| deck.profiles[0].pages.clear()),
+        Err(DeckError::LastPage)
+    );
+    assert_eq!(
+        broken(
+            |deck, _, mic| deck.profiles[0].pages[0].placements.push(Placement {
+                component: mic,
+                area: Area::new(0, 0, 1, 1),
+            })
+        ),
+        Err(GridError::Occupied.into())
+    );
+    assert!(deck.profile(profile).is_some());
+}

@@ -1,0 +1,60 @@
+[
+  {
+    "app": "0.1.0",
+    "device": "Pixel 6",
+    "height": 914,
+    "type": "hello",
+    "version": 1,
+    "width": 411
+  },
+  {
+    "page": 2,
+    "type": "page_shown"
+  },
+  {
+    "component": 1,
+    "gesture": {
+      "type": "tap"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 1,
+    "gesture": {
+      "type": "set",
+      "value": 0.5
+    },
+    "type": "touched"
+  },
+  {
+    "component": 2,
+    "gesture": {
+      "type": "previous"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 2,
+    "gesture": {
+      "type": "play_pause"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 2,
+    "gesture": {
+      "type": "next"
+    },
+    "type": "touched"
+  },
+  {
+    "ids": [
+      "abababababababababababababababab"
+    ],
+    "type": "want_blobs"
+  },
+  {
+    "id": 7,
+    "type": "pong"
+  }
+]

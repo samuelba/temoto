@@ -1,0 +1,313 @@
+[
+  {
+    "app": "0.1.0",
+    "desktop": "fedora",
+    "type": "welcome",
+    "version": 1
+  },
+  {
+    "accent": "#e4572e",
+    "columns": 4,
+    "light": false,
+    "orientation": "portrait",
+    "pages": [
+      {
+        "components": [
+          {
+            "area": {
+              "column": 0,
+              "height": 1,
+              "row": 0,
+              "width": 1
+            },
+            "control": {
+              "control": "slider",
+              "type": "volume"
+            },
+            "face": {
+              "background": "#1d2027",
+              "foreground": "#e6e8ee",
+              "icon": {
+                "blob": "abababababababababababababababab",
+                "tint": true
+              },
+              "label": "Grüezi"
+            },
+            "id": 1
+          },
+          {
+            "area": {
+              "column": 1,
+              "height": 1,
+              "row": 0,
+              "width": 1
+            },
+            "control": {
+              "control": "up",
+              "type": "volume"
+            },
+            "face": {},
+            "id": 2
+          },
+          {
+            "area": {
+              "column": 2,
+              "height": 1,
+              "row": 0,
+              "width": 1
+            },
+            "control": {
+              "control": "down",
+              "type": "volume"
+            },
+            "face": {},
+            "id": 3
+          },
+          {
+            "area": {
+              "column": 3,
+              "height": 1,
+              "row": 0,
+              "width": 1
+            },
+            "control": {
+              "control": "mute",
+              "type": "volume"
+            },
+            "face": {},
+            "id": 4
+          },
+          {
+            "area": {
+              "column": 0,
+              "height": 1,
+              "row": 1,
+              "width": 1
+            },
+            "control": {
+              "type": "microphone"
+            },
+            "face": {},
+            "id": 5
+          },
+          {
+            "area": {
+              "column": 1,
+              "height": 1,
+              "row": 1,
+              "width": 1
+            },
+            "control": {
+              "type": "media"
+            },
+            "face": {},
+            "id": 6
+          },
+          {
+            "area": {
+              "column": 2,
+              "height": 1,
+              "row": 1,
+              "width": 1
+            },
+            "control": {
+              "date": false,
+              "seconds": true,
+              "type": "clock"
+            },
+            "face": {},
+            "id": 7
+          },
+          {
+            "area": {
+              "column": 3,
+              "height": 1,
+              "row": 1,
+              "width": 1
+            },
+            "control": {
+              "seconds": 300,
+              "type": "countdown"
+            },
+            "face": {},
+            "id": 8
+          },
+          {
+            "area": {
+              "column": 0,
+              "height": 1,
+              "row": 2,
+              "width": 1
+            },
+            "control": {
+              "type": "stopwatch"
+            },
+            "face": {},
+            "id": 9
+          },
+          {
+            "area": {
+              "column": 1,
+              "height": 1,
+              "row": 2,
+              "width": 1
+            },
+            "control": {
+              "confirm": true,
+              "type": "button"
+            },
+            "face": {},
+            "id": 10
+          },
+          {
+            "area": {
+              "column": 2,
+              "height": 1,
+              "row": 2,
+              "width": 1
+            },
+            "control": {
+              "type": "gauge",
+              "view": "value"
+            },
+            "face": {},
+            "id": 11
+          },
+          {
+            "area": {
+              "column": 3,
+              "height": 1,
+              "row": 2,
+              "width": 1
+            },
+            "control": {
+              "type": "gauge",
+              "view": "bar"
+            },
+            "face": {},
+            "id": 12
+          },
+          {
+            "area": {
+              "column": 0,
+              "height": 1,
+              "row": 3,
+              "width": 1
+            },
+            "control": {
+              "type": "gauge",
+              "view": "graph"
+            },
+            "face": {},
+            "id": 13
+          },
+          {
+            "area": {
+              "column": 1,
+              "height": 1,
+              "row": 3,
+              "width": 1
+            },
+            "control": {
+              "type": "phone_battery",
+              "view": "bar"
+            },
+            "face": {},
+            "id": 14
+          }
+        ],
+        "id": 100,
+        "name": "Main"
+      },
+      {
+        "components": [],
+        "id": 101,
+        "name": ""
+      }
+    ],
+    "rows": 6,
+    "type": "layout"
+  },
+  {
+    "states": [
+      {
+        "component": 1,
+        "state": {
+          "level": 0.25,
+          "muted": false,
+          "type": "audio"
+        }
+      },
+      {
+        "component": 2,
+        "state": {
+          "artist": "Artist",
+          "can_next": true,
+          "can_previous": false,
+          "cover": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "playing": true,
+          "title": "Song",
+          "type": "media"
+        }
+      },
+      {
+        "component": 3,
+        "state": {
+          "artist": "",
+          "can_next": false,
+          "can_previous": false,
+          "playing": false,
+          "title": "",
+          "type": "media"
+        }
+      },
+      {
+        "component": 4,
+        "state": {
+          "fill": 0.5,
+          "text": "61 °C",
+          "type": "gauge"
+        }
+      },
+      {
+        "component": 5,
+        "state": {
+          "status": "idle",
+          "type": "action"
+        }
+      },
+      {
+        "component": 6,
+        "state": {
+          "status": "running",
+          "type": "action"
+        }
+      },
+      {
+        "component": 7,
+        "state": {
+          "status": "done",
+          "type": "action"
+        }
+      },
+      {
+        "component": 8,
+        "state": {
+          "status": "failed",
+          "type": "action"
+        }
+      },
+      {
+        "component": 9,
+        "state": {
+          "type": "unavailable"
+        }
+      }
+    ],
+    "type": "states"
+  },
+  {
+    "id": 7,
+    "type": "ping"
+  }
+]
