@@ -25,6 +25,20 @@ internal sealed interface FromPhone {
         val height: Int,
     ) : FromPhone
 
+    /** Answers [FromDesktop.PairFirst] with what the QR code said. */
+    @Serializable
+    @SerialName("pair_with_secret")
+    class PairWithSecret(val secret: String) : FromPhone
+
+    /** Answers [FromDesktop.PairFirst] with the hash of a nonce; see `Pairing`. */
+    @Serializable
+    @SerialName("pair_with_code")
+    data class PairWithCode(val commitment: String) : FromPhone
+
+    @Serializable
+    @SerialName("pair_reveal")
+    data class PairReveal(val nonce: String) : FromPhone
+
     @Serializable
     @SerialName("page_shown")
     data class PageShown(val page: Long) : FromPhone
@@ -37,9 +51,10 @@ internal sealed interface FromPhone {
     @SerialName("want_blobs")
     data class WantBlobs(val ids: List<String>) : FromPhone
 
+    /** Said every few seconds, unasked; hearing nothing for a while means the connection broke. */
     @Serializable
-    @SerialName("pong")
-    data class Pong(val id: Long) : FromPhone
+    @SerialName("alive")
+    data object Alive : FromPhone
 }
 
 @Serializable
@@ -76,6 +91,18 @@ internal sealed interface FromDesktop {
     data class Welcome(val version: Int, val app: String, val desktop: String) : FromDesktop
 
     @Serializable
+    @SerialName("pair_first")
+    data object PairFirst : FromDesktop
+
+    @Serializable
+    @SerialName("pair_nonce")
+    data class PairNonce(val nonce: String) : FromDesktop
+
+    @Serializable
+    @SerialName("refused")
+    data class Refused(val reason: WireRefusal) : FromDesktop
+
+    @Serializable
     @SerialName("layout")
     data class Layout(
         val columns: Int,
@@ -91,8 +118,17 @@ internal sealed interface FromDesktop {
     data class States(val states: List<WireComponentState>) : FromDesktop
 
     @Serializable
-    @SerialName("ping")
-    data class Ping(val id: Long) : FromDesktop
+    @SerialName("alive")
+    data object Alive : FromDesktop
+}
+
+@Serializable
+internal enum class WireRefusal {
+    @SerialName("version") VERSION,
+    @SerialName("not_paired") NOT_PAIRED,
+    @SerialName("expired") EXPIRED,
+    @SerialName("declined") DECLINED,
+    @SerialName("busy") BUSY,
 }
 
 @Serializable

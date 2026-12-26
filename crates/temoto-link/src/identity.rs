@@ -7,6 +7,7 @@ use rcgen::{CertificateParams, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use sha2::{Digest as _, Sha256};
+use temoto_protocol::{BadHex, Hex};
 
 #[derive(Debug, thiserror::Error)]
 pub enum IdentityError {
@@ -18,21 +19,21 @@ pub enum IdentityError {
 
 /// SHA-256 of a certificate, by which a paired device is known.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Fingerprint([u8; 32]);
+pub struct Fingerprint(Hex<32>);
 
 impl Fingerprint {
     pub fn of(certificate: &CertificateDer<'_>) -> Self {
-        Self(Sha256::digest(certificate.as_ref()).into())
+        Self(Hex(Sha256::digest(certificate.as_ref()).into()))
     }
 
     pub const fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
+        &self.0.0
     }
 }
 
 impl fmt::Display for Fingerprint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+        self.0.fmt(f)
     }
 }
 
@@ -42,23 +43,11 @@ impl fmt::Debug for Fingerprint {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("a fingerprint is 64 hexadecimal digits")]
-pub struct BadFingerprint;
-
 impl FromStr for Fingerprint {
-    type Err = BadFingerprint;
+    type Err = BadHex;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(BadFingerprint);
-        }
-        let mut bytes = [0; 32];
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16)
-                .map_err(|_| BadFingerprint)?;
-        }
-        Ok(Self(bytes))
+        text.parse().map(Self)
     }
 }
 
@@ -141,7 +130,7 @@ mod tests {
         let fingerprint = identity.fingerprint();
         assert_eq!(fingerprint.to_string().parse(), Ok(fingerprint));
         for odd in ["", "ab", &"g".repeat(64), &"é".repeat(32)] {
-            assert_eq!(odd.parse::<Fingerprint>(), Err(BadFingerprint), "{odd}");
+            assert!(odd.parse::<Fingerprint>().is_err(), "{odd}");
         }
     }
 

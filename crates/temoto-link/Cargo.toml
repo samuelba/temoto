@@ -10,17 +10,26 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+if-addrs = "0.16"
+mdns-sd = { version = "0.23", default-features = false }
 nusb = { version = "0.2", features = ["tokio"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "aws_lc_rs", "pem"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "logging"] }
+serde_json.workspace = true
 sha2 = "0.11"
+subtle = "2"
+temoto-protocol.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+bytes = "1"
+tokio-util = { version = "0.7", features = ["codec", "rt"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 tracing.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
+tokio = { workspace = true, features = ["signal", "test-util"] }
 tracing-subscriber.workspace = true
 
 [lints]

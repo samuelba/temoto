@@ -17,15 +17,17 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
-import dev.samuelba.temoto.core.link.AccessoryTrial
+import dev.samuelba.temoto.core.link.LinkTrial
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** For now only tries the USB connection; the deck replaces this. */
+/** For now only tries the connection, over Wi-Fi with `--es desktop HOST:PORT`; the deck replaces this. */
 class MainActivity : ComponentActivity() {
 
-    private val lines = mutableStateListOf("Waiting for USB")
+    private val lines = mutableStateListOf("Waiting for the desktop")
     private var trial: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,26 +40,32 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        tryAccessory()
+        connect()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        tryAccessory()
+        setIntent(intent)
+        connect()
     }
 
-    private fun tryAccessory() {
-        val usb = getSystemService(UsbManager::class.java)
-        val accessory = usb.accessoryList?.firstOrNull() ?: return
+    private fun connect() {
         if (trial?.isActive == true) return
-        if (!usb.hasPermission(accessory)) {
-            lines += "Android has not allowed Temoto to use USB. Plug the cable in again and accept."
-            return
-        }
+        val usb = getSystemService(UsbManager::class.java)
+        val address = intent.getStringExtra("desktop")
         trial = lifecycleScope.launch(Dispatchers.IO) {
             fun report(line: String) = runOnUiThread { lines += line }
-            runCatching { AccessoryTrial(usb).run(accessory, ::report) }
-                .onFailure { report("Failed: $it") }
+            while (isActive) {
+                val accessory = usb.accessoryList?.firstOrNull()?.takeIf(usb::hasPermission)
+                runCatching {
+                    when {
+                        address != null ->
+                            LinkTrial().overNetwork(address.substringBefore(':'), address.substringAfter(':').toInt(), ::report)
+                        accessory != null -> LinkTrial().overUsb(usb, accessory, ::report)
+                    }
+                }.onFailure { report("Ended: $it") }
+                delay(1_000)
+            }
         }
     }
 }

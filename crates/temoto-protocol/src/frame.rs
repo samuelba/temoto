@@ -1,12 +1,11 @@
 //! Frames: a length, a kind, and either a JSON message or a picture.
 
-use std::fmt;
 use std::io;
-use std::str::FromStr;
 
 use bytes::{Buf as _, BufMut as _, Bytes, BytesMut};
-use serde::{Deserialize, Serialize};
 use tokio_util::codec::{Decoder, Encoder};
+
+use crate::hex::Hex;
 
 /// The largest message, in bytes. The largest layout a deck allows stays below.
 pub const MAX_MESSAGE: usize = 4 * 1024 * 1024;
@@ -19,56 +18,7 @@ const MESSAGE: u8 = 1;
 const BLOB: u8 = 2;
 
 /// Names a picture by its content, so a phone asks for each only once.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct BlobId(pub [u8; 16]);
-
-impl BlobId {
-    pub const LEN: usize = 16;
-}
-
-impl fmt::Display for BlobId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
-    }
-}
-
-impl fmt::Debug for BlobId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "BlobId({self})")
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("a picture's ID is 32 hexadecimal digits")]
-pub struct BadBlobId;
-
-impl FromStr for BlobId {
-    type Err = BadBlobId;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        if text.len() != Self::LEN * 2 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(BadBlobId);
-        }
-        u128::from_str_radix(text, 16)
-            .map(|value| Self(value.to_be_bytes()))
-            .map_err(|_| BadBlobId)
-    }
-}
-
-impl TryFrom<String> for BlobId {
-    type Error = BadBlobId;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        text.parse()
-    }
-}
-
-impl From<BlobId> for String {
-    fn from(id: BlobId) -> Self {
-        id.to_string()
-    }
-}
+pub type BlobId = Hex<16>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Frame {
@@ -91,8 +41,26 @@ pub enum FrameError {
 }
 
 /// Cuts a byte stream into frames and back.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Codec;
+#[derive(Debug, Clone, Copy)]
+pub struct Codec {
+    accepts: usize,
+}
+
+impl Default for Codec {
+    fn default() -> Self {
+        Self {
+            accepts: usize::MAX,
+        }
+    }
+}
+
+impl Codec {
+    /// Refuses incoming frames with a longer body, for a peer that is not trusted yet or has
+    /// nothing large to say.
+    pub const fn accepting(longest: usize) -> Self {
+        Self { accepts: longest }
+    }
+}
 
 /// The longest body, after the length and the kind, of a kind of frame.
 fn longest(kind: u8) -> Result<usize, FrameError> {
@@ -114,7 +82,7 @@ impl Decoder for Codec {
         let length = (&source[..LENGTH]).get_u32() as usize;
         let body = length.checked_sub(KIND).ok_or(FrameError::TooShort)?;
         // Judged before the rest arrives, so a peer cannot make us buffer without bounds.
-        if body > longest(source[LENGTH])? {
+        if body > longest(source[LENGTH])?.min(self.accepts) {
             return Err(FrameError::TooLarge(length));
         }
         let whole = LENGTH + length;
@@ -133,7 +101,7 @@ impl Decoder for Codec {
         }
         let mut id = [0; BlobId::LEN];
         frame.copy_to_slice(&mut id);
-        Ok(Some(Frame::Blob(BlobId(id), frame)))
+        Ok(Some(Frame::Blob(Hex(id), frame)))
     }
 }
 
@@ -169,8 +137,8 @@ mod tests {
     fn frames() -> [Frame; 3] {
         [
             Frame::Message(Bytes::from_static(b"{}")),
-            Frame::Blob(BlobId([7; 16]), Bytes::from_static(b"picture")),
-            Frame::Blob(BlobId([8; 16]), Bytes::new()),
+            Frame::Blob(Hex([7; 16]), Bytes::from_static(b"picture")),
+            Frame::Blob(Hex([8; 16]), Bytes::new()),
         ]
     }
 
@@ -178,12 +146,12 @@ mod tests {
     fn frames_survive_arriving_byte_by_byte() {
         let mut wire = BytesMut::new();
         for frame in frames() {
-            Codec.encode(frame, &mut wire).unwrap();
+            Codec::default().encode(frame, &mut wire).unwrap();
         }
         let (mut arrived, mut decoded) = (BytesMut::new(), Vec::new());
         for byte in wire {
             arrived.put_u8(byte);
-            decoded.extend(Codec.decode(&mut arrived).unwrap());
+            decoded.extend(Codec::default().decode(&mut arrived).unwrap());
         }
         assert_eq!(decoded, frames());
         assert!(arrived.is_empty());
@@ -192,7 +160,7 @@ mod tests {
     #[test]
     fn the_layout_on_the_wire_is_fixed() {
         let mut wire = BytesMut::new();
-        Codec
+        Codec::default()
             .encode(Frame::Message(Bytes::from_static(b"{}")), &mut wire)
             .unwrap();
         assert_eq!(&wire[..], [0, 0, 0, 3, 1, b'{', b'}']);
@@ -205,20 +173,30 @@ mod tests {
             wire.put_u32(u32::try_from(limit + KIND + 1).unwrap());
             wire.put_u8(kind);
             assert!(matches!(
-                Codec.decode(&mut wire),
+                Codec::default().decode(&mut wire),
                 Err(FrameError::TooLarge(_))
             ));
         }
         let large = Frame::Message(Bytes::from(vec![0; MAX_MESSAGE + 1]));
         assert!(matches!(
-            Codec.encode(large, &mut BytesMut::new()),
+            Codec::default().encode(large, &mut BytesMut::new()),
             Err(FrameError::TooLarge(_))
         ));
     }
 
     #[test]
+    fn a_stranger_gets_a_lower_limit() {
+        let mut wire = BytesMut::from(&[0, 0, 0, 12, MESSAGE][..]);
+        assert!(matches!(
+            Codec::accepting(10).decode(&mut wire),
+            Err(FrameError::TooLarge(12))
+        ));
+        assert!(matches!(Codec::accepting(11).decode(&mut wire), Ok(None)));
+    }
+
+    #[test]
     fn nonsense_is_refused() {
-        let decode = |bytes: &[u8]| Codec.decode(&mut BytesMut::from(bytes));
+        let decode = |bytes: &[u8]| Codec::default().decode(&mut BytesMut::from(bytes));
         assert!(matches!(
             decode(&[0, 0, 0, 0, 1]),
             Err(FrameError::TooShort)
@@ -232,12 +210,5 @@ mod tests {
             Err(FrameError::TooShort)
         ));
         assert!(matches!(decode(&[0, 0, 0]), Ok(None)));
-    }
-
-    #[test]
-    fn blob_ids_read_back() {
-        let id = BlobId([0xab; 16]);
-        assert_eq!(id.to_string().parse(), Ok(id));
-        assert_eq!("+b".repeat(16).parse::<BlobId>(), Err(BadBlobId));
     }
 }

@@ -13,7 +13,7 @@ use nusb::descriptors::TransferType;
 use nusb::io::{EndpointRead, EndpointWrite};
 use nusb::transfer::{Bulk, ControlIn, ControlOut, ControlType, Direction, In, Out, Recipient};
 use nusb::{Device, DeviceInfo, ErrorKind};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::Instant;
 
 const GOOGLE: u16 = 0x18d1;
@@ -63,6 +63,12 @@ impl From<nusb::Error> for AoaError {
     }
 }
 
+impl From<io::Error> for AoaError {
+    fn from(error: io::Error) -> Self {
+        Self::Usb(error.to_string())
+    }
+}
+
 impl From<nusb::transfer::TransferError> for AoaError {
     fn from(error: nusb::transfer::TransferError) -> Self {
         match error {
@@ -81,7 +87,7 @@ pub fn is_accessory(vendor: u16, product: u16) -> bool {
 /// Asks a phone to become an accessory host. It then disconnects and comes back as another
 /// device, for which [`is_accessory`] holds.
 pub async fn switch(info: &DeviceInfo) -> Result<(), AoaError> {
-    let device = info.open().await?;
+    let device = open_once_allowed(info).await?;
     if protocol(&device).await? == 0 {
         return Err(AoaError::Unsupported);
     }
@@ -155,6 +161,15 @@ pub async fn open(info: &DeviceInfo) -> Result<AoaStream, AoaError> {
     })
 }
 
+/// Makes a phone leave accessory mode. It disconnects and comes back as itself.
+pub async fn reset(info: &DeviceInfo) -> Result<(), AoaError> {
+    match info.open().await?.reset().await.map_err(AoaError::from) {
+        // It left before Linux could greet it again, which is the point.
+        Err(AoaError::Gone) => Ok(()),
+        outcome => outcome,
+    }
+}
+
 async fn open_once_allowed(info: &DeviceInfo) -> Result<Device, AoaError> {
     let deadline = Instant::now() + ALLOWED_WITHIN;
     loop {
@@ -173,6 +188,22 @@ pub struct AoaStream {
     output: EndpointWrite<Bulk>,
     /// Whether bytes were written since the last short packet.
     unfinished: bool,
+}
+
+impl AoaStream {
+    /// Waits until the phone sent something, without taking it.
+    pub async fn arrival(&mut self) -> io::Result<()> {
+        self.input.fill_buf().await.map(|_| ())
+    }
+
+    /// Throws away what the phone sends, until it is quiet for a while.
+    pub async fn drain(&mut self, quiet: Duration) -> io::Result<()> {
+        while let Ok(arrived) = tokio::time::timeout(quiet, self.input.fill_buf()).await {
+            let length = arrived?.len();
+            self.input.consume(length);
+        }
+        Ok(())
+    }
 }
 
 impl std::fmt::Debug for AoaStream {

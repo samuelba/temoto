@@ -13,7 +13,7 @@ import javax.net.ssl.X509TrustManager
 
 /** SHA-256 of a certificate as lowercase hexadecimal, by which a paired desktop is known. */
 internal fun X509Certificate.fingerprint(): String =
-    MessageDigest.getInstance("SHA-256").digest(encoded).joinToString("") { "%02x".format(it) }
+    MessageDigest.getInstance("SHA-256").digest(encoded).toHex()
 
 /**
  * Accepts the one desktop with this fingerprint, or any when there is none yet; the caller must then

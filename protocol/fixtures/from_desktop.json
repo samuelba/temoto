@@ -6,6 +6,33 @@
     "version": 1
   },
   {
+    "type": "pair_first"
+  },
+  {
+    "nonce": "0404040404040404040404040404040404040404040404040404040404040404",
+    "type": "pair_nonce"
+  },
+  {
+    "reason": "version",
+    "type": "refused"
+  },
+  {
+    "reason": "not_paired",
+    "type": "refused"
+  },
+  {
+    "reason": "expired",
+    "type": "refused"
+  },
+  {
+    "reason": "declined",
+    "type": "refused"
+  },
+  {
+    "reason": "busy",
+    "type": "refused"
+  },
+  {
     "accent": "#e4572e",
     "columns": 4,
     "light": false,
@@ -307,7 +334,6 @@
     "type": "states"
   },
   {
-    "id": 7,
-    "type": "ping"
+    "type": "alive"
   }
 ]

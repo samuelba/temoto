@@ -4,8 +4,13 @@
 //! phone speaks first.
 
 pub mod aoa;
+pub mod hub;
 pub mod identity;
+pub mod network;
+pub mod pairing;
+pub mod phone;
 pub mod tls;
+pub mod wire;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 

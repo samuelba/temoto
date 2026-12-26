@@ -1,11 +1,13 @@
 //! The messages, as JSON objects told apart by their `type`.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::frame::{BlobId, Frame};
+use crate::hex::Hex;
 
 /// The most pictures a phone may ask for at once; it asks for the rest when these arrived.
 pub const MAX_WANTED: usize = 256;
@@ -38,6 +40,17 @@ impl From<Fraction> for f32 {
     }
 }
 
+/// Proves that a phone read the QR code on the desktop's screen.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(pub Hex<16>);
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
 /// What a phone says.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -52,6 +65,19 @@ pub enum FromPhone {
         width: u16,
         height: u16,
     },
+    /// Pairs with what the QR code said. Answers [`FromDesktop::PairFirst`].
+    PairWithSecret {
+        secret: Secret,
+    },
+    /// Pairs by comparing digits. Answers [`FromDesktop::PairFirst`] with the hash of a nonce, so
+    /// that neither side can pick its nonce after seeing the other's.
+    PairWithCode {
+        commitment: Hex<32>,
+    },
+    /// The nonce committed to. Both sides now know the digits.
+    PairReveal {
+        nonce: Hex<32>,
+    },
     /// Which page is on screen; the desktop only measures what is visible.
     PageShown {
         page: u32,
@@ -65,9 +91,9 @@ pub enum FromPhone {
         #[serde(deserialize_with = "wanted")]
         ids: BTreeSet<BlobId>,
     },
-    Pong {
-        id: u32,
-    },
+    /// Said every few seconds, unasked. A side that hears nothing for a while, not even part of a
+    /// message, takes the connection for broken.
+    Alive,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -88,18 +114,44 @@ pub enum Gesture {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FromDesktop {
-    /// Answers the phone's hello.
+    /// Answers the hello of a paired phone, and ends pairing for a new one.
     Welcome {
         version: u16,
         app: String,
         desktop: String,
     },
+    /// Answers the hello of a phone this desktop does not know, while it is open for pairing.
+    PairFirst,
+    PairNonce {
+        nonce: Hex<32>,
+    },
+    /// The last message before the desktop closes the connection.
+    Refused {
+        reason: Refusal,
+    },
     /// Everything to draw. Replaces the layout before.
     Layout(Layout),
     /// What changed since the last one.
-    States { states: Vec<ComponentState> },
-    /// The phone must answer with a pong, or the connection counts as broken.
-    Ping { id: u32 },
+    States {
+        states: Vec<ComponentState>,
+    },
+    /// As [`FromPhone::Alive`].
+    Alive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    /// The app and the desktop speak different versions; one needs an update.
+    Version,
+    /// The desktop does not know this phone and is not open for pairing.
+    NotPaired,
+    /// The QR code is too old or was used already.
+    Expired,
+    /// The user said on the desktop that the digits differ.
+    Declined,
+    /// Another phone is pairing right now.
+    Busy,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -257,22 +309,19 @@ pub enum ActionStatus {
     Failed,
 }
 
-macro_rules! message {
-    ($type:ty) => {
-        impl $type {
-            pub fn to_frame(&self) -> Result<Frame, serde_json::Error> {
-                serde_json::to_vec(self).map(|bytes| Frame::Message(bytes.into()))
-            }
+/// Either side's messages.
+pub trait Message: Serialize + DeserializeOwned {
+    fn to_frame(&self) -> Result<Frame, serde_json::Error> {
+        serde_json::to_vec(self).map(|bytes| Frame::Message(bytes.into()))
+    }
 
-            pub fn from_json(bytes: &[u8]) -> Result<Self, serde_json::Error> {
-                parse(bytes)
-            }
-        }
-    };
+    fn from_json(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        serde_json::from_slice(bytes)
+    }
 }
 
-message!(FromPhone);
-message!(FromDesktop);
+impl Message for FromPhone {}
+impl Message for FromDesktop {}
 
 fn wanted<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeSet<BlobId>, D::Error> {
     let ids = Vec::<BlobId>::deserialize(deserializer)?;
@@ -280,8 +329,4 @@ fn wanted<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeSet<BlobId>
         return Err(D::Error::custom("too many pictures wanted at once"));
     }
     Ok(ids.into_iter().collect())
-}
-
-fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, serde_json::Error> {
-    serde_json::from_slice(bytes)
 }

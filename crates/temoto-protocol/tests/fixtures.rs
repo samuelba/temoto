@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use serde_json::Value;
 use temoto_protocol::{
     ActionStatus, Area, BlobId, ComponentState, Control, Face, FromDesktop, FromPhone, Gesture,
-    Icon, Layout, MAX_MESSAGE, MAX_WANTED, Orientation, Page, Placed, State, VERSION, View,
-    VolumeControl,
+    Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Placed, Refusal,
+    Secret, State, VERSION, View, VolumeControl,
 };
 
 fn from_phone() -> Vec<FromPhone> {
@@ -20,6 +20,15 @@ fn from_phone() -> Vec<FromPhone> {
             width: 411,
             height: 914,
         },
+        FromPhone::PairWithSecret {
+            secret: Secret(Hex([1; 16])),
+        },
+        FromPhone::PairWithCode {
+            commitment: Hex([2; 32]),
+        },
+        FromPhone::PairReveal {
+            nonce: Hex([3; 32]),
+        },
         FromPhone::PageShown { page: 2 },
         touched(1, Gesture::Tap),
         touched(1, Gesture::Set { value: 0.5.into() }),
@@ -27,9 +36,9 @@ fn from_phone() -> Vec<FromPhone> {
         touched(2, Gesture::PlayPause),
         touched(2, Gesture::Next),
         FromPhone::WantBlobs {
-            ids: [BlobId([0xab; 16])].into(),
+            ids: [Hex([0xab; 16])].into(),
         },
-        FromPhone::Pong { id: 7 },
+        FromPhone::Alive,
     ]
 }
 
@@ -44,7 +53,7 @@ fn states() -> Vec<State> {
             playing: true,
             title: "Song".into(),
             artist: "Artist".into(),
-            cover: Some(BlobId([0xcd; 16])),
+            cover: Some(Hex([0xcd; 16])),
             can_previous: false,
             can_next: true,
         },
@@ -69,6 +78,7 @@ fn states() -> Vec<State> {
 }
 
 fn from_desktop() -> Vec<FromDesktop> {
+    let refused = |reason| FromDesktop::Refused { reason };
     let controls = [
         Control::Volume {
             control: VolumeControl::Slider,
@@ -100,7 +110,7 @@ fn from_desktop() -> Vec<FromDesktop> {
         Face {
             label: Some("Grüezi".into()),
             icon: Some(Icon {
-                blob: BlobId([0xab; 16]),
+                blob: Hex([0xab; 16]),
                 tint: true,
             }),
             background: Some("#1d2027".into()),
@@ -128,6 +138,15 @@ fn from_desktop() -> Vec<FromDesktop> {
             app: "0.1.0".into(),
             desktop: "fedora".into(),
         },
+        FromDesktop::PairFirst,
+        FromDesktop::PairNonce {
+            nonce: Hex([4; 32]),
+        },
+        refused(Refusal::Version),
+        refused(Refusal::NotPaired),
+        refused(Refusal::Expired),
+        refused(Refusal::Declined),
+        refused(Refusal::Busy),
         FromDesktop::Layout(Layout {
             columns: 4,
             rows: 6,
@@ -153,7 +172,7 @@ fn from_desktop() -> Vec<FromDesktop> {
                 .map(|(component, state)| ComponentState { component, state })
                 .collect(),
         },
-        FromDesktop::Ping { id: 7 },
+        FromDesktop::Alive,
     ]
 }
 
@@ -190,8 +209,8 @@ fn what_the_desktop_says_matches_the_fixtures() {
 
 #[test]
 fn fields_a_newer_side_adds_are_ignored() {
-    let ping = FromDesktop::from_json(br#"{"type":"ping","id":7,"later":true}"#).unwrap();
-    assert_eq!(ping, FromDesktop::Ping { id: 7 });
+    let alive = FromDesktop::from_json(br#"{"type":"alive","later":true}"#).unwrap();
+    assert_eq!(alive, FromDesktop::Alive);
     assert!(FromPhone::from_json(br#"{"type":"run","script":"reboot"}"#).is_err());
 }
 
@@ -228,14 +247,22 @@ fn a_phone_cannot_ask_for_endless_pictures() {
         let json = serde_json::json!({ "type": "want_blobs", "ids": ids });
         FromPhone::from_json(json.to_string().as_bytes())
     };
-    let same = ask(vec![BlobId([1; 16]); MAX_WANTED]).unwrap();
+    let same = ask(vec![Hex([1; 16]); MAX_WANTED]).unwrap();
     assert_eq!(
         same,
         FromPhone::WantBlobs {
-            ids: [BlobId([1; 16])].into()
+            ids: [Hex([1; 16])].into()
         }
     );
-    assert!(ask(vec![BlobId([1; 16]); MAX_WANTED + 1]).is_err());
+    assert!(ask(vec![Hex([1; 16]); MAX_WANTED + 1]).is_err());
+}
+
+#[test]
+fn secrets_stay_out_of_debug_output() {
+    let message = FromPhone::PairWithSecret {
+        secret: Secret(Hex([0xab; 16])),
+    };
+    assert!(!format!("{message:?}").contains("ab"));
 }
 
 /// The limits of `temoto-deck`: 20 pages of 16 by 16 cells, and labels of 64 characters.
@@ -257,7 +284,7 @@ fn the_largest_layout_fits_a_message() {
         face: Face {
             label: Some(text.clone()),
             icon: Some(Icon {
-                blob: BlobId([0xff; 16]),
+                blob: Hex([0xff; 16]),
                 tint: false,
             }),
             background: color.clone(),

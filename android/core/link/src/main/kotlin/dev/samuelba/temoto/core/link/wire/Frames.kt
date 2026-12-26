@@ -1,5 +1,6 @@
 package dev.samuelba.temoto.core.link.wire
 
+import dev.samuelba.temoto.core.link.toHex
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -34,7 +35,7 @@ internal class FrameReader(input: InputStream) {
         if (body > longest) throw FrameException("a frame of $length bytes is too large")
         if (kind == MESSAGE) return Frame.Message(bytes(body))
         if (body < BLOB_ID) throw FrameException("a frame is too short")
-        val id = bytes(BLOB_ID).joinToString("") { "%02x".format(it) }
+        val id = bytes(BLOB_ID).toHex()
         return Frame.Blob(id, bytes(body - BLOB_ID))
     }
 
