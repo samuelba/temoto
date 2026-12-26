@@ -161,13 +161,10 @@ pub async fn open(info: &DeviceInfo) -> Result<AoaStream, AoaError> {
     })
 }
 
-/// Makes a phone leave accessory mode. It disconnects and comes back as itself.
+/// Asks a phone to leave accessory mode. If it does, this fails with [`AoaError::Gone`], because it
+/// comes back as another device. Android ignores it in the first ten seconds of accessory mode.
 pub async fn reset(info: &DeviceInfo) -> Result<(), AoaError> {
-    match info.open().await?.reset().await.map_err(AoaError::from) {
-        // It left before Linux could greet it again, which is the point.
-        Err(AoaError::Gone) => Ok(()),
-        outcome => outcome,
-    }
+    Ok(info.open().await?.reset().await?)
 }
 
 async fn open_once_allowed(info: &DeviceInfo) -> Result<Device, AoaError> {

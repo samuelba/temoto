@@ -24,6 +24,9 @@ const QUIET: Duration = Duration::from_millis(150);
 const TRIES_AGAIN: Duration = Duration::from_secs(5);
 const OPEN_ATTEMPTS: u32 = 5;
 const OPEN_AGAIN: Duration = Duration::from_millis(200);
+/// Together longer than the ten seconds in which Android does not leave accessory mode.
+const RESET_ATTEMPTS: u32 = 7;
+const RESET_AGAIN: Duration = Duration::from_millis(1_500);
 const CONNECT_AGAIN: Duration = Duration::from_secs(3);
 
 const STILL_IMAGE: u8 = 0x06;
@@ -87,7 +90,7 @@ pub(super) async fn serve(
     let mut attended = HashMap::new();
     loop {
         let serials = wanted.borrow_and_update().clone();
-        release(&mut attended, &serials).await;
+        release(&mut attended, &serials, RESET_ATTEMPTS).await;
         match nusb::list_devices().await {
             Ok(devices) => {
                 devices.for_each(|device| attend(&shared, &mut attended, &serials, device));
@@ -97,7 +100,8 @@ pub(super) async fn serve(
         loop {
             tokio::select! {
                 () = ended.cancelled() => {
-                    release(&mut attended, &BTreeSet::new()).await;
+                    // Quitting does not wait for a phone that stays.
+                    release(&mut attended, &BTreeSet::new(), 1).await;
                     return;
                 }
                 Ok(()) = wanted.changed() => break,
@@ -115,14 +119,18 @@ pub(super) async fn serve(
 }
 
 /// Gives phones that are not wanted any more back to file transfer.
-async fn release(attended: &mut HashMap<DeviceId, Attended>, serials: &BTreeSet<String>) {
+async fn release(
+    attended: &mut HashMap<DeviceId, Attended>,
+    serials: &BTreeSet<String>,
+    attempts: u32,
+) {
     let unwanted: Vec<_> = attended
         .extract_if(|_, phone| !serials.contains(&phone.serial))
         .map(|(_, phone)| phone.device)
         .filter(is_accessory)
         .collect();
     for device in unwanted {
-        if let Err(error) = reset(&device).await {
+        if let Err(error) = reset(&device, attempts).await {
             tracing::warn!(%error, "a phone stays in accessory mode");
         }
     }
@@ -191,7 +199,7 @@ async fn accompany(shared: &Shared, device: &DeviceInfo) -> Result<(), AoaError>
             stream.drain(QUIET).await?;
             let Ok(arrived) = timeout(TRIES_AGAIN, stream.arrival()).await else {
                 drop(stream);
-                return reset(device).await;
+                return reset(device, RESET_ATTEMPTS).await;
             };
             arrived?;
         } else {
@@ -219,8 +227,19 @@ async fn open(device: &DeviceInfo) -> Result<AoaStream, AoaError> {
     }
 }
 
-async fn reset(device: &DeviceInfo) -> Result<(), AoaError> {
-    let outcome = aoa::reset(device).await;
-    tracing::debug!(?outcome, "asked a phone to leave accessory mode");
-    outcome
+/// Makes a phone leave accessory mode.
+async fn reset(device: &DeviceInfo, attempts: u32) -> Result<(), AoaError> {
+    for attempt in 1..=attempts {
+        let outcome = aoa::reset(device).await;
+        tracing::debug!(?outcome, attempt, "asked a phone to leave accessory mode");
+        match outcome {
+            Ok(()) if attempt < attempts => sleep(RESET_AGAIN).await,
+            Ok(()) => {}
+            Err(AoaError::Gone) => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(AoaError::Usb(
+        "the phone does not leave accessory mode".to_owned(),
+    ))
 }
