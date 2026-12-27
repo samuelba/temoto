@@ -28,8 +28,9 @@ adb install -r dist/temoto-0.1.0.apk
 
 The script installs Temoto for your user, without sudo, to `~/.local/bin/temoto`, with its desktop
 entry and icons. Run it again to update: a running Temoto restarts, and the phone reconnects by
-itself. If Temoto's window is open, close it and open it again. Without `adb`, copy the `.apk` to
-the phone and open it there. The app needs Android 10 or newer.
+itself. If Temoto's window is open, close it and open it again. Update the phone and the computer
+together, as a new version of one may not understand an old version of the other. Without `adb`,
+copy the `.apk` to the phone and open it there. The app needs Android 10 or newer.
 
 `scripts/install.sh --uninstall` removes Temoto. Your deck and paired phones stay in
 `~/.config/temoto`, and the key that phones know this computer by in `~/.local/share/temoto`.
@@ -61,11 +62,12 @@ are left alone.
 |---|---|
 | **Volume** | A slider, upright or lying, that mutes with a tap. Or buttons for up, down and mute. |
 | **Microphone** | Mutes and unmutes, and shows which it is. |
-| **Media** | Play, pause, previous and next for the player used last, or one you pick. Larger sizes show title, artist and cover. |
+| **Media** | Play, pause, previous and next for the player used last, or one you pick. A single row of three cells already has room for title, artist and cover. |
 | **App** | Starts an installed app. |
-| **Command** | Runs a shell command and shows whether it runs, worked or failed. It can ask first. |
-| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away. |
-| **System** | Load, memory and temperature of CPU and GPU, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. |
+| **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first. |
+| **Go to page** | Turns to another page, without swiping. |
+| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. The stopwatch can show milliseconds. |
+| **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. |
 
 Drag components onto the page, move them, and pull their edges to resize them. Every component can
 have its own label, icon and colours. Icons come from the app, from [Lucide](https://lucide.dev),
@@ -73,6 +75,16 @@ or from your own SVG or PNG. What you take off a page stays under **Yours**.
 
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
+
+### Commands
+
+A command starts in your home folder, and you choose what runs it:
+
+| Runs in | What that means |
+|---|---|
+| **Plain** | `sh`, with the environment of your session. It does not read `.bashrc`, so it is quick and does not depend on your settings. |
+| **Your shell** | Your login shell as in a terminal, so aliases, functions and `PATH` from `.bashrc` or the like work. |
+| **Terminal** | The same in a new terminal window, which stays open until you press Enter. For commands that print something or ask. |
 
 ### Keys
 
@@ -84,6 +96,7 @@ one profile, so a tablet can have its own. Connected phones follow every change 
 | Ctrl+D | Duplicate it |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+F | Search the components |
+| ↑ ↓ and Enter | Choose an app or icon while you search |
 | Esc | Close a dialog, or select nothing |
 
 ## The background service
@@ -140,6 +153,19 @@ messages in `protocol/fixtures` are read and written by the tests of both sides.
 
 `cargo test --workspace` and `./gradlew test` run the tests. `TEMOTO_PREVIEW=<folder> cargo test
 -p temoto preview` also writes pictures of the editor, drawn without a display, to that folder.
+
+## Play Store listing
+
+The text, icon, feature graphic and screenshots for the store are in
+`android/fastlane/metadata/android/en-US`. The screenshots frame pictures that the tests draw, so
+after a change to the looks run:
+
+```sh
+cd android && ./gradlew testDebugUnitTest && cd ..
+docs/play-store/render.sh    # needs Google Chrome and ImageMagick
+```
+
+The picture of the editor is `docs/screenshots/editor.webp`.
 
 ## License
 

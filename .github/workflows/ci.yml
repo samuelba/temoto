@@ -99,6 +99,6 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y desktop-file-utils appstream
       - run: desktop-file-validate packaging/dev.samuelba.Temoto.desktop
       - run: appstreamcli validate --no-net packaging/dev.samuelba.Temoto.metainfo.xml
-      - run: shellcheck scripts/*.sh
+      - run: shellcheck scripts/*.sh docs/play-store/*.sh
       - name: Older minisign and rsign can check the release key
         run: sed -n 2p packaging/minisign.pub | grep '^RW'

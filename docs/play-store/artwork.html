@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Temoto Play Store artwork</title>
+<style>
+  @font-face {
+    font-family: Manrope;
+    src: url("../../android/core/designsystem/src/main/res/font/manrope.ttf");
+    font-weight: 200 800;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+  body {
+    position: relative;
+    font-family: Manrope, sans-serif;
+    color: #fff;
+    background:
+      radial-gradient(circle at 88% 4%, rgb(255 214 160 / 0.45), transparent 42%),
+      radial-gradient(circle at 8% 100%, rgb(70 16 10 / 0.6), transparent 55%),
+      linear-gradient(160deg, #f08a4b 0%, #e4572e 45%, #b23a1e 100%);
+  }
+
+  .device {
+    position: absolute;
+    overflow: hidden;
+    background: #0d0e12;
+    box-shadow: 0 0 0 3px rgb(255 255 255 / 0.16), 0 40px 90px rgb(50 12 6 / 0.55);
+  }
+  .device img { display: block; width: 100%; height: 100%; }
+  .phone { padding: 16px; border-radius: 68px; }
+  .phone img { border-radius: 52px; }
+  .window { border-radius: 28px; }
+
+  .caption { position: absolute; left: 70px; right: 70px; top: 96px; text-align: center; }
+  .shot h1 { text-wrap: balance; font-size: 80px; font-weight: 800; line-height: 1.08; letter-spacing: -0.02em; }
+  .shot p { text-wrap: balance; margin-top: 22px; font-size: 38px; font-weight: 500; line-height: 1.3; opacity: 0.92; }
+
+  .brand { position: absolute; left: 72px; top: 0; bottom: 0; width: 520px; display: flex; flex-direction: column; justify-content: center; }
+  .brand img { width: 140px; height: 140px; margin-left: -9px; }
+  .feature h1 { margin-top: 18px; font-size: 88px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+  .feature p { text-wrap: balance; margin-top: 18px; font-size: 32px; font-weight: 500; line-height: 1.3; opacity: 0.94; }
+</style>
+</head>
+<body>
+<script>
+  const deck = (name) => `../../android/feature/deck/build/screenshots/store_${name}.png`;
+  const upright = (picture) => [{ kind: "phone", picture, ratio: 822 / 1782, height: 1360, top: 500 }];
+  const lying = (picture, top) => ({ kind: "phone", picture, ratio: 1782 / 822, height: 446, top });
+
+  const shots = [
+    { title: "Your Linux desktop, at hand", text: "An old phone becomes the control deck beside your keyboard", devices: upright(deck("home")) },
+    { title: "One tap does it", text: "Start apps, run commands, jump between pages", devices: upright(deck("buttons")) },
+    { title: "Know how it is doing", text: "Load, memory and temperatures of your computer, live", devices: upright(deck("system")) },
+    {
+      title: "Arrange it on your computer",
+      text: "Drag, resize, colour: the phone follows at once",
+      devices: [{ kind: "window", picture: "../screenshots/editor.webp", ratio: 2560 / 1680, height: 1080, top: 640, left: 36 }],
+    },
+    {
+      title: "Upright or sideways, light or dark",
+      text: "On phones and tablets, each with pages of its own",
+      devices: [lying(deck("sideways"), 640), lying(deck("sideways_dark"), 1210)],
+    },
+    {
+      title: "Paired in a moment, and private",
+      text: "Scan a code or compare six digits. No account, no server",
+      devices: upright("../../android/feature/pairing/build/screenshots/digits.png"),
+    },
+  ];
+
+  function device({ kind, picture, ratio, height, top, left }) {
+    const el = document.createElement("div");
+    el.className = `device ${kind}`;
+    const edge = kind === "phone" ? 32 : 0;
+    const width = height * ratio + edge;
+    Object.assign(el.style, {
+      width: `${width}px`,
+      height: `${height + edge}px`,
+      top: `${top}px`,
+      left: `${left ?? (innerWidth - width) / 2}px`,
+    });
+    el.innerHTML = `<img src="${picture}" alt="">`;
+    return el;
+  }
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("view") === "feature") {
+    document.body.className = "feature";
+    document.body.innerHTML = `
+      <div class="brand">
+        <img src="../temoto-logo.svg" alt="">
+        <h1>Temoto</h1>
+        <p>Your old phone, a control deck for Linux</p>
+      </div>`;
+    const phone = device({ kind: "phone", picture: deck("home"), ratio: 822 / 1782, height: 640, top: 40, left: 660 });
+    Object.assign(phone.style, { padding: "10px", borderRadius: "44px", transform: "rotate(8deg)" });
+    phone.firstChild.style.borderRadius = "34px";
+    document.body.append(phone);
+  } else {
+    const shot = shots[Number(params.get("shot") ?? 0)];
+    document.body.className = "shot";
+    document.body.innerHTML = `<div class="caption"><h1>${shot.title}</h1><p>${shot.text}</p></div>`;
+    document.body.append(...shot.devices.map(device));
+  }
+</script>
+</body>
+</html>

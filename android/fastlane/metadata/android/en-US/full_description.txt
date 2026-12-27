@@ -1,0 +1,27 @@
+Temoto turns an old Android phone or tablet into a control deck for your Linux desktop. Put it beside your keyboard and have volume, microphone, music, timers, apps and commands one tap away.
+
+Temoto needs its free desktop app on a Linux computer. You find it, and how to install it, at https://github.com/samuelba/temoto
+
+<b>On your deck</b>
+• Volume as a slider or as buttons, and a microphone button that shows whether you are live
+• Media controls with title, artist and cover
+• Buttons that start apps, run your own commands or jump to another page
+• Clock, countdown and stopwatch, which go on while the computer is away
+• Load, memory and temperature of CPU and GPU, and batteries, as a number, a bar or a graph
+
+<b>Arranged your way</b>
+• Design your pages on the computer: drag components, resize them, pick icons and colours
+• Swipe between as many pages as you like
+• Upright or sideways, dark or light, on phones and tablets
+• The phone follows every change at once
+
+<b>Over Wi-Fi or a cable</b>
+• Pair by scanning a code, or by comparing six digits on both screens
+• Works over your own network, or over USB without USB debugging
+• Reconnects by itself
+
+<b>Private</b>
+• Phone and computer talk to each other directly and encrypted
+• No account, no server in between, no ads and no tracking
+• The phone only says which button was pressed. What it does is decided on your computer
+• Free and open source
