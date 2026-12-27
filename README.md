@@ -4,9 +4,17 @@
   <img src="docs/temoto-logo.svg" width="96" alt="Temoto logo">
 </p>
 
+<p align="center">
+  <b>A macro pad and control deck for the Linux desktop, on your Android phone or tablet</b>
+</p>
+
 Temoto (手元, at hand) turns an Android phone or tablet into a control deck for your Linux
 desktop: volume, microphone, media, timers, apps, websites, commands and system stats, on pages you
 arrange yourself. It works over Wi-Fi or a USB cable, without an account or a server in between.
+
+Put an old phone beside your keyboard, and it is a macro pad with a touchscreen, a media remote and
+a system monitor in one: its buttons start apps, open websites and run your own shell commands.
+Temoto is free and open source.
 
 ![Temoto's editor: the components on the left, a page at the phone's proportions in the middle, and the settings of the page on the right](docs/screenshots/editor.webp)
 
@@ -27,9 +35,10 @@ This installs Temoto for your user, without sudo, to `~/.local/bin/temoto`, with
 and icons. It runs on x86_64 and aarch64. With [minisign](https://jedisct1.github.io/minisign/) or
 rsign installed, the script also checks the release's signature.
 
-On the phone, download `temoto-<version>.apk` from the
-[latest release](https://github.com/samuelba/temoto/releases/latest) and open it. The app needs
-Android 10 or newer.
+On the phone, install Temoto from
+[Google Play](https://play.google.com/store/apps/details?id=dev.samuelba.apps.temoto), or download
+`temoto-<version>.apk` from the [latest release](https://github.com/samuelba/temoto/releases/latest)
+and open it. The app needs Android 10 or newer.
 
 ### Updates
 
@@ -39,8 +48,8 @@ with its key. Phones reconnect by themselves. To look only when you want to, tur
 under **Phones**.
 
 The app on the phone does not look for updates itself. When the computer has a newer Temoto, the
-app's settings offer the download. Update both together, as a new version of one may not understand
-an old version of the other.
+app's settings offer the download, or open Google Play if the app came from there. Update both
+together, as a new version of one may not understand an old version of the other.
 
 ### Uninstall
 
@@ -192,7 +201,8 @@ messages in `protocol/fixtures` are read and written by the tests of both sides.
 
 ## Play Store listing
 
-The text, icon, feature graphic and screenshots for the store are in
+The text, icon, feature graphic and screenshots for
+[the store](https://play.google.com/store/apps/details?id=dev.samuelba.apps.temoto) are in
 `android/fastlane/metadata/android/en-US`. The screenshots frame pictures that the tests draw, so
 after a change to the looks run:
 
