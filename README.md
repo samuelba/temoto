@@ -200,6 +200,8 @@ docs/play-store/render.sh    # needs Google Chrome and ImageMagick
 
 The picture of the editor is `docs/screenshots/editor.webp`.
 
+Every release has a signed `temoto-<version>.aab` to upload in the Play Console.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The icons are from [Lucide](https://lucide.dev) (ISC) and the font of

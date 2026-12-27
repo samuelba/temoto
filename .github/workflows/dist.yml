@@ -73,5 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: dist-android
-          path: dist/*.apk
+          path: |
+            dist/*.apk
+            dist/*.aab
           if-no-files-found: error
