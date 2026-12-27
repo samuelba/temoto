@@ -32,6 +32,12 @@ EOF
     sign "$1" "temoto $1"
 }
 
+# Older versions of minisign only make this kind of key, and do not know -E.
+new_key() { # NAME
+    minisign -G -E -W -p "$work/$1.pub" -s "$work/$1" >/dev/null 2>&1 ||
+        minisign -G -W -p "$work/$1.pub" -s "$work/$1" >/dev/null
+}
+
 sign() { # VERSION COMMENT
     minisign -S -s "$work/key" -m "$releases/v$1/SHA256SUMS" -t "$2" >/dev/null
 }
@@ -77,7 +83,7 @@ expect() { # WHAT VERSION TEXT
     grep -qF -- "$3" "$work/said" || fail "$1: it does not say \"$3\""
 }
 
-minisign -G -E -W -p "$work/key.pub" -s "$work/key" >/dev/null
+new_key key
 sed "s|^public_key=.*|public_key=\"$(sed -n 2p "$work/key.pub")\"|" "$root/scripts/install.sh" >"$work/install.sh"
 tools "$work/signed" minisign
 tools "$work/plain"
@@ -115,7 +121,7 @@ refused() { # WHAT TEXT [VARIABLE=VALUE...]
 }
 sign 0.3.0 "temoto 0.2.0"
 refused "a signature for another version" 'signed for "temoto 0.2.0"' TEMOTO_VERSION=0.3.0
-minisign -G -E -W -p "$work/other.pub" -s "$work/other" >/dev/null
+new_key other
 minisign -S -s "$work/other" -m "$releases/v0.3.0/SHA256SUMS" -t "temoto 0.3.0" >/dev/null
 refused "a foreign signature" "not signed by its release key" TEMOTO_VERSION=0.3.0
 sign 0.3.0 "temoto 0.3.0"
