@@ -170,6 +170,9 @@ pub enum IconSource {
     /// An icon of the bundled library, by name.
     Library(String),
     File(PathBuf),
+    /// What a website shows for itself, by its origin. Only ever the usual icon, never chosen.
+    #[serde(skip)]
+    Website(String),
 }
 
 /// An opaque color, saved as `#rrggbb`.

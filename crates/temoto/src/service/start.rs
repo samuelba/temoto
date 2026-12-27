@@ -4,6 +4,7 @@ use anyhow::Context as _;
 use temoto_link::hub::{Config, Hub};
 use temoto_link::network::DEFAULT_PORT;
 use temoto_system::audio::Audio;
+use temoto_system::favicon;
 use temoto_system::media::Media;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
@@ -13,6 +14,7 @@ use super::countdowns;
 use super::request::Status;
 use super::running::{Parts, run};
 use super::updates::Updates;
+use super::websites::Websites;
 use crate::desktop::{ipc, tray};
 use crate::starter;
 use crate::storage::Storage;
@@ -65,6 +67,7 @@ pub async fn serve() -> anyhow::Result<()> {
         signal(SignalKind::interrupt())?,
     );
     let updates = Updates::start(storage.clone(), alerts.clone(), temoto_update::look);
+    let websites = Websites::start(storage.website_icons(), favicon::load);
     let parts = Parts {
         storage,
         deck,
@@ -77,6 +80,7 @@ pub async fn serve() -> anyhow::Result<()> {
         changes,
         alerts,
         updates,
+        websites,
     };
     run(parts, async move {
         tokio::select! {

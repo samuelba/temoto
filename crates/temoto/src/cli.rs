@@ -19,6 +19,7 @@ use crate::service::request::{Status, Way};
 use crate::storage::UsbDevice;
 
 const STOPS_WITHIN: Duration = Duration::from_secs(10);
+const LAST_WORK: Duration = Duration::from_secs(1);
 
 /// Turns an Android phone into a control deck for this computer.
 #[derive(Debug, Parser)]
@@ -79,7 +80,13 @@ enum Switch {
 pub fn run(arguments: Arguments) -> anyhow::Result<()> {
     match arguments.command {
         None => editor::run(arguments.pair),
-        Some(command) => tokio::runtime::Runtime::new()?.block_on(execute(command)),
+        Some(command) => {
+            let runtime = tokio::runtime::Runtime::new()?;
+            let result = runtime.block_on(execute(command));
+            // Quitting must not wait for a slow website.
+            runtime.shutdown_timeout(LAST_WORK);
+            result
+        }
     }
 }
 

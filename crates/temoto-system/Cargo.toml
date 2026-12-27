@@ -13,7 +13,7 @@ publish = false
 bytes = "1"
 freedesktop-desktop-entry = "0.8"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "ico"] }
 nvml-wrapper = "0.13"
 pulseaudio = "0.3"
 resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
@@ -23,6 +23,7 @@ tokio = { workspace = true, features = ["fs", "io-util", "process"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+url = "2"
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
 
 [dev-dependencies]

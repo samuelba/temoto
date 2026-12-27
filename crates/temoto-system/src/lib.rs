@@ -5,6 +5,7 @@ pub mod apps;
 pub mod art;
 pub mod audio;
 pub mod battery;
+pub mod favicon;
 pub mod icons;
 pub mod launch;
 pub mod media;

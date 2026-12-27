@@ -5,6 +5,7 @@ use temoto_deck::{
     Rgb, VolumeControl, Website,
 };
 use temoto_protocol as protocol;
+use temoto_system::icons::GLOBE;
 
 const ACCENT: Rgb = Rgb([0xe4, 0x57, 0x2e]);
 
@@ -158,7 +159,10 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
         Kind::Stopwatch | Kind::PreciseStopwatch => "timer",
         Kind::Page { .. } => "layers",
         Kind::Command { .. } => "terminal",
-        Kind::Website { .. } => "globe",
+        Kind::Website { url } => match Website::read(url) {
+            Some(website) => return Some(IconSource::Website(website.origin)),
+            None => GLOBE,
+        },
         Kind::Clock { .. } => return None,
         Kind::System { metric, .. } => match metric {
             Metric::Cpu => "cpu",
@@ -195,6 +199,9 @@ mod tests {
                     (temoto_system::icons::library(name).map(|_| 1)?, true)
                 }
                 IconSource::App(id) => ((id == "calc").then_some(2)?, false),
+                IconSource::Website(origin) => {
+                    ((origin == "https://www.example.com").then_some(3)?, false)
+                }
                 IconSource::File(_) => return None,
             };
             let blob = Hex([byte; 16]);
@@ -267,7 +274,12 @@ mod tests {
         assert_eq!(placed.control, Control::Button { confirm: false });
         assert_eq!(placed.face.label.as_deref(), Some("example.com"));
         assert!(!format!("{placed:?}").contains("private"));
+        assert!(
+            !placed.face.icon.unwrap().tint,
+            "it has the icon of the website"
+        );
         assert_eq!(to("").face.label, None);
+        assert!(to("").face.icon.unwrap().tint);
         let long = to(&"a".repeat(MAX_TEXT + 1)).face.label.unwrap();
         assert_eq!(long.len(), MAX_TEXT);
     }

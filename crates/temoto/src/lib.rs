@@ -6,3 +6,4 @@ pub mod editor;
 pub mod service;
 pub mod starter;
 pub mod storage;
+pub mod website_icons;

@@ -25,6 +25,7 @@ use super::request::{Answer, Comparing, PhoneStatus, Request, Status, Way};
 use super::state::{self, Told, World};
 use super::touch::{self, Action, Program};
 use super::updates::Updates;
+use super::websites::Websites;
 use crate::storage::{Devices, PairedPhone, Storage, UsbDevice};
 
 /// How long a phone shows how a program went.
@@ -48,6 +49,7 @@ pub struct Parts {
     /// Hears what to tell the user.
     pub alerts: mpsc::Sender<Alert>,
     pub updates: Updates,
+    pub websites: Websites,
 }
 
 struct Service {
@@ -73,6 +75,7 @@ struct Service {
     countdowns: Countdowns,
     alerts: mpsc::Sender<Alert>,
     updates: Updates,
+    websites: Websites,
     work: JoinSet<Done>,
 }
 
@@ -136,12 +139,15 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         countdowns: Countdowns::default(),
         alerts: parts.alerts,
         updates: parts.updates,
+        websites: parts.websites,
         work: JoinSet::new(),
     };
     let mut sound = service.audio.sound();
     let mut players = service.media.players();
     let mut measuring = Measuring::start();
     let mut updates = service.updates.status();
+    let mut website_icons = service.websites.changes();
+    service.websites.follow(&service.deck);
     service.draw();
     tokio::pin!(stop);
     loop {
@@ -169,6 +175,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             Ok(()) = sound.changed() => {}
             Ok(()) = players.changed() => {}
             Ok(()) = updates.changed() => {}
+            Ok(()) = website_icons.changed() => service.draw(),
             Some(readings) = measuring.next() => service.measure(readings),
             Some(done) = service.work.join_next() => match done {
                 Ok(done) => service.finish(done),
@@ -432,6 +439,7 @@ impl Service {
             .save_deck(&deck)
             .map_err(|error| error.to_string())?;
         self.deck = deck;
+        self.websites.follow(&self.deck);
         self.draw();
         Ok(())
     }
@@ -507,9 +515,11 @@ impl Service {
         }
         self.drawing = Drawing::Running;
         let (deck, earlier) = (self.deck.clone(), self.pictures.clone());
+        let websites = self.storage.website_icons();
         self.work.spawn(async move {
             let kept = earlier.clone();
-            let drawn = tokio::task::spawn_blocking(move || Pictures::of(&deck, &earlier));
+            let drawn =
+                tokio::task::spawn_blocking(move || Pictures::of(&deck, &websites, &earlier));
             Done::Drawn(drawn.await.unwrap_or_else(|error| {
                 tracing::error!(%error, "cannot draw the icons");
                 kept
@@ -616,6 +626,7 @@ impl Service {
             }),
             version: Some(temoto_update::current()),
             updates: self.updates.status().borrow().clone(),
+            website_icons: *self.websites.changes().borrow(),
         }
     }
 

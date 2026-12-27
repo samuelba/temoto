@@ -8,6 +8,7 @@ use temoto::service::countdowns::Alert;
 use temoto::service::request::{Request, Status, Way};
 use temoto::service::running::{Parts, run};
 use temoto::service::updates::Updates;
+use temoto::service::websites::Websites;
 use temoto::storage::Storage;
 use temoto_deck::{
     Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Orientation, PageId, Shell,
@@ -21,11 +22,15 @@ use temoto_protocol::{
     Secret, State,
 };
 use temoto_system::audio::Audio;
+use temoto_system::favicon::FaviconError;
 use temoto_system::media::Media;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
+
+/// What the website at example.com shows for itself.
+const ICON: &[u8] = b"a picture";
 
 struct Desktop {
     requests: mpsc::Sender<Request>,
@@ -70,6 +75,11 @@ impl Desktop {
         let (changes, status) = watch::channel(Status::default());
         let (alert, alerts) = mpsc::channel(8);
         let updates = Updates::start(storage.clone(), alert.clone(), || async { Ok(None) });
+        let websites = Websites::start(storage.website_icons(), |origin| async move {
+            (origin == "https://example.com")
+                .then(|| ICON.to_vec())
+                .ok_or(FaviconError::Missing)
+        });
         let parts = Parts {
             storage,
             deck,
@@ -82,6 +92,7 @@ impl Desktop {
             changes,
             alerts: alert,
             updates,
+            websites,
         };
         let served = tokio::spawn(run(parts, std::future::pending()));
         Self {
@@ -422,5 +433,38 @@ async fn a_button_knows_the_page_it_goes_to() {
         .collect();
     let known = Control::Page { page: Some(home.0) };
     assert_eq!(controls, [&known, &Control::Page { page: None }]);
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn a_website_gets_its_own_icon_when_it_is_there() {
+    let folder = tempfile::tempdir().unwrap();
+    let website = |url: &str| Kind::Website { url: url.into() };
+    let (deck, _) = add(&empty(), website("example.com/page"), 0);
+    let (deck, _) = add(&deck, website("nowhere.example"), 1);
+    let mut desktop = Desktop::start(folder.path(), deck).await;
+    let (identity, _) = Identity::generate().unwrap();
+    let mut phone = pair(&desktop, &identity).await;
+
+    let icons = |layout: &Layout| {
+        let shown = layout.pages[0].components.iter();
+        let icons: Vec<_> = shown.map(|shown| shown.face.icon.unwrap()).collect();
+        icons
+    };
+    // Until its own is there, it shows the one for all websites.
+    let after = loop {
+        let icons = icons(&layout(&mut phone).await);
+        assert!(icons[1].tint);
+        if !icons[0].tint {
+            break icons;
+        }
+        assert_eq!(icons[0], icons[1]);
+    };
+    let want = FromPhone::WantBlobs {
+        ids: [after[0].blob].into(),
+    };
+    phone.say(&want).await.unwrap();
+    assert_eq!(phone.picture().await.unwrap(), (after[0].blob, ICON.len()));
+    desktop.until(|now| now.website_icons == 1).await;
     desktop.quit().await;
 }

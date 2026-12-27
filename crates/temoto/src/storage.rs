@@ -1,7 +1,7 @@
 //! What Temoto keeps between runs: the deck, the devices, and the certificate phones know it by.
 
 mod geometry;
-mod store;
+pub(crate) mod store;
 
 use std::collections::BTreeSet;
 use std::io;
@@ -17,10 +17,14 @@ use temoto_update::Version;
 
 pub use geometry::Geometry;
 
+use crate::website_icons::WebsiteIcons;
+
 #[derive(Debug, Clone)]
 pub struct Storage {
     settings: PathBuf,
     data: PathBuf,
+    /// For what can be fetched again.
+    cache: PathBuf,
 }
 
 /// The phones that may connect, and those to use over USB.
@@ -110,6 +114,7 @@ impl Storage {
         Ok(Self {
             settings: folders.config_dir().to_owned(),
             data: folders.data_dir().to_owned(),
+            cache: folders.cache_dir().to_owned(),
         })
     }
 
@@ -118,6 +123,7 @@ impl Storage {
         Self {
             settings: folder.join("config"),
             data: folder.join("data"),
+            cache: folder.join("cache"),
         }
     }
 
@@ -146,6 +152,10 @@ impl Storage {
 
     pub fn save_window(&self, geometry: &Geometry) -> io::Result<()> {
         store::save(&self.window_file(), geometry)
+    }
+
+    pub fn website_icons(&self) -> WebsiteIcons {
+        WebsiteIcons::at(self.cache.join("websites"))
     }
 
     pub fn updates(&self) -> KeptUpdates {

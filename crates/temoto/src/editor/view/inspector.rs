@@ -489,6 +489,7 @@ impl App {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default(),
+            Some(IconSource::Website(origin)) => origin.clone(),
         };
         let is_broken = chosen.is_some_and(|icon| self.pictures.is_broken(icon));
         let reset = chosen.is_some().then(|| {

@@ -180,8 +180,11 @@ impl Face<'_> {
             return Space::new().width(self.px(side)).into();
         };
         // An app's own icon has its margins built in.
-        let is_shape = matches!(icon, IconSource::Library(_));
-        let side = if is_shape { side } else { side * 1.25 };
+        let side = if self.pictures.is_shape(icon) {
+            side
+        } else {
+            side * 1.25
+        };
         self.pictures.show(icon, self.px(side), tint)
     }
 

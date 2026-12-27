@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use iced::widget::{Space, image, svg};
 use iced::{Color, Element, Task};
-use temoto_deck::{Deck, IconSource, Kind};
+use temoto_deck::{Deck, IconSource};
 use temoto_system::apps::{self, App};
-use temoto_system::icons::{self, Icons};
+use temoto_system::icons::{self, GLOBE, IconError, Icons};
 
 use super::catalog;
+use crate::service::layout::usual_icon;
+use crate::website_icons::WebsiteIcons;
 
 /// Drawn together, so that a long list fills up bit by bit.
 const AT_ONCE: usize = 12;
@@ -24,6 +26,7 @@ pub struct Pictures {
     /// Nothing for those that cannot be drawn.
     drawn: HashMap<IconSource, Option<image::Handle>>,
     asked: HashSet<IconSource>,
+    websites: Option<WebsiteIcons>,
 }
 
 /// Looks for the installed apps.
@@ -41,6 +44,13 @@ fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Tas
 }
 
 impl Pictures {
+    pub fn new(websites: Option<WebsiteIcons>) -> Self {
+        Self {
+            websites,
+            ..Self::default()
+        }
+    }
+
     pub fn with_apps(self, found: Vec<App>) -> Self {
         let apps = found.into_iter().map(|app| (app.id.clone(), app));
         Self {
@@ -69,14 +79,18 @@ impl Pictures {
         found
     }
 
+    /// Lets the icons of websites be drawn again. Until then the earlier ones are shown.
+    pub fn forget_websites(&mut self) {
+        self.asked
+            .retain(|source| !matches!(source, IconSource::Website(_)));
+    }
+
     /// Draws the icons of a deck that were not drawn yet.
     pub fn draw_deck(&mut self, deck: &Deck) -> Task<Drawn> {
         let sources = deck.library.iter().flat_map(|component| {
-            let app = match &component.kind {
-                Kind::App { id } if !id.is_empty() => Some(IconSource::App(id.clone())),
-                _ => None,
-            };
-            app.into_iter().chain(component.style.icon.clone())
+            usual_icon(&component.kind)
+                .into_iter()
+                .chain(component.style.icon.clone())
         });
         self.draw(sources.collect())
     }
@@ -96,13 +110,14 @@ impl Pictures {
         if new.is_empty() {
             return Task::none();
         }
+        let websites = self.websites.clone();
         blocking(Icons::of_desktop).then(move |icons| {
             let Some(icons) = icons.map(Arc::new) else {
                 return Task::none();
             };
             Task::batch(new.chunks(AT_ONCE).map(|some| {
-                let (icons, some) = (icons.clone(), some.to_vec());
-                blocking(move || draw_some(&icons, some)).and_then(Task::done)
+                let (icons, websites, some) = (icons.clone(), websites.clone(), some.to_vec());
+                blocking(move || draw_some(&icons, websites.as_ref(), some)).and_then(Task::done)
             }))
         })
     }
@@ -125,8 +140,20 @@ impl Pictures {
             }),
             source => match self.drawn.get(source) {
                 Some(Some(handle)) => image(handle.clone()).width(side).height(side).into(),
+                _ if matches!(source, IconSource::Website(_)) => {
+                    self.show(&IconSource::Library(GLOBE.to_owned()), side, color)
+                }
                 _ => blank(),
             },
+        }
+    }
+
+    /// Whether an icon is drawn in the color it is shown in.
+    pub fn is_shape(&self, source: &IconSource) -> bool {
+        match source {
+            IconSource::Library(_) => true,
+            IconSource::Website(_) => !matches!(self.drawn.get(source), Some(Some(_))),
+            IconSource::App(_) | IconSource::File(_) => false,
         }
     }
 
@@ -142,9 +169,17 @@ impl Pictures {
 /// Few apps have a shape for an icon. It is drawn in one gray that shows on dark and light.
 const SHAPE: [u8; 3] = [0x8a, 0x8e, 0x98];
 
-fn draw_some(icons: &Icons, sources: Vec<IconSource>) -> Drawn {
+fn draw_some(icons: &Icons, websites: Option<&WebsiteIcons>, sources: Vec<IconSource>) -> Drawn {
     let drawn = sources.into_iter().map(|source| {
-        let pixels = icons.draw(&source).and_then(|icon| {
+        let icon = match websites {
+            Some(websites) => websites.draw(icons, &source),
+            None => icons.draw(&source),
+        };
+        let pixels = icon.and_then(|icon| {
+            // The one for all websites is shown like those of the library.
+            if icon.tint && matches!(source, IconSource::Website(_)) {
+                return Err(IconError::Missing);
+            }
             let mut pixels = icon.pixels()?;
             if icon.tint {
                 for pixel in pixels.rgba.as_chunks_mut::<4>().0 {
@@ -193,8 +228,35 @@ mod tests {
         let mut pictures = Pictures::default();
         assert!(!pictures.is_broken(&file));
         let icons = Icons::of_desktop();
-        pictures = pictures.with_drawn(draw_some(&icons, vec![file.clone()]));
+        pictures = pictures.with_drawn(draw_some(&icons, None, vec![file.clone()]));
         assert!(pictures.is_broken(&file));
         assert!(pictures.is_broken(&IconSource::Library("nosuchthing".to_owned())));
+    }
+
+    #[test]
+    fn a_website_shows_its_own_icon_once_there_is_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let websites = WebsiteIcons::at(folder.path().to_owned());
+        let icons = Icons::of_desktop();
+        let source = IconSource::Website("https://a.io".to_owned());
+        let draw = |pictures: Pictures| {
+            pictures.with_drawn(draw_some(&icons, Some(&websites), vec![source.clone()]))
+        };
+        let pictures = draw(Pictures::default());
+        assert!(pictures.is_shape(&source));
+        let png = icons.draw(&IconSource::Library(GLOBE.to_owned())).unwrap();
+        websites.save("https://a.io", &png.png).unwrap();
+        assert!(!draw(pictures).is_shape(&source));
+    }
+
+    #[test]
+    fn icons_of_websites_are_asked_for_again() {
+        let website = IconSource::Website("https://a.io".to_owned());
+        let app = IconSource::App("a".to_owned());
+        let mut pictures = Pictures::default();
+        let _ = pictures.draw(vec![website.clone(), app.clone()]);
+        assert_eq!(pictures.asked.len(), 2);
+        pictures.forget_websites();
+        assert_eq!(pictures.asked, HashSet::from([app]));
     }
 }

@@ -48,6 +48,9 @@ pub struct Status {
     pub version: Option<Version>,
     #[serde(default)]
     pub updates: UpdateStatus,
+    /// Goes up whenever the icon of a website is new.
+    #[serde(default)]
+    pub website_icons: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

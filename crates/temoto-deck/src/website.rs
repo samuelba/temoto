@@ -7,6 +7,8 @@ pub struct Website {
     pub url: String,
     /// Where it is, without a leading `www.`.
     pub host: String,
+    /// The address of the whole site: nothing of the page, and no password.
+    pub origin: String,
 }
 
 impl Website {
@@ -24,13 +26,13 @@ impl Website {
             return None;
         }
         let place = rest.split(['/', '\\', '?', '#']).next()?;
-        let host = match place.rsplit_once('@') {
+        let server = match place.rsplit_once('@') {
             // Rather a mail address.
             Some(_) if scheme.is_none() => return None,
-            Some((_, host)) => host,
+            Some((_, server)) => server,
             None => place,
         };
-        let host = without_port(host)?.to_lowercase();
+        let host = without_port(server)?.to_lowercase();
         if !host.starts_with(|c: char| c.is_alphanumeric() || c == '[') {
             return None;
         }
@@ -38,6 +40,7 @@ impl Website {
         Some(Self {
             url: format!("{scheme}://{rest}"),
             host: host.strip_prefix("www.").unwrap_or(&host).to_owned(),
+            origin: format!("{scheme}://{}", server.to_lowercase()),
         })
     }
 }
@@ -63,29 +66,62 @@ mod tests {
 
     #[test]
     fn addresses_are_read_as_people_type_them() {
-        for (text, url, host) in [
-            ("example.com", "https://example.com", "example.com"),
+        for (text, url, host, origin) in [
+            (
+                "example.com",
+                "https://example.com",
+                "example.com",
+                "https://example.com",
+            ),
             (
                 " www.example.com/a?b#c ",
                 "https://www.example.com/a?b#c",
                 "example.com",
+                "https://www.example.com",
             ),
-            ("HTTP://Example.com", "http://Example.com", "example.com"),
-            ("localhost:8123/x", "https://localhost:8123/x", "localhost"),
-            ("http://me:pw@router", "http://me:pw@router", "router"),
-            ("http://[::1]:80/", "http://[::1]:80/", "[::1]"),
-            ("https://[::1]", "https://[::1]", "[::1]"),
-            ("a.io\\b", "https://a.io\\b", "a.io"),
-            ("zürich.ch/@tram", "https://zürich.ch/@tram", "zürich.ch"),
+            (
+                "HTTP://Example.com",
+                "http://Example.com",
+                "example.com",
+                "http://example.com",
+            ),
+            (
+                "localhost:8123/x",
+                "https://localhost:8123/x",
+                "localhost",
+                "https://localhost:8123",
+            ),
+            (
+                "http://me:pw@router",
+                "http://me:pw@router",
+                "router",
+                "http://router",
+            ),
+            (
+                "http://[::1]:80/",
+                "http://[::1]:80/",
+                "[::1]",
+                "http://[::1]:80",
+            ),
+            ("https://[::1]", "https://[::1]", "[::1]", "https://[::1]"),
+            ("a.io\\b", "https://a.io\\b", "a.io", "https://a.io"),
+            (
+                "zürich.ch/@tram",
+                "https://zürich.ch/@tram",
+                "zürich.ch",
+                "https://zürich.ch",
+            ),
             (
                 "a.io/?to=http://b.io",
                 "https://a.io/?to=http://b.io",
                 "a.io",
+                "https://a.io",
             ),
         ] {
             let expected = Website {
                 url: url.to_owned(),
                 host: host.to_owned(),
+                origin: origin.to_owned(),
             };
             assert_eq!(Website::read(text), Some(expected), "{text}");
         }

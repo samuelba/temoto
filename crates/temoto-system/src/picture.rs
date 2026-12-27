@@ -5,7 +5,7 @@ use std::io::{self, Cursor, Read as _};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use image::{ImageError, ImageFormat, ImageReader, Limits};
+use image::{ImageError, ImageFormat, ImageReader, Limits, RgbaImage};
 
 pub const MAX_FILE: u64 = 10 * 1024 * 1024;
 const MAX_SIDE: u32 = 4096;
@@ -33,6 +33,11 @@ pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
 
 /// A PNG file of the picture, no larger than `side` either way.
 pub fn shrink(bytes: &[u8], side: u32) -> Result<Vec<u8>, ImageError> {
+    png(&open(bytes, side)?)
+}
+
+/// The picture, no larger than `side` either way.
+pub fn open(bytes: &[u8], side: u32) -> Result<RgbaImage, ImageError> {
     let _one = DECODING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = Limits::default();
@@ -46,8 +51,12 @@ pub fn shrink(bytes: &[u8], side: u32) -> Result<Vec<u8>, ImageError> {
     } else {
         picture
     };
+    Ok(picture.into_rgba8())
+}
+
+pub fn png(picture: &RgbaImage) -> Result<Vec<u8>, ImageError> {
     let mut png = Cursor::new(Vec::new());
-    picture.to_rgba8().write_to(&mut png, ImageFormat::Png)?;
+    picture.write_to(&mut png, ImageFormat::Png)?;
     Ok(png.into_inner())
 }
 
@@ -55,7 +64,7 @@ pub fn shrink(bytes: &[u8], side: u32) -> Result<Vec<u8>, ImageError> {
 mod tests {
     use super::*;
 
-    fn png(picture: impl Into<image::DynamicImage>) -> Vec<u8> {
+    fn encoded(picture: impl Into<image::DynamicImage>) -> Vec<u8> {
         let mut png = Cursor::new(Vec::new());
         picture.into().write_to(&mut png, ImageFormat::Png).unwrap();
         png.into_inner()
@@ -63,11 +72,15 @@ mod tests {
 
     #[test]
     fn pictures_that_would_fill_the_memory_are_refused() {
-        let long = png(image::GrayImage::new(MAX_SIDE + 1, 1));
+        let long = encoded(image::GrayImage::new(MAX_SIDE + 1, 1));
         assert!(matches!(shrink(&long, 8), Err(ImageError::Limits(_))));
-        let deep = png(image::ImageBuffer::<image::Rgb<u16>, _>::new(4000, 4000));
+        let deep = encoded(image::ImageBuffer::<image::Rgb<u16>, _>::new(4000, 4000));
         assert!((deep.len() as u64) < MAX_FILE);
         assert!(matches!(shrink(&deep, 8), Err(ImageError::Limits(_))));
+        let length = u32::try_from(long.len()).unwrap().to_le_bytes();
+        let entry = [0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 32, 0];
+        let hidden = [&entry[..], &length, &22_u32.to_le_bytes(), &long].concat();
+        assert!(matches!(shrink(&hidden, 8), Err(ImageError::Limits(_))));
     }
 
     #[test]

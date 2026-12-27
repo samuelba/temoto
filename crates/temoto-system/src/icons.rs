@@ -12,7 +12,9 @@ use temoto_deck::IconSource;
 use crate::{apps, picture};
 
 /// Sharp on a large tile of a dense screen.
-const SIDE: u32 = 192;
+pub(crate) const SIDE: u32 = 192;
+/// Stands for any website.
+pub const GLOBE: &str = "globe";
 
 /// Lucide, one icon per line: its name, its tags, and what it is drawn with.
 static LUCIDE: LazyLock<Vec<LibraryIcon>> = LazyLock::new(|| {
@@ -139,6 +141,8 @@ impl Icons {
                 png: draw_file(path)?,
                 tint: false,
             }),
+            // Whoever keeps the fetched ones shows this until there is one.
+            IconSource::Website(_) => self.draw(&IconSource::Library(GLOBE.to_owned())),
         }
     }
 

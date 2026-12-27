@@ -10,6 +10,7 @@ use temoto_system::apps;
 use temoto_system::icons::Icons;
 
 use super::layout::{Looks, usual_icon};
+use crate::website_icons::WebsiteIcons;
 
 const COVERS: usize = 16;
 
@@ -22,7 +23,7 @@ pub struct Pictures {
 
 impl Pictures {
     /// Draws what the deck needs, and takes from `earlier` what cannot have changed. Blocks.
-    pub fn of(deck: &Deck, earlier: &Self) -> Self {
+    pub fn of(deck: &Deck, websites: &WebsiteIcons, earlier: &Self) -> Self {
         let theme = Icons::of_desktop();
         let mut pictures = Self::default();
         for component in &deck.library {
@@ -38,9 +39,9 @@ impl Pictures {
                 }
                 let kept = match source {
                     IconSource::Library(_) => earlier.icons.get(source).cloned(),
-                    IconSource::App(_) | IconSource::File(_) => None,
+                    IconSource::App(_) | IconSource::File(_) | IconSource::Website(_) => None,
                 };
-                if let Some(drawn) = kept.or_else(|| draw(&theme, source)) {
+                if let Some(drawn) = kept.or_else(|| draw(&theme, websites, source)) {
                     pictures.icons.insert(source.clone(), drawn);
                 }
             }
@@ -66,9 +67,9 @@ impl Looks for Pictures {
     }
 }
 
-fn draw(theme: &Icons, source: &IconSource) -> Option<(Icon, Bytes)> {
-    let drawn = theme
-        .draw(source)
+fn draw(theme: &Icons, websites: &WebsiteIcons, source: &IconSource) -> Option<(Icon, Bytes)> {
+    let drawn = websites
+        .draw(theme, source)
         .inspect_err(|error| tracing::warn!(?source, %error, "no icon"))
         .ok()?;
     let png = Bytes::from(drawn.png);
@@ -137,9 +138,10 @@ mod tests {
             ..Style::default()
         };
         let (deck, _) = deck.add_component(Kind::Microphone, style).unwrap();
-        let red = Pictures::of(&deck, &Pictures::default());
+        let websites = WebsiteIcons::at(folder.path().join("websites"));
+        let red = Pictures::of(&deck, &websites, &Pictures::default());
         paint("blue");
-        let blue = Pictures::of(&deck, &red);
+        let blue = Pictures::of(&deck, &websites, &red);
         let (before, after) = (red.icon(&file).unwrap(), blue.icon(&file).unwrap());
         assert_ne!(before.blob, after.blob);
         assert!(blue.get(after.blob).is_some());

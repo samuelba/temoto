@@ -168,6 +168,7 @@ impl App {
     pub fn new(wants_pairing: bool, storage: Option<Storage>) -> (Self, Task<Message>) {
         let palette = Palette::DARK;
         let geometry = storage.as_ref().map(Storage::window).unwrap_or_default();
+        let pictures = Pictures::new(storage.as_ref().map(Storage::website_icons));
         let app = Self {
             palette,
             theme: style::theme(palette),
@@ -176,7 +177,7 @@ impl App {
             draft: None,
             saved: None,
             is_saving: false,
-            pictures: Pictures::default(),
+            pictures,
             players: Vec::new(),
             batteries: Vec::new(),
             tab: Tab::New,

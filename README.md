@@ -80,18 +80,27 @@ are left alone.
 | **Microphone** | Mutes and unmutes, and shows which it is. |
 | **Media** | Play, pause, previous and next for the player used last, or one you pick. A single row of three cells already has room for title, artist and cover. |
 | **App** | Starts an installed app. |
-| **Website** | Opens an address in the computer's browser. |
+| **Website** | Opens an address in the computer's browser, and shows the [website's own icon](#icons-of-websites). |
 | **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first. |
 | **Go to page** | Turns to another page, without swiping. |
 | **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
 | **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. |
 
 Drag components onto the page, move them, and pull their edges to resize them. Every component can
-have its own label, icon and colours. Icons come from the app, from [Lucide](https://lucide.dev),
-or from your own SVG or PNG. What you take off a page stays under **Yours**.
+have its own label, icon and colours. Icons come from the app or the website, from
+[Lucide](https://lucide.dev), or from your own SVG or PNG. What you take off a page stays under
+**Yours**.
 
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
+
+### Icons of websites
+
+The computer gets the icon from the website itself, without an icon service in between: it opens
+the start page, such as `https://example.com`, and loads the icon named there. The rest of the
+address you typed is not sent. The icon is kept for a month before the computer looks again. A
+globe stands for websites that cannot be reached or have no icon as PNG, ICO, JPEG or WebP. If you
+choose an icon yourself, the website is not asked.
 
 ### Commands
 

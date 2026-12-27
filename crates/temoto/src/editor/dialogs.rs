@@ -213,9 +213,15 @@ impl App {
         if asks {
             self.dialog = Some(Dialog::Devices(Devices::new()));
         }
+        let icons = if self.status.website_icons == before.website_icons {
+            Task::none()
+        } else {
+            self.pictures.forget_websites();
+            self.draw_deck()
+        };
         match paired {
-            Some(text) => self.toast(text, false, false),
-            None => Task::none(),
+            Some(text) => Task::batch([icons, self.toast(text, false, false)]),
+            None => icons,
         }
     }
 
