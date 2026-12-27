@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0](https://github.com/samuelba/temoto/compare/v0.2.0...v0.3.0) (2026-12-27)
+
+
+### Features
+
+* allow grids of up to 64 columns and rows (@samuelba) ([4b5a813](https://github.com/samuelba/temoto/commit/4b5a813fdd44510c993c0e9aa4cc4c4ff48c0355))
+* export and import profiles (@samuelba) ([09ab94a](https://github.com/samuelba/temoto/commit/09ab94a1aa7a858d7224057d13e6ba424cce6787))
+* hold back apps, commands and the microphone while the screen is locked (@samuelba) ([70cdd37](https://github.com/samuelba/temoto/commit/70cdd37ecf761e7a586132f56650b743f8c91e62))
+* show temperatures in °C or °F and color them by how warm it is (@samuelba) ([cd87e39](https://github.com/samuelba/temoto/commit/cd87e3991b5021062b4e6b63a6b92c0f0f174e50))
+
+
+### Bug Fixes
+
+* crop the desktop icon to its artwork (@samuelba) ([77ac11d](https://github.com/samuelba/temoto/commit/77ac11d398811d4c03ca7ece81c17ff963d27679))
+
 ## [0.2.0](https://github.com/samuelba/temoto/compare/v0.1.0...v0.2.0) (2026-12-27)
 
 
