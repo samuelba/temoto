@@ -12,6 +12,7 @@ use zbus::Connection;
 
 use crate::desktop::ipc::Client;
 use crate::desktop::{autostart, usb_rule};
+use crate::editor;
 use crate::service;
 use crate::service::request::{Status, Way};
 use crate::storage::UsbDevice;
@@ -63,16 +64,23 @@ enum Switch {
     Off,
 }
 
-pub async fn run(arguments: Arguments) -> anyhow::Result<()> {
+/// Must run on the main thread, outside of any async runtime, as the window has its own.
+pub fn run(arguments: Arguments) -> anyhow::Result<()> {
     match arguments.command {
-        None => bail!("the editor is not built yet; see `temoto --help`"),
-        Some(Command::Serve) => service::start::serve().await,
-        Some(Command::Status) => status().await,
-        Some(Command::Pair) => pair().await,
-        Some(Command::Usb { serial, off }) => use_usb(serial, !off).await,
-        Some(Command::UsbSetup { show }) => usb_setup(show).await,
-        Some(Command::Autostart { state }) => Ok(autostart::set(state == Switch::On)?),
-        Some(Command::Quit) => Ok(client().await?.quit().await?),
+        None => editor::run(arguments.pair),
+        Some(command) => tokio::runtime::Runtime::new()?.block_on(execute(command)),
+    }
+}
+
+async fn execute(command: Command) -> anyhow::Result<()> {
+    match command {
+        Command::Serve => service::start::serve().await,
+        Command::Status => status().await,
+        Command::Pair => pair().await,
+        Command::Usb { serial, off } => use_usb(serial, !off).await,
+        Command::UsbSetup { show } => usb_setup(show).await,
+        Command::Autostart { state } => Ok(autostart::set(state == Switch::On)?),
+        Command::Quit => Ok(client().await?.quit().await?),
     }
 }
 

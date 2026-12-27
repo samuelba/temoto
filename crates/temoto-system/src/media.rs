@@ -390,6 +390,25 @@ async fn ask(bus: Connection, name: String, owner: String) -> Answer {
     Answer::Track { name, owner, track }
 }
 
+/// The players that run now, once each however many windows they have.
+pub async fn running(bus: &Connection) -> zbus::Result<Vec<String>> {
+    let names = DBusProxy::new(bus).await?.list_names().await?;
+    let mut players: Vec<String> = names
+        .iter()
+        .filter_map(|name| player_name(name.as_str()))
+        .map(|name| without_instance(name).to_owned())
+        .collect();
+    players.sort();
+    players.dedup();
+    Ok(players)
+}
+
+fn without_instance(player: &str) -> &str {
+    player
+        .split_once(".instance")
+        .map_or(player, |(name, _)| name)
+}
+
 fn player_name(bus_name: &str) -> Option<&str> {
     bus_name
         .strip_prefix(PREFIX)
@@ -494,6 +513,13 @@ mod tests {
 
     fn names(following: &Following) -> Vec<String> {
         following.sorted().names().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn the_windows_of_a_player_are_one() {
+        assert_eq!(without_instance("firefox.instance_1_23"), "firefox");
+        assert_eq!(without_instance("vlc.instance4711"), "vlc");
+        assert_eq!(without_instance("spotify"), "spotify");
     }
 
     #[test]

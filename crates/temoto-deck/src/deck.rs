@@ -1,5 +1,6 @@
 //! The whole deck, and every change the editor can make to it.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -146,6 +147,69 @@ impl Page {
         }
         Ok(())
     }
+
+    /// The largest free area of at most this size that covers a cell, for a new component.
+    pub fn spot_around(&self, grid: Grid, column: u8, row: u8, size: Size) -> Option<Area> {
+        let starts = |cell: u8, length: u8| cell.saturating_sub(length - 1)..=cell;
+        let sizes = (1..=size.height)
+            .rev()
+            .flat_map(|height| (1..=size.width).rev().map(move |width| (width, height)));
+        let areas = sizes.flat_map(|(width, height)| {
+            starts(row, height).rev().flat_map(move |top| {
+                starts(column, width)
+                    .rev()
+                    .map(move |left| Area::new(left, top, width, height))
+            })
+        });
+        areas
+            .filter(|&area| grid.holds(area) && self.area_is_free(area, None))
+            .min_by_key(|area| Reverse(u16::from(area.width) * u16::from(area.height)))
+    }
+
+    /// Moves or resizes a component. What is in the way changes places with it when it moves
+    /// without a change in size and all of that fits where it was.
+    fn arranged(&self, grid: Grid, id: ComponentId, area: Area) -> Result<Self, DeckError> {
+        let from = self
+            .placements
+            .iter()
+            .find(|placement| placement.component == id)
+            .ok_or(DeckError::NoComponent)?
+            .area;
+        let accepted = self.accepts(grid, id, area);
+        let can_swap = accepted == Err(GridError::Occupied)
+            && (from.width, from.height) == (area.width, area.height)
+            && !from.overlaps(area)
+            && self
+                .placements
+                .iter()
+                .filter(|placement| placement.area.overlaps(area))
+                .all(|placement| area.contains(placement.area));
+        if !can_swap {
+            accepted?;
+        }
+        let place = |placement: &Placement| {
+            let old = placement.area;
+            let new = if placement.component == id {
+                area
+            } else if can_swap && old.overlaps(area) {
+                Area {
+                    column: old.column - area.column + from.column,
+                    row: old.row - area.row + from.row,
+                    ..old
+                }
+            } else {
+                old
+            };
+            Placement {
+                area: new,
+                ..*placement
+            }
+        };
+        Ok(Self {
+            placements: self.placements.iter().map(place).collect(),
+            ..self.clone()
+        })
+    }
 }
 
 impl Profile {
@@ -289,6 +353,27 @@ impl Deck {
         })
     }
 
+    /// Turns a profile between portrait and landscape. Rows become columns, so that everything
+    /// keeps its place among the others.
+    pub fn turn(&self, id: ProfileId, orientation: Orientation) -> Result<Self, DeckError> {
+        self.edit_profile(id, |profile| {
+            if profile.orientation == orientation {
+                return Ok(());
+            }
+            profile.orientation = orientation;
+            profile.grid = Grid::new(profile.grid.rows(), profile.grid.columns())?;
+            for placement in profile
+                .pages
+                .iter_mut()
+                .flat_map(|page| &mut page.placements)
+            {
+                let area = placement.area;
+                placement.area = Area::new(area.row, area.column, area.height, area.width);
+            }
+            Ok(())
+        })
+    }
+
     /// The components that would leave their pages if the profile got this grid, once for every
     /// page they would leave.
     pub fn displaced_by(&self, id: ProfileId, grid: Grid) -> Vec<(PageId, ComponentId)> {
@@ -381,7 +466,8 @@ impl Deck {
         })
     }
 
-    /// Moves or resizes a component on its page.
+    /// Moves or resizes a component on its page. Moving it onto others changes their places if
+    /// they fit where it was.
     pub fn arrange(
         &self,
         id: ProfileId,
@@ -390,12 +476,7 @@ impl Deck {
         area: Area,
     ) -> Result<Self, DeckError> {
         self.edit_page(id, page, |grid, page| {
-            page.accepts(grid, component, area)?;
-            page.placements
-                .iter_mut()
-                .find(|placement| placement.component == component)
-                .ok_or(DeckError::NoComponent)?
-                .area = area;
+            *page = page.arranged(grid, component, area)?;
             Ok(())
         })
     }

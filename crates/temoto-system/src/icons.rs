@@ -86,6 +86,25 @@ pub struct Icon {
     pub tint: bool,
 }
 
+/// A decoded picture, four bytes for every pixel: red, green, blue and alpha.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Icon {
+    pub fn pixels(&self) -> Result<Pixels, IconError> {
+        let picture = image::load_from_memory_with_format(&self.png, image::ImageFormat::Png)?;
+        Ok(Pixels {
+            width: picture.width(),
+            height: picture.height(),
+            rgba: picture.into_rgba8().into_raw(),
+        })
+    }
+}
+
 /// Draws icons, those of apps in the theme that was set when this was made. Make a new one now
 /// and then: the theme can change, and new apps can bring new folders.
 #[derive(Debug)]

@@ -1,6 +1,8 @@
 //! Temoto's design language: a calm, flat dark or light surface with one vermilion accent and one
 //! warm amber, on a 4 px grid with soft radii.
 
+pub mod color_picker;
+pub mod hsv;
 pub mod icon;
 pub mod widget;
 

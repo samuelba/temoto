@@ -105,6 +105,15 @@ class DeckScreenshotTest {
         placed(25, Control.Microphone, Area(3, 6, 1, 1), icon = "mic"),
     )
 
+    private val sideways = arrayOf(
+        placed(1, Control.Clock(withSeconds = false, withDate = true), Area(0, 0, 1, 4)),
+        placed(2, Control.Media, Area(1, 0, 2, 4)),
+        placed(3, Control.Volume(VolumeControl.SLIDER), Area(3, 0, 4, 1), icon = "volume"),
+        placed(12, Control.Gauge(GaugeView.BAR), Area(3, 1, 1, 2), "RAM", "monitor"),
+        placed(11, Control.Gauge(GaugeView.GRAPH), Area(4, 1, 1, 2), "CPU", "monitor"),
+        placed(24, Control.Media, Area(5, 1, 2, 3)),
+    )
+
     private fun state(layout: Layout) = DeckUiState(
         status = LinkStatus.Connected(Way.USB),
         layout = layout,
@@ -176,6 +185,10 @@ class DeckScreenshotTest {
     @Test
     @Config(qualifiers = PHONE_TURNED)
     fun `phone turned`() = shoot("phone_turned", state(layout(*home)))
+
+    @Test
+    @Config(qualifiers = PHONE_TURNED)
+    fun sideways() = shoot("phone_sideways", state(layout(*sideways, columns = 7, rows = 4)))
 
     @Test
     @Config(qualifiers = TABLET)

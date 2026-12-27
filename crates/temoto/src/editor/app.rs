@@ -1,0 +1,565 @@
+//! The editor's state, and how it changes.
+
+use std::time::Duration;
+
+use iced::advanced::widget::operate;
+use iced::advanced::widget::operation::focusable::count;
+use iced::keyboard::{self, Key, Modifiers, key::Named};
+use iced::widget::operation;
+use iced::{Point, Size, Subscription, Task, Theme, window};
+use temoto_deck::{Area, ComponentId, Deck, IconSource, Kind, PageId, ProfileId};
+use temoto_system::apps::App as DesktopApp;
+use temoto_system::battery::Battery;
+use temoto_system::{battery, media};
+use temoto_ui::hsv::Hsv;
+use temoto_ui::{Palette, Scheme};
+use zbus::Connection;
+
+use super::devices::{self, Devices};
+use super::draft::{Draft, Edit, Field};
+use super::pictures::{self, Drawn, Pictures};
+use super::{board, service, source, style};
+use crate::desktop::ipc::{Client, ClientError};
+use crate::desktop::window::Present;
+use crate::desktop::{activation, appearance, portal};
+use crate::service::request::Status;
+use crate::storage::{Geometry, Storage};
+
+pub const SEARCH: &str = "search";
+const TOAST_STAYS: Duration = Duration::from_secs(6);
+const LAST_SAVE: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone)]
+pub enum Link {
+    Starting,
+    Running(Client),
+    Gone(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    New,
+    Yours,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Carried {
+    New(Kind),
+    Yours(ComponentId),
+}
+
+/// Something on its way from the library to the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Carry {
+    pub what: Carried,
+    pub at: Point,
+    pub over: Option<(u8, u8)>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Dialog {
+    Devices(Devices),
+    Apps { of: ComponentId, search: String },
+    Icons { of: ComponentId, search: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toast {
+    number: u32,
+    pub text: String,
+    pub is_error: bool,
+    /// Whether it tells of a change that can be undone.
+    pub can_undo: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Service(service::Event),
+    StartService,
+    Saved(Box<Deck>, Result<(), String>),
+    Done(Result<(), String>),
+    Edit(Box<Edit>),
+    Undo,
+    Redo,
+    OpenProfile(ProfileId),
+    OpenPage(PageId),
+    Select(Option<ComponentId>),
+    Board(board::Touch),
+    Carry(Carried, source::Touch),
+    OpenTab(Tab),
+    Search(String),
+    /// Text that only counts once it makes sense, such as a length of time or a color.
+    Typed(Field, String),
+    OpenColor(Option<(Field, Hsv)>),
+    PickColor(Field, Hsv),
+    ClearColor(Field),
+    ChooseApp(ComponentId),
+    ChooseIcon(ComponentId),
+    SearchDialog(String),
+    AppChosen(String),
+    IconChosen(IconSource),
+    ChooseFile,
+    FileChosen(ComponentId, Result<Option<std::path::PathBuf>, String>),
+    OpenDevices {
+        pair: bool,
+    },
+    Devices(devices::Message),
+    CloseDialog,
+    AppsFound(Vec<DesktopApp>),
+    Drawn(Drawn),
+    PlayersFound(Vec<String>),
+    BatteriesFound(Vec<Battery>),
+    Scheme(Scheme),
+    Key(Key, Modifiers),
+    Nudge((i16, i16), bool),
+    Present(Present),
+    Resized(window::Id, Size),
+    Shaped(Size, bool),
+    CloseRequested(window::Id),
+    /// The last change could not be saved, with the reason.
+    KeptOpen(String),
+    ToastExpired(u32),
+    DismissToast,
+}
+
+#[derive(Debug)]
+pub struct App {
+    pub palette: Palette,
+    pub theme: Theme,
+    pub link: Link,
+    pub status: Status,
+    pub draft: Option<Draft>,
+    /// What the service has, as far as the editor knows.
+    pub saved: Option<Deck>,
+    pub is_saving: bool,
+    pub pictures: Pictures,
+    pub players: Vec<String>,
+    pub batteries: Vec<Battery>,
+    pub tab: Tab,
+    pub search: String,
+    pub typed: Option<(Field, String)>,
+    pub color: Option<(Field, Hsv)>,
+    pub drag: Option<(ComponentId, Area)>,
+    pub carry: Option<Carry>,
+    pub dialog: Option<Dialog>,
+    pub toast: Option<Toast>,
+    toasts: u32,
+    /// Whether to get ready to pair as soon as the service answers.
+    pub wants_pairing: bool,
+    pub geometry: Geometry,
+    storage: Option<Storage>,
+    /// Whether the user was told that closing loses changes.
+    pub may_discard: bool,
+}
+
+impl App {
+    pub fn new(wants_pairing: bool, storage: Option<Storage>) -> (Self, Task<Message>) {
+        let palette = Palette::DARK;
+        let geometry = storage.as_ref().map(Storage::window).unwrap_or_default();
+        let app = Self {
+            palette,
+            theme: style::theme(palette),
+            link: Link::Starting,
+            status: Status::default(),
+            draft: None,
+            saved: None,
+            is_saving: false,
+            pictures: Pictures::default(),
+            players: Vec::new(),
+            batteries: Vec::new(),
+            tab: Tab::New,
+            search: String::new(),
+            typed: None,
+            color: None,
+            drag: None,
+            carry: None,
+            dialog: None,
+            toast: None,
+            toasts: 0,
+            wants_pairing,
+            geometry,
+            storage,
+            may_discard: false,
+        };
+        let look = Task::batch([
+            pictures::find_apps().map(Message::AppsFound),
+            Task::perform(players(), Message::PlayersFound),
+            Task::perform(batteries(), Message::BatteriesFound),
+        ]);
+        (app, look)
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.theme.clone()
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        let mut all = vec![
+            Subscription::run(service::follow).map(Message::Service),
+            Subscription::run(crate::desktop::window::presents).map(Message::Present),
+            Subscription::run(appearance::changes).map(Message::Scheme),
+            window::resize_events().map(|(id, size)| Message::Resized(id, size)),
+            window::close_requests().map(Message::CloseRequested),
+            keyboard::listen().filter_map(|event| match event {
+                keyboard::Event::KeyPressed { key, modifiers, .. } => {
+                    Some(Message::Key(key, modifiers))
+                }
+                _ => None,
+            }),
+        ];
+        if matches!(self.dialog, Some(Dialog::Devices(_))) {
+            all.push(devices::plugged().map(Message::Devices));
+        }
+        Subscription::batch(all)
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Service(event) => self.hear(event),
+            Message::StartService => Task::perform(service::start(), Message::Done),
+            Message::Saved(deck, result) => self.saved(*deck, result),
+            Message::Done(result) => self.report(result),
+            Message::Edit(edit) => {
+                self.typed = None;
+                self.edit(*edit)
+            }
+            Message::Undo => self.change_draft(Draft::undo),
+            Message::Redo => self.change_draft(Draft::redo),
+            Message::OpenProfile(id) => self.change_draft(|draft| draft.open_profile(id)),
+            Message::OpenPage(id) => self.change_draft(|draft| draft.open_page(id)),
+            Message::Select(id) => self.change_draft(|draft| draft.select(id)),
+            Message::Board(touch) => self.touch_board(touch),
+            Message::Carry(what, touch) => self.carry(what, touch),
+            Message::OpenTab(tab) => {
+                self.tab = tab;
+                Task::none()
+            }
+            Message::Search(search) => {
+                self.search = search;
+                Task::none()
+            }
+            Message::Typed(field, text) => self.typed(field, text),
+            Message::OpenColor(color) => {
+                self.color = color;
+                self.typed = None;
+                Task::none()
+            }
+            Message::PickColor(field, hsv) => self.pick_color(field, hsv),
+            Message::ClearColor(field) => self.clear_color(field),
+            Message::AppsFound(apps) => {
+                self.pictures = std::mem::take(&mut self.pictures).with_apps(apps);
+                self.draw_dialog()
+            }
+            Message::Drawn(drawn) => {
+                self.pictures = std::mem::take(&mut self.pictures).with_drawn(drawn);
+                Task::none()
+            }
+            Message::PlayersFound(players) => {
+                self.players = players;
+                Task::none()
+            }
+            Message::BatteriesFound(batteries) => {
+                self.batteries = batteries;
+                Task::none()
+            }
+            Message::ToastExpired(number) => {
+                self.toast.take_if(|toast| toast.number == number);
+                Task::none()
+            }
+            Message::DismissToast => {
+                self.toast = None;
+                Task::none()
+            }
+            Message::ChooseApp(_)
+            | Message::ChooseIcon(_)
+            | Message::SearchDialog(_)
+            | Message::AppChosen(_)
+            | Message::IconChosen(_)
+            | Message::ChooseFile
+            | Message::FileChosen(..)
+            | Message::OpenDevices { .. }
+            | Message::Devices(_)
+            | Message::CloseDialog => self.update_dialog(message),
+            Message::Scheme(_)
+            | Message::Key(..)
+            | Message::Nudge(..)
+            | Message::Present(_)
+            | Message::Resized(..)
+            | Message::Shaped(..)
+            | Message::CloseRequested(_)
+            | Message::KeptOpen(_) => self.update_window(message),
+        }
+    }
+
+    fn update_window(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Scheme(scheme) => {
+                self.palette = Palette::of(scheme);
+                self.theme = style::theme(self.palette);
+                Task::none()
+            }
+            Message::Key(key, modifiers) => self.press_key(&key, modifiers),
+            Message::Nudge(by, resizes) => self.nudge(by, resizes),
+            Message::Present(present) => {
+                let pair = if present.pair {
+                    self.open_devices(true)
+                } else {
+                    Task::none()
+                };
+                Task::batch([raise(present.token), pair])
+            }
+            Message::Resized(id, size) => {
+                window::is_maximized(id).map(move |maximized| Message::Shaped(size, maximized))
+            }
+            Message::Shaped(size, maximized) => {
+                self.geometry = self.geometry.resized(size.width, size.height, maximized);
+                Task::none()
+            }
+            Message::CloseRequested(id) => self.close(id),
+            Message::KeptOpen(reason) => self.keep_open(&reason),
+            _ => Task::none(),
+        }
+    }
+
+    /// Closes once the last change is with the service. If it cannot be, only when asked again.
+    fn close(&mut self, id: window::Id) -> Task<Message> {
+        if let Some(storage) = &self.storage
+            && let Err(error) = storage.save_window(&self.geometry)
+        {
+            tracing::warn!(%error, "the size of the window is not kept");
+        }
+        let deck = self.draft.as_ref().map(Draft::deck);
+        let unsaved = deck.filter(|_| self.is_saving || self.unsaved().is_some());
+        let Link::Running(client) = &self.link else {
+            return if unsaved.is_none() || self.may_discard {
+                window::close(id)
+            } else {
+                self.keep_open("Temoto's service is not running")
+            };
+        };
+        let (client, unsaved) = (client.clone(), unsaved.cloned());
+        let is_pairing =
+            matches!(&self.dialog, Some(Dialog::Devices(devices)) if devices.code.is_some());
+        let may_discard = self.may_discard;
+        let last = async move {
+            if is_pairing {
+                client.close_pairing().await?;
+            }
+            match unsaved {
+                Some(deck) => client.set_deck(&deck).await,
+                None => Ok(()),
+            }
+        };
+        Task::future(tokio::time::timeout(LAST_SAVE, last)).then(move |done| match done {
+            Ok(Err(error)) if !may_discard => Task::done(Message::KeptOpen(error.to_string())),
+            Err(_) if !may_discard => Task::done(Message::KeptOpen("no answer".to_owned())),
+            _ => window::close(id),
+        })
+    }
+
+    fn keep_open(&mut self, reason: &str) -> Task<Message> {
+        self.may_discard = true;
+        self.warn(format!(
+            "Your last changes are not saved: {reason}. Close again to lose them."
+        ))
+    }
+
+    fn hear(&mut self, event: service::Event) -> Task<Message> {
+        match event {
+            service::Event::Connected(connected) => {
+                self.link = Link::Running(connected.client.clone());
+                self.is_saving = false;
+                let new_status = self.with_status(connected.status.clone());
+                let deck = &connected.deck;
+                // Changes made while the service was away are kept.
+                let keeps = self.draft.is_some()
+                    && (self.unsaved().is_some() || self.saved.as_ref() == Some(deck));
+                if !keeps {
+                    self.draft = match &self.draft {
+                        Some(draft) => draft.reloaded(deck.clone()),
+                        None => Draft::new(deck.clone()),
+                    };
+                }
+                self.saved = Some(deck.clone());
+                let open = if std::mem::take(&mut self.wants_pairing) {
+                    self.open_devices(true)
+                } else {
+                    Task::none()
+                };
+                Task::batch([new_status, self.draw_deck(), self.save(), open])
+            }
+            service::Event::Status(status) => self.with_status(status),
+            service::Event::Gone(reason) => {
+                self.link = Link::Gone(reason);
+                self.status = Status::default();
+                if let Some(Dialog::Devices(devices)) = &mut self.dialog {
+                    devices.close_pairing();
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// The deck, if the service does not have it yet.
+    fn unsaved(&self) -> Option<&Deck> {
+        let deck = self.draft.as_ref()?.deck();
+        (self.saved.as_ref() != Some(deck)).then_some(deck)
+    }
+
+    /// Sends the deck to the service, one version at a time.
+    pub fn save(&mut self) -> Task<Message> {
+        let Link::Running(client) = &self.link else {
+            return Task::none();
+        };
+        if self.is_saving {
+            return Task::none();
+        }
+        let Some(deck) = self.unsaved().cloned() else {
+            return Task::none();
+        };
+        self.is_saving = true;
+        let client = client.clone();
+        Task::future(async move {
+            let result = client.set_deck(&deck).await;
+            Message::Saved(Box::new(deck), result.map_err(|error| error.to_string()))
+        })
+    }
+
+    fn saved(&mut self, deck: Deck, result: Result<(), String>) -> Task<Message> {
+        self.is_saving = false;
+        match result {
+            Ok(()) => {
+                self.saved = Some(deck);
+                if std::mem::take(&mut self.may_discard) {
+                    self.toast = None;
+                }
+                self.save()
+            }
+            Err(error) => self.warn(format!("Not saved: {error}")),
+        }
+    }
+
+    pub fn draw_deck(&mut self) -> Task<Message> {
+        match &self.draft {
+            Some(draft) => self.pictures.draw_deck(draft.deck()).map(Message::Drawn),
+            None => Task::none(),
+        }
+    }
+
+    /// Asks the running service for something, and only tells when it fails.
+    pub fn ask<F>(&mut self, question: impl FnOnce(Client) -> F) -> Task<Message>
+    where
+        F: Future<Output = Result<(), ClientError>> + Send + 'static,
+    {
+        let Link::Running(client) = &self.link else {
+            return self.warn("Temoto's service is not running.".to_owned());
+        };
+        let answer = question(client.clone());
+        Task::future(async move { Message::Done(answer.await.map_err(|error| error.to_string())) })
+    }
+
+    pub fn report(&mut self, result: Result<(), String>) -> Task<Message> {
+        match result {
+            Ok(()) => Task::none(),
+            Err(error) => self.warn(error),
+        }
+    }
+
+    pub fn warn(&mut self, text: String) -> Task<Message> {
+        self.toast(text, true, false)
+    }
+
+    pub fn toast(&mut self, text: String, is_error: bool, can_undo: bool) -> Task<Message> {
+        self.toasts = self.toasts.wrapping_add(1);
+        let number = self.toasts;
+        self.toast = Some(Toast {
+            number,
+            text,
+            is_error,
+            can_undo,
+        });
+        Task::future(async move {
+            tokio::time::sleep(TOAST_STAYS).await;
+            Message::ToastExpired(number)
+        })
+    }
+
+    fn press_key(&mut self, key: &Key, modifiers: Modifiers) -> Task<Message> {
+        if self.dialog.is_some() {
+            return match key {
+                Key::Named(Named::Escape) => self.update(Message::CloseDialog),
+                _ => Task::none(),
+            };
+        }
+        if self.drag.is_some() || self.carry.is_some() {
+            return Task::none();
+        }
+        match key.as_ref() {
+            Key::Character("z" | "Z") if modifiers.command() && modifiers.shift() => {
+                self.update(Message::Redo)
+            }
+            Key::Character("z") if modifiers.command() => self.update(Message::Undo),
+            Key::Character("y") if modifiers.command() => self.update(Message::Redo),
+            Key::Character("f") if modifiers.command() => operation::focus(SEARCH),
+            Key::Character("d") if modifiers.command() => self.with_selected(Edit::Duplicate),
+            Key::Named(Named::Delete | Named::Backspace) => self.with_placed(Edit::TakeOff),
+            Key::Named(Named::Escape) => self.update(Message::Select(None)),
+            Key::Named(Named::ArrowLeft) => nudge_unless_typing((-1, 0), modifiers.shift()),
+            Key::Named(Named::ArrowRight) => nudge_unless_typing((1, 0), modifiers.shift()),
+            Key::Named(Named::ArrowUp) => nudge_unless_typing((0, -1), modifiers.shift()),
+            Key::Named(Named::ArrowDown) => nudge_unless_typing((0, 1), modifiers.shift()),
+            _ => Task::none(),
+        }
+    }
+}
+
+/// Text fields leave some arrow keys to the window.
+fn nudge_unless_typing(by: (i16, i16), resizes: bool) -> Task<Message> {
+    operate(count()).then(move |fields| match fields.focused {
+        Some(_) => Task::none(),
+        None => Task::done(Message::Nudge(by, resizes)),
+    })
+}
+
+/// Brings the window to the front. On Wayland that takes the activation token of whatever the
+/// user clicked; without one the window asks for focus itself.
+pub fn raise(token: Option<String>) -> Task<Message> {
+    window::latest().and_then(move |id| {
+        let Some(token) = token.clone() else {
+            return window::gain_focus(id);
+        };
+        window::run(id, move |window| activation::activate(window, &token)).then(move |done| {
+            if done {
+                Task::none()
+            } else {
+                window::gain_focus(id)
+            }
+        })
+    })
+}
+
+pub fn choose_file(of: ComponentId) -> Task<Message> {
+    Task::perform(portal::open_picture(), move |chosen| {
+        Message::FileChosen(of, chosen)
+    })
+}
+
+async fn players() -> Vec<String> {
+    let found = async { media::running(&Connection::session().await?).await };
+    found
+        .await
+        .inspect_err(|error: &zbus::Error| tracing::debug!(%error, "no players"))
+        .unwrap_or_default()
+}
+
+async fn batteries() -> Vec<Battery> {
+    let found = async { battery::all(&Connection::system().await?).await };
+    found
+        .await
+        .inspect_err(|error: &zbus::Error| tracing::debug!(%error, "no batteries"))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+#[path = "app_tests.rs"]
+mod tests;

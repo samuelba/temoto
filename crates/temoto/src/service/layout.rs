@@ -91,7 +91,7 @@ fn face(component: &Component, looks: &impl Looks) -> protocol::Face {
     let label = style
         .label
         .clone()
-        .or_else(|| usual_label(&component.kind, looks))
+        .or_else(|| usual_label(&component.kind, |id| looks.app_name(id)))
         .filter(|label| !style.hide_label && !label.is_empty());
     let usual = usual_icon(&component.kind);
     let icon = style
@@ -107,9 +107,9 @@ fn face(component: &Component, looks: &impl Looks) -> protocol::Face {
     }
 }
 
-fn usual_label(kind: &Kind, looks: &impl Looks) -> Option<String> {
+pub fn usual_label(kind: &Kind, app_name: impl Fn(&str) -> Option<String>) -> Option<String> {
     let label = match kind {
-        Kind::App { id } => return Some(looks.app_name(id).unwrap_or_else(|| id.clone())),
+        Kind::App { id } => return Some(app_name(id).unwrap_or_else(|| id.clone())),
         Kind::System { metric, .. } => match metric {
             Metric::Cpu | Metric::CpuTemperature => "CPU",
             Metric::Memory => "RAM",
@@ -126,6 +126,7 @@ fn usual_label(kind: &Kind, looks: &impl Looks) -> Option<String> {
 
 pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
     let name = match kind {
+        Kind::App { id } if id.is_empty() => "app-window",
         Kind::App { id } => return Some(IconSource::App(id.clone())),
         Kind::Volume(VolumeControl::Slider | VolumeControl::Up) => "volume-2",
         Kind::Volume(VolumeControl::Down) => "volume-1",
@@ -263,6 +264,7 @@ mod tests {
             Kind::Media { player: None },
             Kind::Countdown { seconds: 60 },
             Kind::Stopwatch,
+            Kind::App { id: String::new() },
         ];
         for kind in system.into_iter().chain(volume).chain(others) {
             let placed = shown(kind.clone(), Style::default());

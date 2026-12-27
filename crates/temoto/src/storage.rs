@@ -1,5 +1,6 @@
 //! What Temoto keeps between runs: the deck, the devices, and the certificate phones know it by.
 
+mod geometry;
 mod store;
 
 use std::collections::BTreeSet;
@@ -10,6 +11,8 @@ use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use temoto_deck::{Deck, ProfileId};
 use temoto_link::identity::{Fingerprint, Identity, IdentityPem};
+
+pub use geometry::Geometry;
 
 #[derive(Debug, Clone)]
 pub struct Storage {
@@ -120,6 +123,21 @@ impl Storage {
         store::save(&self.devices_file(), devices)
     }
 
+    /// How large the editor's window was last.
+    pub fn window(&self) -> Geometry {
+        store::read(&self.window_file(), |_| Ok(()))
+            .inspect_err(
+                |error| tracing::warn!(%error, "the window opens as if for the first time"),
+            )
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    pub fn save_window(&self, geometry: &Geometry) -> io::Result<()> {
+        store::save(&self.window_file(), geometry)
+    }
+
     /// The certificate phones know this desktop by. A new one means that all must pair again.
     pub fn identity(&self) -> anyhow::Result<Identity> {
         let path = self.data.join("identity.pem");
@@ -141,6 +159,10 @@ impl Storage {
 
     fn deck_file(&self) -> PathBuf {
         self.settings.join("deck.ron")
+    }
+
+    fn window_file(&self) -> PathBuf {
+        self.data.join("window.ron")
     }
 
     fn devices_file(&self) -> PathBuf {

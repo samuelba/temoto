@@ -292,3 +292,73 @@ fn a_saved_deck_reads_back_and_a_broken_one_is_noticed() {
     );
     assert!(deck.profile(profile).is_some());
 }
+
+#[test]
+fn what_is_in_the_way_changes_places() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        volume,
+        mic,
+    } = fixture();
+    let (deck, clock) = deck
+        .add_component(Kind::Stopwatch, Style::default())
+        .unwrap();
+    let deck = deck
+        .place(profile, page, mic, Area::new(2, 3, 1, 1))
+        .and_then(|deck| deck.place(profile, page, clock, Area::new(2, 4, 1, 1)))
+        .unwrap();
+    let swapped = deck
+        .arrange(profile, page, volume, Area::new(2, 3, 1, 2))
+        .unwrap();
+    swapped.validate().unwrap();
+    assert_eq!(
+        areas(&swapped, 0),
+        [
+            Area::new(2, 3, 1, 2),
+            Area::new(0, 0, 1, 1),
+            Area::new(0, 1, 1, 1)
+        ]
+    );
+    let refused = Err(GridError::Occupied.into());
+    let small_onto_large = deck.arrange(profile, page, mic, Area::new(0, 0, 1, 1));
+    assert_eq!(small_onto_large, refused);
+    let grown = deck.arrange(profile, page, volume, Area::new(0, 0, 3, 4));
+    assert_eq!(grown, refused, "only a move changes places");
+}
+
+#[test]
+fn a_new_component_shrinks_to_the_room_around_a_cell() {
+    let Fixture { deck, .. } = fixture();
+    let profile = &deck.profiles[0];
+    let spot = |column, row, width, height| {
+        profile.pages[0].spot_around(profile.grid, column, row, Size { width, height })
+    };
+    assert_eq!(spot(2, 2, 2, 1), Some(Area::new(2, 2, 2, 1)));
+    assert_eq!(spot(3, 2, 2, 1), Some(Area::new(2, 2, 2, 1)));
+    assert_eq!(spot(1, 0, 4, 1), Some(Area::new(1, 0, 3, 1)));
+    assert_eq!(spot(0, 1, 1, 1), None);
+}
+
+#[test]
+fn turning_a_profile_loses_nothing_and_can_be_turned_back() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        mic,
+        ..
+    } = fixture();
+    let deck = deck
+        .place(profile, page, mic, Area::new(1, 5, 3, 1))
+        .unwrap();
+    let turned = deck.turn(profile, Orientation::Landscape).unwrap();
+    turned.validate().unwrap();
+    assert_eq!(turned.profiles[0].grid, Grid::new(6, 4).unwrap());
+    assert_eq!(
+        areas(&turned, 0),
+        [Area::new(0, 0, 2, 1), Area::new(5, 1, 1, 3)]
+    );
+    assert_eq!(turned.turn(profile, Orientation::Portrait).unwrap(), deck);
+}

@@ -74,10 +74,10 @@ fn square_button<'a, Message: Clone + 'a>(
     side: f32,
     icon_side: f32,
 ) -> Element<'a, Message> {
-    let tint = if active {
-        palette.on_accent
-    } else {
-        palette.text
+    let tint = match (active, &on_press) {
+        (true, _) => palette.on_accent,
+        (false, Some(_)) => palette.text,
+        (false, None) => mix(palette.background, palette.muted, 0.5),
     };
     let glyph = svg(icon.handle())
         .width(icon_side)

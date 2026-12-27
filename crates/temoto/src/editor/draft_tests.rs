@@ -1,0 +1,138 @@
+use super::*;
+use crate::starter;
+
+fn draft() -> Draft {
+    Draft::new(starter::deck().unwrap()).unwrap()
+}
+
+fn empty() -> Draft {
+    let grid = Grid::new(2, 2).unwrap();
+    let (deck, _) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
+    Draft::new(deck).unwrap()
+}
+
+fn with_label(component: &Component, label: &str) -> Edit {
+    let style = Style {
+        label: Some(label.to_owned()),
+        ..component.style.clone()
+    };
+    let field = Field::Label(component.id);
+    Edit::Change(
+        Component {
+            style,
+            ..component.clone()
+        },
+        Some(field),
+    )
+}
+
+#[test]
+fn undo_goes_back_to_the_deck_and_to_the_place() {
+    let mut draft = draft();
+    let before = draft.deck().clone();
+    let first = draft.page().id;
+    let id = draft.page().placements[0].component;
+    draft.edit(Edit::TakeOff(id)).unwrap();
+    let after = draft.deck().clone();
+    let second = draft.profile().pages[1].id;
+    draft.open_page(second);
+    draft.undo();
+    assert_eq!(*draft.deck(), before);
+    assert_eq!(draft.page().id, first);
+    assert!(!draft.can_undo());
+    draft.redo();
+    assert_eq!(*draft.deck(), after);
+    draft.undo();
+    draft.edit(Edit::AddPage).unwrap();
+    assert!(!draft.can_redo(), "a new change replaces what was undone");
+}
+
+#[test]
+fn typing_is_undone_in_one_step() {
+    let mut draft = empty();
+    draft.edit(Edit::Create(Kind::Microphone, None)).unwrap();
+    let mic = draft.selected().unwrap().clone();
+    for label in ["T", "Ta", "Talk"] {
+        draft.edit(with_label(&mic, label)).unwrap();
+    }
+    draft.undo();
+    assert_eq!(draft.selected().unwrap().style.label, None);
+    draft.redo();
+    assert_eq!(
+        draft.selected().unwrap().style.label.as_deref(),
+        Some("Talk")
+    );
+
+    draft.select(Some(mic.id));
+    draft.edit(with_label(&mic, "Talk!")).unwrap();
+    draft.undo();
+    let label = draft.selected().unwrap().style.label.as_deref();
+    assert_eq!(label, Some("Talk"), "coming back starts a new step");
+}
+
+#[test]
+fn an_edit_without_effect_is_no_step() {
+    let mut draft = draft();
+    let id = draft.page().placements[0].component;
+    let area = draft.page().placements[0].area;
+    draft.edit(Edit::Arrange(id, area)).unwrap();
+    assert!(!draft.can_undo());
+}
+
+#[test]
+fn new_components_take_the_first_spot_and_stay_in_the_library_when_there_is_none() {
+    let mut draft = empty();
+    for _ in 0..4 {
+        assert_eq!(
+            draft.edit(Edit::Create(Kind::Stopwatch, None)).unwrap(),
+            None
+        );
+    }
+    let note = draft.edit(Edit::Create(Kind::Microphone, None)).unwrap();
+    assert_eq!(note, Some(Note::PageFull));
+    assert_eq!(draft.page().placements.len(), 4);
+    let mic = draft.selected().unwrap().id;
+    let before = draft.deck().clone();
+    assert!(draft.edit(Edit::Place(mic, None)).is_err());
+    assert_eq!(*draft.deck(), before);
+}
+
+#[test]
+fn deleting_a_page_or_profile_opens_a_neighbour() {
+    let mut draft = draft();
+    let first = draft.page().id;
+    let second = draft.profile().pages[1].id;
+    draft.edit(Edit::DeletePage).unwrap();
+    assert_eq!(draft.page().id, second);
+    assert!(draft.edit(Edit::DeletePage).is_err());
+    draft.undo();
+    assert_eq!(draft.page().id, first);
+
+    let phone = draft.profile().id;
+    draft.edit(Edit::AddProfile).unwrap();
+    assert_ne!(draft.profile().id, phone);
+    draft.edit(Edit::DeleteProfile).unwrap();
+    assert_eq!(draft.profile().id, phone);
+}
+
+#[test]
+fn a_smaller_grid_tells_what_left() {
+    let mut draft = draft();
+    let note = draft.edit(Edit::SetGrid(Grid::new(4, 6).unwrap())).unwrap();
+    let lost = "4 components no longer fit and left their pages.";
+    assert_eq!(note, Some(Note::Lost(lost.to_owned())));
+}
+
+#[test]
+fn a_reloaded_deck_shows_the_same_page() {
+    let mut draft = draft();
+    let second = draft.profile().pages[1].id;
+    draft.open_page(second);
+    let same = draft.reloaded(draft.deck().clone()).unwrap();
+    assert_eq!(same.page().id, second);
+    let without = draft
+        .deck()
+        .delete_page(draft.profile().id, second)
+        .unwrap();
+    assert_ne!(draft.reloaded(without).unwrap().page().id, second);
+}

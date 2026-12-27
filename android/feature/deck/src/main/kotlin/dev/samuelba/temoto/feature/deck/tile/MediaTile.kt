@@ -63,7 +63,9 @@ internal fun MediaTile(
                 Arrangement.spacedBy(10.dp),
                 Alignment.CenterHorizontally,
             ) {
-                Cover(face, cover, Modifier.weight(1f).aspectRatio(1f, matchHeightConstraintsFirst = true))
+                Box(Modifier.weight(1f), Alignment.Center) {
+                    Cover(face, cover, Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true))
+                }
                 Track(face, media, TextAlign.Center, Modifier.fillMaxWidth())
                 Buttons(media, onGesture, 48.dp, face.foreground)
             }
@@ -72,9 +74,7 @@ internal fun MediaTile(
                 Arrangement.spacedBy(14.dp),
                 Alignment.CenterVertically,
             ) {
-                if (width >= 260.dp) {
-                    Cover(face, cover, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
-                }
+                if (width >= 260.dp) Cover(face, cover, Modifier.size(minOf(height - 28.dp, width / 2)))
                 Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
                     Track(face, media, TextAlign.Center, Modifier.fillMaxWidth())
                     Buttons(media, onGesture, 48.dp, face.foreground)

@@ -1,0 +1,360 @@
+//! The deck while it is edited: what it was before, and which part of it is shown.
+
+use temoto_deck::{
+    Area, Component, ComponentId, Deck, DeckError, Grid, GridError, Kind, Orientation, Page,
+    PageId, Profile, ProfileId, Style, Theme,
+};
+
+const STEPS: usize = 200;
+
+/// Where the user is in the deck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    profile: ProfileId,
+    page: PageId,
+    selected: Option<ComponentId>,
+}
+
+/// Something that changes many times in a row, such as a text while it is typed, and is undone
+/// in one step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Label(ComponentId),
+    Script(ComponentId),
+    Seconds(ComponentId),
+    Background(ComponentId),
+    Foreground(ComponentId),
+    Accent(ProfileId),
+    PageName(PageId),
+    ProfileName(ProfileId),
+}
+
+#[derive(Debug, Clone)]
+pub enum Edit {
+    /// A new component, on the shown page if there is room.
+    Create(Kind, Option<Area>),
+    /// Puts a component of the library on the shown page.
+    Place(ComponentId, Option<Area>),
+    Arrange(ComponentId, Area),
+    TakeOff(ComponentId),
+    Duplicate(ComponentId),
+    Delete(ComponentId),
+    Change(Component, Option<Field>),
+    AddPage,
+    RenamePage(String),
+    MovePage(usize),
+    DeletePage,
+    AddProfile,
+    RenameProfile(String),
+    DeleteProfile,
+    SetGrid(Grid),
+    Turn(Orientation),
+    SetTheme(Theme, Option<Field>),
+}
+
+/// What the user should know about a change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    /// The new component is only in the library.
+    PageFull,
+    /// Something is gone that the user may want back.
+    Lost(String),
+}
+
+/// Another version of the deck, and where to look at it.
+type Change = (Deck, Place, Option<Note>);
+
+#[derive(Debug, Clone)]
+pub struct Draft {
+    deck: Deck,
+    place: Place,
+    past: Vec<(Deck, Place)>,
+    future: Vec<(Deck, Place)>,
+    typing: Option<Field>,
+}
+
+impl Draft {
+    /// Nothing for a deck without a profile or page, which no valid deck is.
+    pub fn new(deck: Deck) -> Option<Self> {
+        let profile = deck.profiles.first()?;
+        let place = Place {
+            profile: profile.id,
+            page: profile.pages.first()?.id,
+            selected: None,
+        };
+        Some(Self {
+            deck,
+            place,
+            past: Vec::new(),
+            future: Vec::new(),
+            typing: None,
+        })
+    }
+
+    /// The same part of another version of the deck, as far as it is still there.
+    pub fn reloaded(&self, deck: Deck) -> Option<Self> {
+        let mut draft = Self::new(deck)?;
+        draft.open_profile(self.place.profile);
+        draft.open_page(self.place.page);
+        draft.select(self.place.selected);
+        Some(draft)
+    }
+
+    pub fn deck(&self) -> &Deck {
+        &self.deck
+    }
+
+    pub fn profile(&self) -> &Profile {
+        self.deck
+            .profile(self.place.profile)
+            .unwrap_or(&self.deck.profiles[0])
+    }
+
+    pub fn page(&self) -> &Page {
+        let profile = self.profile();
+        profile.page(self.place.page).unwrap_or(&profile.pages[0])
+    }
+
+    pub fn selected(&self) -> Option<&Component> {
+        self.deck.component(self.place.selected?)
+    }
+
+    pub fn open_profile(&mut self, id: ProfileId) {
+        let Some(page) = self
+            .deck
+            .profile(id)
+            .and_then(|profile| profile.pages.first())
+        else {
+            return;
+        };
+        self.go(Place {
+            profile: id,
+            page: page.id,
+            selected: None,
+        });
+    }
+
+    pub fn open_page(&mut self, page: PageId) {
+        if self.profile().page(page).is_some() {
+            self.go(Place {
+                page,
+                selected: None,
+                ..self.place
+            });
+        }
+    }
+
+    pub fn select(&mut self, component: Option<ComponentId>) {
+        let selected = component.filter(|id| self.deck.component(*id).is_some());
+        self.go(Place {
+            selected,
+            ..self.place
+        });
+    }
+
+    fn go(&mut self, place: Place) {
+        self.place = place;
+        self.typing = None;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.past.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.future.is_empty()
+    }
+
+    pub fn undo(&mut self) {
+        if let Some((deck, place)) = self.past.pop() {
+            let now = std::mem::replace(&mut self.deck, deck);
+            self.future.push((now, self.place));
+            self.go(place);
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some((deck, place)) = self.future.pop() {
+            let now = std::mem::replace(&mut self.deck, deck);
+            self.past.push((now, self.place));
+            self.go(place);
+        }
+    }
+
+    /// The deck as it would be with the component there.
+    pub fn arranged(&self, component: ComponentId, area: Area) -> Result<Deck, DeckError> {
+        self.deck
+            .arrange(self.place.profile, self.place.page, component, area)
+    }
+
+    /// Makes a change, and says what the user should know about it.
+    pub fn edit(&mut self, edit: Edit) -> Result<Option<Note>, DeckError> {
+        let field = match &edit {
+            Edit::Change(_, field) | Edit::SetTheme(_, field) => *field,
+            Edit::RenamePage(_) => Some(Field::PageName(self.place.page)),
+            Edit::RenameProfile(_) => Some(Field::ProfileName(self.place.profile)),
+            _ => None,
+        };
+        let (deck, place, note) = self.after(edit)?;
+        if deck != self.deck {
+            let goes_on = field.is_some() && field == self.typing;
+            let before = std::mem::replace(&mut self.deck, deck);
+            if !goes_on {
+                self.past.push((before, self.place));
+                let surplus = self.past.len().saturating_sub(STEPS);
+                self.past.drain(..surplus);
+            }
+            self.future.clear();
+        }
+        self.place = place;
+        self.typing = field;
+        Ok(note)
+    }
+
+    fn after(&self, edit: Edit) -> Result<Change, DeckError> {
+        let Place { profile, page, .. } = self.place;
+        let deck = &self.deck;
+        let stay = |deck: Deck| (deck, self.place, None);
+        Ok(match edit {
+            Edit::Create(kind, area) => {
+                let (deck, id) = deck.add_component(kind, Style::default())?;
+                self.with_placed(&deck, id, area)?
+            }
+            Edit::Duplicate(id) => {
+                let original = deck.component(id).ok_or(DeckError::NoComponent)?.clone();
+                let (deck, id) = deck.add_component(original.kind, original.style)?;
+                self.with_placed(&deck, id, None)?
+            }
+            Edit::Place(id, area) => {
+                let (deck, place, note) = self.with_placed(deck, id, area)?;
+                if note.is_some() {
+                    return Err(GridError::Occupied.into());
+                }
+                (deck, place, None)
+            }
+            Edit::Arrange(id, area) => stay(self.arranged(id, area)?),
+            Edit::TakeOff(id) => {
+                let deck = deck.take_off(profile, page, id)?;
+                (deck, self.unselected(), None)
+            }
+            Edit::Delete(id) => {
+                let deck = deck.delete_component(id)?;
+                (deck, self.unselected(), Some(lost("Component deleted.")))
+            }
+            Edit::Change(component, _) => stay(deck.update_component(component)?),
+            Edit::AddPage => {
+                let (deck, page) = deck.add_page(profile, "")?;
+                let place = Place {
+                    page,
+                    ..self.unselected()
+                };
+                (deck, place, None)
+            }
+            Edit::RenamePage(name) => stay(deck.rename_page(profile, page, name)?),
+            Edit::MovePage(to) => stay(deck.move_page(profile, page, to)?),
+            Edit::DeletePage => {
+                let index = self.page_index();
+                let deck = deck.delete_page(profile, page)?;
+                let pages = &deck.profile(profile).ok_or(DeckError::NoProfile)?.pages;
+                let place = Place {
+                    page: pages[index.min(pages.len() - 1)].id,
+                    ..self.unselected()
+                };
+                (deck, place, Some(lost("Page deleted.")))
+            }
+            Edit::AddProfile => {
+                let like = self.profile();
+                let (deck, id) = deck.add_profile("New profile", like.grid, like.orientation)?;
+                Self::opening(deck, id, None)?
+            }
+            Edit::RenameProfile(name) => stay(deck.rename_profile(profile, name)?),
+            Edit::DeleteProfile => {
+                let deck = deck.delete_profile(profile)?;
+                let first = deck.profiles[0].id;
+                Self::opening(deck, first, Some(lost("Profile deleted.")))?
+            }
+            Edit::SetGrid(grid) => {
+                let displaced = deck.displaced_by(profile, grid).len();
+                let orientation = self.profile().orientation;
+                let deck = deck.set_grid(profile, grid, orientation)?;
+                (deck, self.place, displaced_note(displaced))
+            }
+            Edit::Turn(orientation) => stay(deck.turn(profile, orientation)?),
+            Edit::SetTheme(theme, _) => stay(deck.set_theme(profile, theme)?),
+        })
+    }
+
+    pub fn page_index(&self) -> usize {
+        let pages = &self.profile().pages;
+        pages
+            .iter()
+            .position(|page| page.id == self.place.page)
+            .unwrap_or_default()
+    }
+
+    fn unselected(&self) -> Place {
+        Place {
+            selected: None,
+            ..self.place
+        }
+    }
+
+    fn opening(deck: Deck, id: ProfileId, note: Option<Note>) -> Result<Change, DeckError> {
+        let profile = deck.profile(id).ok_or(DeckError::NoProfile)?;
+        let place = Place {
+            profile: id,
+            page: profile.pages.first().ok_or(DeckError::NoPage)?.id,
+            selected: None,
+        };
+        Ok((deck, place, note))
+    }
+
+    /// Puts a component there, or on the first free spot. A full page leaves it in the library.
+    fn with_placed(
+        &self,
+        deck: &Deck,
+        id: ComponentId,
+        area: Option<Area>,
+    ) -> Result<Change, DeckError> {
+        let place = Place {
+            selected: Some(id),
+            ..self.place
+        };
+        let size = deck
+            .component(id)
+            .ok_or(DeckError::NoComponent)?
+            .kind
+            .default_size();
+        let grid = self.profile().grid;
+        let one = temoto_deck::Size {
+            width: 1,
+            height: 1,
+        };
+        let spot = area
+            .or_else(|| self.page().free_spot(grid, size))
+            .or_else(|| self.page().free_spot(grid, one));
+        let Some(area) = spot else {
+            return Ok((deck.clone(), place, Some(Note::PageFull)));
+        };
+        let deck = deck.place(self.place.profile, self.place.page, id, area)?;
+        Ok((deck, place, None))
+    }
+}
+
+fn lost(text: impl Into<String>) -> Note {
+    Note::Lost(text.into())
+}
+
+fn displaced_note(count: usize) -> Option<Note> {
+    match count {
+        0 => None,
+        1 => Some(lost("One component no longer fits and left its page.")),
+        count => Some(lost(format!(
+            "{count} components no longer fit and left their pages."
+        ))),
+    }
+}
+
+#[cfg(test)]
+#[path = "draft_tests.rs"]
+mod tests;

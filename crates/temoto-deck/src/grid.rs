@@ -99,6 +99,14 @@ impl Area {
         u16::from(self.row) + u16::from(self.height)
     }
 
+    /// Whether all of `other` lies within this area.
+    pub fn contains(self, other: Self) -> bool {
+        self.column <= other.column
+            && self.row <= other.row
+            && other.right() <= self.right()
+            && other.bottom() <= self.bottom()
+    }
+
     pub fn overlaps(self, other: Self) -> bool {
         u16::from(self.column) < other.right()
             && u16::from(other.column) < self.right()

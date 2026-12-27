@@ -3,6 +3,7 @@ package dev.samuelba.temoto.feature.deck.tile
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -58,14 +59,7 @@ internal fun GaugeTile(
             }
             view == GaugeView.VALUE -> PictureAndText(face, text, face.label) { side -> FaceIcon(face, side) }
             else -> Column(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(8.dp)) {
-                Row(
-                    if (view == GaugeView.BAR) Modifier.weight(1f) else Modifier.height(24.dp),
-                    Arrangement.spacedBy(8.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    Name(face)
-                    Text(text, color = face.foreground, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                }
+                Box(if (view == GaugeView.BAR) Modifier.weight(1f) else Modifier, Alignment.CenterStart) { Head(face, text) }
                 if (view == GaugeView.BAR) {
                     Bar(gauge?.fill ?: 0f, accent, face.foreground)
                 } else {
@@ -76,10 +70,32 @@ internal fun GaugeTile(
     }
 }
 
+private val TileFace.fitsOneLine get() = size.width >= 160.dp
+
+/** The label beside the value, or above it where there is little room. */
+@Composable
+private fun Head(face: TileFace, value: String) {
+    if (face.fitsOneLine || face.label == null) {
+        Row(Modifier.height(24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Name(face)
+            Value(value, face.foreground)
+        }
+    } else {
+        Column {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Name(face) }
+            Value(value, face.foreground)
+        }
+    }
+}
+
+@Composable
+private fun Value(text: String, color: Color) {
+    Text(text, color = color, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+}
+
 @Composable
 private fun RowScope.Name(face: TileFace) {
-    val isRoomy = face.size.width >= 110.dp
-    if (isRoomy || face.label == null) FaceIcon(face, 18.dp, face.quiet)
+    if (face.size.width >= 110.dp || face.label == null) FaceIcon(face, 18.dp, face.quiet)
     Text(
         face.label.orEmpty(),
         Modifier.weight(1f),

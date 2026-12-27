@@ -39,7 +39,7 @@ pub async fn run(script: &str) -> Result<(), LaunchError> {
 }
 
 /// Starts a program and returns once it seems to run.
-pub(crate) async fn start<A: AsRef<OsStr>>(
+pub async fn start<A: AsRef<OsStr>>(
     name: &str,
     program: impl IntoIterator<Item = A>,
     folder: Option<PathBuf>,

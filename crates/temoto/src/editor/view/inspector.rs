@@ -1,0 +1,535 @@
+//! The properties of the selected component.
+
+use iced::widget::{Column, Row, button, column, container, row, text};
+use iced::{Alignment, Color, Element, Font, Length};
+use temoto_deck::{
+    Component, IconSource, Kind, MAX_TEXT, Metric, MetricView, Rgb, Style, VolumeControl,
+};
+use temoto_ui::color_picker::color_picker;
+use temoto_ui::hsv::Hsv;
+use temoto_ui::icon::Icon;
+use temoto_ui::widget::{ghost, pill, secondary_button, small_icon_button};
+use temoto_ui::{radius, readable_on, space};
+
+use crate::editor::app::{App, Message};
+use crate::editor::draft::{Edit, Field};
+use crate::editor::editing::color_in;
+use crate::editor::tile::{color, duration, phone_palette};
+use crate::editor::{catalog, style};
+
+const VOLUME_CONTROLS: [(VolumeControl, &str); 4] = [
+    (VolumeControl::Slider, "Slider"),
+    (VolumeControl::Mute, "Mute"),
+    (VolumeControl::Down, "Down"),
+    (VolumeControl::Up, "Up"),
+];
+const VIEWS: [(MetricView, &str); 3] = [
+    (MetricView::Value, "Number"),
+    (MetricView::Bar, "Bar"),
+    (MetricView::Graph, "Graph"),
+];
+const TIMES: [(u32, &str); 5] = [
+    (60, "1"),
+    (300, "5"),
+    (600, "10"),
+    (1500, "25"),
+    (3600, "60"),
+];
+const LAST_USED: &str = "The one used last";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MetricChoice(Metric, String);
+
+impl std::fmt::Display for MetricChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.1)
+    }
+}
+
+pub fn change(component: Component, field: Option<Field>) -> Message {
+    Message::Edit(Box::new(Edit::Change(component, field)))
+}
+
+fn with_kind(component: &Component, kind: Kind) -> Component {
+    Component {
+        kind,
+        ..component.clone()
+    }
+}
+
+fn with_style(component: &Component, style: Style) -> Component {
+    Component {
+        style,
+        ..component.clone()
+    }
+}
+
+/// What fits into a label or name.
+pub fn cut(text: &str) -> String {
+    text.chars()
+        .filter(|letter| !letter.is_control())
+        .take(MAX_TEXT)
+        .collect()
+}
+
+impl App {
+    pub(super) fn component_view<'a>(&'a self, component: &'a Component) -> Element<'a, Message> {
+        let palette = self.palette;
+        let kind = catalog::name(&component.kind);
+        let title = self.title(component);
+        let head = row![
+            self.pictures
+                .show(&catalog::icon(component), 26.0, palette.accent),
+            column![text(title.clone()).size(16).font(style::BOLD)]
+                .push((title != kind).then(|| style::note(kind, palette)))
+                .width(Length::Fill),
+            small_icon_button(
+                Icon::Close,
+                "Done (Esc)",
+                palette,
+                Some(Message::Select(None))
+            ),
+        ]
+        .spacing(space::M)
+        .align_y(Alignment::Center);
+        let content = Column::new()
+            .push(head)
+            .push(self.kind_view(component))
+            .push(self.label_view(component))
+            .push(catalog::has_icon(&component.kind).then(|| self.icon_view(component)))
+            .push(self.colors_view(component))
+            .push(self.actions_view(component))
+            .spacing(space::L);
+        style::scroll(container(content).padding(space::L), palette).into()
+    }
+
+    fn kind_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {
+        let palette = self.palette;
+        let set = move |kind| change(with_kind(component, kind), None);
+        Some(match &component.kind {
+            Kind::Volume(control) => {
+                let pills = VOLUME_CONTROLS.map(|(each, name)| {
+                    pill(name, each == *control, palette, set(Kind::Volume(each)))
+                });
+                style::field("Control", Row::from_iter(pills), palette).into()
+            }
+            Kind::Microphone | Kind::Stopwatch => return None,
+            Kind::Media { player } => self.player_view(component, player.as_ref()),
+            Kind::Clock { seconds, date } => {
+                let (seconds, date) = (*seconds, *date);
+                column![
+                    style::switch("Show seconds", seconds, palette, move |seconds| set(
+                        Kind::Clock { seconds, date }
+                    )),
+                    style::switch("Show the date", date, palette, move |date| set(
+                        Kind::Clock { seconds, date }
+                    )),
+                ]
+                .spacing(space::S)
+                .into()
+            }
+            Kind::Countdown { seconds } => self.countdown_view(component, *seconds),
+            Kind::App { id } => {
+                let name = match id.as_str() {
+                    "" => "Choose an app…".to_owned(),
+                    id => self.pictures.app_name(id).unwrap_or_else(|| id.to_owned()),
+                };
+                let choose = secondary_button(name, palette, Message::ChooseApp(component.id));
+                style::field("Starts", choose, palette).into()
+            }
+            Kind::Command { script, confirm } => {
+                let (script, confirm) = (script.clone(), *confirm);
+                let field = Field::Script(component.id);
+                let command = style::input(
+                    "notify-send Hello",
+                    &script,
+                    false,
+                    palette,
+                    move |script| {
+                        let kind = Kind::Command { script, confirm };
+                        change(with_kind(component, kind), Some(field))
+                    },
+                )
+                .font(Font::MONOSPACE);
+                let ask = style::switch("Ask before running it", confirm, palette, {
+                    move |confirm| {
+                        let script = script.clone();
+                        set(Kind::Command { script, confirm })
+                    }
+                });
+                column![style::field("Runs in a shell", command, palette), ask]
+                    .spacing(space::M)
+                    .into()
+            }
+            Kind::System { metric, view } => self.metric_view(component, metric, *view),
+        })
+    }
+
+    fn player_view<'a>(
+        &'a self,
+        component: &'a Component,
+        player: Option<&String>,
+    ) -> Element<'a, Message> {
+        let mut names: Vec<String> = self.players.clone();
+        if let Some(player) = player
+            && !names.contains(player)
+        {
+            names.push(player.clone());
+        }
+        names.insert(0, LAST_USED.to_owned());
+        let chosen = player.cloned().unwrap_or_else(|| LAST_USED.to_owned());
+        let list = style::choice(names, Some(chosen), "", self.palette, |name| {
+            let player = (name != LAST_USED).then_some(name);
+            change(with_kind(component, Kind::Media { player }), None)
+        });
+        let note = style::note("Players are listed while they run.", self.palette);
+        column![style::field("Player", list, self.palette), note]
+            .spacing(space::XS)
+            .into()
+    }
+
+    fn countdown_view<'a>(
+        &'a self,
+        component: &'a Component,
+        seconds: u32,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        let field = Field::Seconds(component.id);
+        let typed = self.typed_in(field);
+        let shown = typed.map_or_else(|| duration(seconds), str::to_owned);
+        let is_wrong =
+            typed.is_some_and(|text| crate::editor::tile::parse_duration(text).is_none());
+        let input = style::input("5:00", &shown, is_wrong, palette, move |text| {
+            Message::Typed(field, text)
+        });
+        let quick = TIMES.map(|(each, name)| {
+            let kind = Kind::Countdown { seconds: each };
+            pill(
+                name,
+                each == seconds,
+                palette,
+                change(with_kind(component, kind), None),
+            )
+        });
+        column![
+            style::field("Minutes and seconds", input, palette),
+            row![
+                Row::from_iter(quick).width(Length::Fill),
+                style::note("min", palette)
+            ]
+            .align_y(Alignment::Center),
+        ]
+        .spacing(space::S)
+        .into()
+    }
+
+    fn metric_view<'a>(
+        &'a self,
+        component: &'a Component,
+        metric: &Metric,
+        view: MetricView,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        let choices = self.metrics(metric);
+        let chosen = choices.iter().find(|choice| choice.0 == *metric).cloned();
+        let list = style::choice(choices, chosen, "", palette, move |choice| {
+            let kind = Kind::System {
+                metric: choice.0,
+                view,
+            };
+            change(with_kind(component, kind), None)
+        });
+        let pills = VIEWS.map(|(each, name)| {
+            let kind = Kind::System {
+                metric: metric.clone(),
+                view: each,
+            };
+            pill(
+                name,
+                each == view,
+                palette,
+                change(with_kind(component, kind), None),
+            )
+        });
+        column![
+            style::field("Measures", list, palette),
+            style::field("Shown as", Row::from_iter(pills), palette),
+        ]
+        .spacing(space::M)
+        .into()
+    }
+
+    /// Everything that can be measured, with the connected devices by name.
+    fn metrics(&self, chosen: &Metric) -> Vec<MetricChoice> {
+        let usual = [
+            Metric::Cpu,
+            Metric::CpuTemperature,
+            Metric::Memory,
+            Metric::Gpu,
+            Metric::GpuMemory,
+            Metric::GpuTemperature,
+            Metric::Battery,
+            Metric::PhoneBattery,
+        ];
+        let named = |metric: Metric| {
+            let name = catalog::metric_name(&metric).to_owned();
+            MetricChoice(metric, name)
+        };
+        let devices = self
+            .batteries
+            .iter()
+            .filter(|battery| !battery.is_own)
+            .map(|battery| {
+                let name = format!("{} battery", battery.name);
+                MetricChoice(Metric::DeviceBattery(battery.id.clone()), name)
+            });
+        let mut all: Vec<MetricChoice> = usual.into_iter().map(named).chain(devices).collect();
+        if !all.iter().any(|choice| choice.0 == *chosen) {
+            all.push(named(chosen.clone()));
+        }
+        all
+    }
+
+    fn label_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {
+        if !catalog::has_label(&component.kind) {
+            return None;
+        }
+        let palette = self.palette;
+        let label = &component.style;
+        let usual = catalog::label(&component.kind, |id| self.pictures.app_name(id));
+        let input = style::input(
+            usual.as_deref().unwrap_or("None"),
+            label.label.as_deref().unwrap_or_default(),
+            false,
+            palette,
+            move |text| {
+                let text = cut(&text);
+                let style = Style {
+                    label: (!text.is_empty()).then_some(text),
+                    ..component.style.clone()
+                };
+                let field = Field::Label(component.id);
+                change(with_style(component, style), Some(field))
+            },
+        );
+        let has_label = usual.is_some() || label.label.is_some();
+        let show = has_label.then(|| {
+            style::switch("Show the label", !label.hide_label, palette, |show| {
+                let style = Style {
+                    hide_label: !show,
+                    ..component.style.clone()
+                };
+                change(with_style(component, style), None)
+            })
+        });
+        Some(
+            column![style::field("Label", input, palette)]
+                .push(show)
+                .spacing(space::S)
+                .into(),
+        )
+    }
+
+    fn icon_view<'a>(&'a self, component: &'a Component) -> Element<'a, Message> {
+        let palette = self.palette;
+        let chosen = component.style.icon.as_ref();
+        let name = match chosen {
+            None => "Usual icon".to_owned(),
+            Some(IconSource::Library(name)) => name.clone(),
+            Some(IconSource::App(id)) => self.pictures.app_name(id).unwrap_or_else(|| id.clone()),
+            Some(IconSource::File(path)) => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        };
+        let is_broken = chosen.is_some_and(|icon| self.pictures.is_broken(icon));
+        let reset = chosen.is_some().then(|| {
+            let style = Style {
+                icon: None,
+                ..component.style.clone()
+            };
+            let usual = change(with_style(component, style), None);
+            small_icon_button(Icon::Reset, "Usual icon", palette, Some(usual))
+        });
+        let choose = button(
+            row![
+                self.pictures
+                    .show(&catalog::icon(component), 20.0, palette.text),
+                container(text(name).size(style::TEXT).wrapping(text::Wrapping::None))
+                    .width(Length::Fill)
+                    .clip(true),
+            ]
+            .spacing(space::M)
+            .align_y(Alignment::Center),
+        )
+        .padding([space::S, space::S + 2.0])
+        .on_press(Message::ChooseIcon(component.id))
+        .style(ghost(palette, Some(palette.surface[1])));
+        let line = row![choose]
+            .push(reset)
+            .spacing(space::S)
+            .align_y(Alignment::Center);
+        style::field("Icon", line, palette)
+            .push(is_broken.then(|| {
+                text("This picture cannot be shown.")
+                    .size(style::SMALL)
+                    .color(palette.danger)
+            }))
+            .into()
+    }
+
+    fn colors_view<'a>(&'a self, component: &'a Component) -> Element<'a, Message> {
+        let style = &component.style;
+        let phone = self
+            .draft
+            .as_ref()
+            .map_or(self.palette, |draft| phone_palette(draft.profile().theme));
+        let on_background = style
+            .background
+            .map_or(phone.text, |background| readable_on(color(background)));
+        let (background, foreground) = (
+            Field::Background(component.id),
+            Field::Foreground(component.id),
+        );
+        style::field(
+            "Colors",
+            column![
+                self.color_view("Background", background, style.background, phone.surface[0]),
+                self.color_view("Text and icon", foreground, style.foreground, on_background),
+            ]
+            .spacing(space::XS),
+            self.palette,
+        )
+        .into()
+    }
+
+    /// A color that opens a picker below it.
+    pub(super) fn color_view<'a>(
+        &'a self,
+        name: &'a str,
+        field: Field,
+        chosen: Option<Rgb>,
+        usual: Color,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        let open = self
+            .color
+            .filter(|(open, _)| *open == field)
+            .map(|(_, hsv)| hsv);
+        let shown = chosen.map_or(usual, color);
+        let [red, green, blue, _] = shown.into_rgba8();
+        let start = Hsv::from_rgb([red, green, blue]);
+        let placeholder = Rgb([red, green, blue]).to_string();
+        let toggle = Message::OpenColor(open.is_none().then_some((field, start)));
+        let swatch = container("").width(22).height(22).style(style::boxed(
+            shown,
+            palette.muted.scale_alpha(0.6),
+            6.0,
+        ));
+        let state = chosen.map_or_else(|| "As the theme".to_owned(), |color| color.to_string());
+        let line = button(
+            row![
+                swatch,
+                text(name).size(style::TEXT).width(Length::Fill),
+                style::note(state, palette),
+            ]
+            .spacing(space::M)
+            .align_y(Alignment::Center),
+        )
+        .padding([space::XS + 2.0, space::XS])
+        .on_press(toggle)
+        .style(ghost(palette, None));
+        let picker = open.map(|hsv| {
+            let typed = self.typed_in(field).map(str::to_owned);
+            let shown = typed
+                .clone()
+                .or_else(|| chosen.map(|color| color.to_string()))
+                .unwrap_or_default();
+            let is_wrong = typed.is_some_and(|text| color_in(&text).is_none());
+            let hex = style::input(&placeholder, &shown, is_wrong, palette, move |text| {
+                Message::Typed(field, text)
+            })
+            .font(Font::MONOSPACE);
+            let reset = style::action(
+                Icon::Reset,
+                "As the theme",
+                palette.text,
+                palette,
+                chosen.map(|_| Message::ClearColor(field)),
+            );
+            container(
+                column![
+                    color_picker(hsv, palette, move |hsv| Message::PickColor(field, hsv)),
+                    row![hex, reset]
+                        .spacing(space::S)
+                        .align_y(Alignment::Center),
+                ]
+                .spacing(space::S),
+            )
+            .padding(space::S)
+            .style(style::boxed(
+                palette.surface[1],
+                palette.border,
+                radius::CONTROL,
+            ))
+        });
+        column![line].push(picker).spacing(space::XS).into()
+    }
+
+    pub(super) fn typed_in(&self, field: Field) -> Option<&str> {
+        let (typed, text) = self.typed.as_ref()?;
+        (*typed == field).then_some(text.as_str())
+    }
+
+    fn actions_view<'a>(&'a self, component: &'a Component) -> Element<'a, Message> {
+        let palette = self.palette;
+        let id = component.id;
+        let edit = |edit| Some(Message::Edit(Box::new(edit)));
+        let place = if self.shows(id) {
+            style::action(
+                Icon::Remove,
+                "Take off this page (Del)",
+                palette.text,
+                palette,
+                edit(Edit::TakeOff(id)),
+            )
+        } else {
+            style::action(
+                Icon::Plus,
+                "Put on this page",
+                palette.text,
+                palette,
+                edit(Edit::Place(id, None)),
+            )
+        };
+        column![
+            place,
+            style::action(
+                Icon::Duplicate,
+                "Duplicate (Ctrl+D)",
+                palette.text,
+                palette,
+                edit(Edit::Duplicate(id))
+            ),
+            style::action(
+                Icon::Delete,
+                "Delete everywhere",
+                palette.danger,
+                palette,
+                edit(Edit::Delete(id))
+            ),
+        ]
+        .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_stay_on_one_line_and_short() {
+        assert_eq!(cut("two\nlines"), "twolines");
+        assert_eq!(cut(&"ü".repeat(100)).chars().count(), MAX_TEXT);
+    }
+}
