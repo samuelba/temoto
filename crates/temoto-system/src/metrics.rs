@@ -5,7 +5,7 @@ mod gpu;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use temoto_deck::Metric;
+use temoto_deck::{Metric, TemperatureUnit};
 
 use gpu::Gpu;
 
@@ -24,6 +24,8 @@ pub struct Reading {
     pub text: String,
     /// The fill of a second bar or line.
     pub second: Option<f32>,
+    /// What a temperature is, to show it in another unit than `text` does.
+    pub celsius: Option<f32>,
 }
 
 impl Reading {
@@ -37,14 +39,16 @@ impl Reading {
             fill,
             text: format!("{:.0} %", fill * 100.0),
             second: None,
+            celsius: None,
         }
     }
 
     fn temperature(celsius: f32) -> Self {
         Self {
             fill: (celsius / HOT).clamp(0.0, 1.0),
-            text: format!("{celsius:.0} °C"),
+            text: TemperatureUnit::Celsius.text(celsius),
             second: None,
+            celsius: Some(celsius),
         }
     }
 
@@ -63,6 +67,7 @@ impl Reading {
             fill: share.clamp(0.0, 1.0) as f32,
             text: format!("{:.1} GB", used as f64 / GIB),
             second: None,
+            celsius: None,
         }
     }
 
@@ -73,6 +78,7 @@ impl Reading {
             fill: self.fill,
             text: format!("{first} + {}", other.text),
             second: Some(other.fill),
+            celsius: None,
         }
     }
 }
@@ -293,6 +299,7 @@ mod tests {
                 fill: 0.25,
                 text: "8.0 GB".into(),
                 second: None,
+                celsius: None,
             }
         );
     }
@@ -329,7 +336,9 @@ mod tests {
             ],
         );
         let reading = Meter::at(folder.path()).read(&Metric::CpuTemperature);
-        assert_eq!(reading.unwrap().text, "61 °C");
+        let reading = reading.unwrap();
+        assert_eq!(reading.text, "61 °C");
+        assert_eq!(reading.celsius, Some(61.25));
     }
 
     #[test]

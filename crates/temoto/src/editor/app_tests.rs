@@ -1,4 +1,4 @@
-use temoto_deck::Rgb;
+use temoto_deck::{Heat, Rgb, Style, TemperatureUnit};
 
 use super::*;
 use crate::editor::view::pickers::COLUMNS;
@@ -273,4 +273,52 @@ fn typing_minutes_keeps_how_a_countdown_ends() {
         sound: true,
     };
     assert_eq!(*kind, expected);
+}
+
+#[test]
+fn a_background_of_a_temperature_is_set_in_the_unit_of_the_profile() {
+    let mut app = app();
+    let system = draft(&app).profile().pages[1].id;
+    let _ = app.update(Message::OpenPage(system));
+    let id = select(&mut app, 4);
+    let heat = |app: &App| draft(app).selected().unwrap().style.heat.clone();
+    let warm = Heat::new(70.0, Rgb([1, 2, 3]));
+    let component = temoto_deck::Component {
+        style: Style {
+            heat: vec![warm, Heat::new(85.0, Rgb([4, 5, 6]))],
+            ..Style::default()
+        },
+        ..draft(&app).selected().unwrap().clone()
+    };
+    let _ = app.update(Message::Edit(Box::new(Edit::Change(component, None))));
+    assert_eq!(app.heat_shown(), None);
+    let fahrenheit = TemperatureUnit::Fahrenheit;
+    let _ = app.update(Message::Edit(Box::new(Edit::SetTemperature(fahrenheit))));
+    let (from, color) = (Field::HeatFrom(id, 1), Field::Heat(id, 1));
+    let other = Field::Heat(id, 0);
+    let _ = app.update(Message::OpenColor(Some((other, Hsv::new(0.0, 0.5, 0.5)))));
+    assert_eq!(app.heat_shown(), Some((id, 0)));
+    let _ = app.update(Message::Typed(from, "20".to_owned()));
+    let _ = app.update(Message::Typed(from, "200".to_owned()));
+    assert_eq!(app.heat_shown(), Some((id, 1)));
+    let hot = heat(&app)[1];
+    assert_eq!(fahrenheit.shown(hot.celsius()), 200.0);
+    let _ = app.update(Message::Typed(from, "hot".to_owned()));
+    assert_eq!(
+        heat(&app),
+        [warm, hot],
+        "what is no temperature changes nothing"
+    );
+    let _ = app.update(Message::Typed(color, "#0a0b0c".to_owned()));
+    let recolored = Heat {
+        background: Rgb([10, 11, 12]),
+        ..hot
+    };
+    assert_eq!(heat(&app), [warm, recolored]);
+    let _ = app.update(Message::ClearColor(Field::Heat(id, 0)));
+    assert_eq!(heat(&app), [recolored]);
+    assert_eq!(app.heat_shown(), None);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::Undo);
+    assert_eq!(heat(&app), [warm, hot], "typing is one step");
 }

@@ -2,7 +2,7 @@
 
 use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Length};
-use temoto_deck::{Grid, MAX_PAGES, Orientation, Theme};
+use temoto_deck::{Grid, MAX_PAGES, Orientation, TemperatureUnit, Theme};
 use temoto_ui::icon::Icon;
 use temoto_ui::widget::{pill, small_icon_button};
 use temoto_ui::{SHU, space};
@@ -102,6 +102,14 @@ impl App {
                 edit(Edit::SetTheme(theme, None)),
             )
         };
+        let degrees = |unit: TemperatureUnit| {
+            pill(
+                unit.symbol(),
+                profile.temperature == unit,
+                palette,
+                edit(Edit::SetTemperature(unit)),
+            )
+        };
         let can_delete = draft.deck().profiles.len() > 1;
         column![
             style::heading("Profile"),
@@ -136,6 +144,14 @@ impl App {
                 Field::Accent(profile.id),
                 profile.theme.accent,
                 SHU
+            ),
+            style::field(
+                "Temperatures",
+                row![
+                    degrees(TemperatureUnit::Celsius),
+                    degrees(TemperatureUnit::Fahrenheit)
+                ],
+                palette
             ),
             style::action(
                 Icon::Delete,

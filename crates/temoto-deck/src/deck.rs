@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::component::{Component, ComponentId, Kind, Rgb, Style};
 use crate::grid::{Area, Grid, GridError, Size};
+use crate::temperature::TemperatureUnit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -41,6 +42,8 @@ pub struct Profile {
     pub orientation: Orientation,
     #[serde(default)]
     pub theme: Theme,
+    #[serde(default)]
+    pub temperature: TemperatureUnit,
     pub pages: Vec<Page>,
 }
 
@@ -310,6 +313,7 @@ impl Deck {
             grid,
             orientation,
             theme: Theme::default(),
+            temperature: TemperatureUnit::default(),
             pages: vec![Page::empty(page, "")],
         });
         Ok((deck, id))
@@ -341,6 +345,13 @@ impl Deck {
     pub fn set_theme(&self, id: ProfileId, theme: Theme) -> Result<Self, DeckError> {
         self.edit_profile(id, |profile| {
             profile.theme = theme;
+            Ok(())
+        })
+    }
+
+    pub fn set_temperature(&self, id: ProfileId, unit: TemperatureUnit) -> Result<Self, DeckError> {
+        self.edit_profile(id, |profile| {
+            profile.temperature = unit;
             Ok(())
         })
     }

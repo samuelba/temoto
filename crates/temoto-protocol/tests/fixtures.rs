@@ -84,11 +84,19 @@ fn states() -> Vec<State> {
             fill: 0.5.into(),
             text: "61 °C".into(),
             second: None,
+            background: None,
         },
         State::Gauge {
             fill: 0.5.into(),
             text: "15.5 + 1.0 GB".into(),
             second: Some(0.25.into()),
+            background: None,
+        },
+        State::Gauge {
+            fill: 0.75.into(),
+            text: "190 °F".into(),
+            second: None,
+            background: Some("#b91c1c".into()),
         },
         action(ActionStatus::Idle),
         action(ActionStatus::Running),
@@ -250,6 +258,7 @@ fn odd_numbers_never_break_a_message() {
             fill: value.into(),
             text: String::new(),
             second: None,
+            background: None,
         };
         let json = serde_json::to_value(&state).unwrap();
         assert_eq!(json["fill"], sent, "{value}");

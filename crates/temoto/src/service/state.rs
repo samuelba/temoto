@@ -2,7 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use temoto_deck::{Component, ComponentId, Deck, Kind, Metric, PageId, Profile};
+use temoto_deck::{
+    Component, ComponentId, Deck, Kind, Metric, PageId, Profile, Style, TemperatureUnit,
+};
 use temoto_protocol::{ActionStatus, BlobId, ComponentState, State};
 use temoto_system::audio::{Level, Sound};
 use temoto_system::media::Players;
@@ -23,7 +25,7 @@ pub struct World {
 impl World {
     /// What a component shows. Nothing if it only shows what the phone knows itself, or if it was
     /// not measured yet.
-    pub fn state(&self, component: &Component) -> Option<State> {
+    pub fn state(&self, component: &Component, unit: TemperatureUnit) -> Option<State> {
         let state = match &component.kind {
             Kind::Volume(_) => audio(self.sound.output),
             Kind::Microphone => audio(self.sound.microphone),
@@ -45,11 +47,7 @@ impl World {
             | Kind::PreciseStopwatch
             | Kind::Page { .. } => return None,
             Kind::System { metric, .. } => match self.readings.get(metric)? {
-                Some(reading) => State::Gauge {
-                    fill: reading.fill.into(),
-                    text: reading.text.clone(),
-                    second: reading.second.map(Into::into),
-                },
+                Some(reading) => gauge(reading, &component.style, unit),
                 None => State::Unavailable,
             },
         };
@@ -70,6 +68,20 @@ impl World {
             can_previous: track.can_previous,
             can_next: track.can_next,
         }
+    }
+}
+
+fn gauge(reading: &Reading, style: &Style, unit: TemperatureUnit) -> State {
+    let background = reading
+        .celsius
+        .and_then(|celsius| style.heated(celsius, unit));
+    State::Gauge {
+        fill: reading.fill.into(),
+        text: reading
+            .celsius
+            .map_or_else(|| reading.text.clone(), |celsius| unit.text(celsius)),
+        second: reading.second.map(Into::into),
+        background: background.map(|color| color.to_string()),
     }
 }
 
@@ -96,7 +108,7 @@ impl Told {
             .iter()
             .filter(|component| shown.contains(&component.id))
             .filter_map(|component| {
-                let state = world.state(component)?;
+                let state = world.state(component, profile.temperature)?;
                 if self.0.get(&component.id) == Some(&state) {
                     return None;
                 }
@@ -144,7 +156,7 @@ pub fn covers(deck: &Deck, profile: &Profile, players: &Players) -> HashSet<Stri
 
 #[cfg(test)]
 mod tests {
-    use temoto_deck::{Area, Grid, MetricView, Orientation, Style, VolumeControl};
+    use temoto_deck::{Area, Grid, Heat, MetricView, Orientation, Rgb, VolumeControl};
 
     use super::*;
 
@@ -213,16 +225,66 @@ mod tests {
         let deck = deck([vec![gauge(Metric::Cpu)], vec![]]);
         let component = &deck.library[0];
         let mut world = World::default();
-        assert_eq!(world.state(component), None);
+        let unit = TemperatureUnit::Fahrenheit;
+        assert_eq!(world.state(component, unit), None);
         world.readings.insert(Metric::Cpu, None);
-        assert_eq!(world.state(component), Some(State::Unavailable));
+        assert_eq!(world.state(component, unit), Some(State::Unavailable));
         let reading = Reading::percent(0.42);
         world.readings.insert(Metric::Cpu, Some(reading));
         let shown = State::Gauge {
             fill: 0.42.into(),
             text: "42 %".into(),
             second: None,
+            background: None,
         };
-        assert_eq!(world.state(component), Some(shown));
+        assert_eq!(world.state(component, unit), Some(shown));
+    }
+
+    #[test]
+    fn a_temperature_is_told_in_the_unit_and_color_of_the_profile() {
+        let deck = deck([vec![gauge(Metric::CpuTemperature)], vec![]]);
+        let hot = Rgb([0xb9, 0x1c, 0x1c]);
+        let style = Style {
+            heat: vec![Heat::new(85.0, hot)],
+            ..Style::default()
+        };
+        let component = Component {
+            style,
+            ..deck.library[0].clone()
+        };
+        let mut world = World::default();
+        let mut shown = |celsius: f32, unit| {
+            let reading = Reading {
+                fill: celsius / 100.0,
+                text: TemperatureUnit::Celsius.text(celsius),
+                second: None,
+                celsius: Some(celsius),
+            };
+            world.readings.insert(Metric::CpuTemperature, Some(reading));
+            match world.state(&component, unit) {
+                Some(State::Gauge {
+                    text, background, ..
+                }) => (text, background),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(
+            shown(61.0, TemperatureUnit::Celsius),
+            ("61 °C".into(), None)
+        );
+        let (text, background) = shown(88.0, TemperatureUnit::Fahrenheit);
+        assert_eq!(text, "190 °F");
+        assert_eq!(background.as_deref(), Some("#b91c1c"));
+        let deck = deck.update_component(component.clone()).unwrap();
+        let deck = deck.set_temperature(deck.profiles[0].id, TemperatureUnit::Fahrenheit);
+        let deck = deck.unwrap();
+        let news = Told::default().news(&deck, &deck.profiles[0], &world);
+        let told = State::Gauge {
+            fill: 0.88.into(),
+            text: "190 °F".into(),
+            second: None,
+            background: Some("#b91c1c".into()),
+        };
+        assert_eq!(news[0].state, told);
     }
 }

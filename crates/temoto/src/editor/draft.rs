@@ -2,7 +2,7 @@
 
 use temoto_deck::{
     Area, Component, ComponentId, Deck, DeckError, Grid, GridError, Kind, Orientation, Page,
-    PageId, Profile, ProfileId, Style, Theme,
+    PageId, Profile, ProfileId, Style, TemperatureUnit, Theme,
 };
 
 const STEPS: usize = 200;
@@ -25,6 +25,10 @@ pub enum Field {
     Seconds(ComponentId),
     Background(ComponentId),
     Foreground(ComponentId),
+    /// The background from a temperature on, by its place among them.
+    Heat(ComponentId, usize),
+    /// The temperature that background begins at.
+    HeatFrom(ComponentId, usize),
     Accent(ProfileId),
     PageName(PageId),
     ProfileName(ProfileId),
@@ -51,6 +55,7 @@ pub enum Edit {
     SetGrid(Grid),
     Turn(Orientation),
     SetTheme(Theme, Option<Field>),
+    SetTemperature(TemperatureUnit),
 }
 
 /// What the user should know about a change.
@@ -267,6 +272,7 @@ impl Draft {
             Edit::AddProfile => {
                 let like = self.profile();
                 let (deck, id) = deck.add_profile("New profile", like.grid, like.orientation)?;
+                let deck = deck.set_temperature(id, like.temperature)?;
                 Self::opening(deck, id, None)?
             }
             Edit::RenameProfile(name) => stay(deck.rename_profile(profile, name)?),
@@ -283,6 +289,7 @@ impl Draft {
             }
             Edit::Turn(orientation) => stay(deck.turn(profile, orientation)?),
             Edit::SetTheme(theme, _) => stay(deck.set_theme(profile, theme)?),
+            Edit::SetTemperature(unit) => stay(deck.set_temperature(profile, unit)?),
         })
     }
 

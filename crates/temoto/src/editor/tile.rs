@@ -9,7 +9,9 @@ use iced::widget::{Column, Row, Space, column, container, row, text};
 use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Padding, Radians, Size, font,
 };
-use temoto_deck::{Component, IconSource, Kind, Profile, Rgb, Theme, VolumeControl};
+use temoto_deck::{
+    Component, IconSource, Kind, Profile, Rgb, TemperatureUnit, Theme, VolumeControl,
+};
 use temoto_ui::widget::mix;
 use temoto_ui::{Palette, Scheme, readable_on};
 
@@ -58,11 +60,17 @@ struct Face<'a> {
     palette: Palette,
     background: Color,
     foreground: Color,
+    /// How warm it is in degrees Celsius, if it measures that.
+    celsius: Option<f32>,
+    /// Whether that gives it its background.
+    is_heated: bool,
+    unit: TemperatureUnit,
     /// On the phone.
     size: Size,
     scale: f32,
 }
 
+/// `heat` is the background of a temperature to show the component with, if not the usual one.
 pub fn tile<'a, Message: 'a>(
     component: &Component,
     profile: &Profile,
@@ -70,6 +78,7 @@ pub fn tile<'a, Message: 'a>(
     palette: Palette,
     size: Size,
     scale: f32,
+    heat: Option<usize>,
 ) -> Element<'a, Message> {
     let style = &component.style;
     let label = style
@@ -81,7 +90,14 @@ pub fn tile<'a, Message: 'a>(
         })
         .filter(|label| !style.hide_label && !label.is_empty());
     let chosen = style.icon.clone().filter(|icon| !pictures.is_broken(icon));
-    let background = style.background.map(color);
+    let unit = profile.temperature;
+    let usual = gauge::temperature(&component.kind);
+    let heat = usual.and(heat).and_then(|index| style.heat.get(index));
+    let celsius = usual.map(|usual| heat.map_or(usual, |heat| heat.celsius()));
+    let heated = heat
+        .map(|heat| heat.background)
+        .or_else(|| style.heated(celsius?, unit));
+    let background = heated.or(style.background).map(color);
     let face = Face {
         label,
         icon: chosen.or_else(|| usual_icon(&component.kind)),
@@ -93,6 +109,9 @@ pub fn tile<'a, Message: 'a>(
             .map(color)
             .or_else(|| background.map(readable_on))
             .unwrap_or(palette.text),
+        celsius,
+        is_heated: heated.is_some(),
+        unit,
         size,
         scale,
     };

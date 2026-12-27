@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::deck::PageId;
 use crate::grid::Size;
+use crate::temperature::TemperatureUnit;
 
 /// Names a component for as long as it exists; never used again after it is deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -161,6 +162,44 @@ pub struct Style {
     pub icon: Option<IconSource>,
     pub background: Option<Rgb>,
     pub foreground: Option<Rgb>,
+    /// The backgrounds of a temperature, in no order.
+    pub heat: Vec<Heat>,
+}
+
+/// The background of a component from a temperature on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Heat {
+    /// In tenths of a degree Celsius, which a whole degree of any unit comes back from.
+    pub from: i16,
+    pub background: Rgb,
+}
+
+impl Heat {
+    #[expect(clippy::cast_possible_truncation, reason = "cut to what fits")]
+    pub fn new(celsius: f32, background: Rgb) -> Self {
+        let tenths = (celsius * 10.0).round();
+        Self {
+            from: tenths.clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16,
+            background,
+        }
+    }
+
+    pub fn celsius(self) -> f32 {
+        f32::from(self.from) / 10.0
+    }
+}
+
+impl Style {
+    /// The background at a temperature, if it has one of its own. Compares the degrees as they
+    /// are shown, so that a component changes its color together with its number.
+    pub fn heated(&self, celsius: f32, unit: TemperatureUnit) -> Option<Rgb> {
+        let shown = unit.shown(celsius);
+        self.heat
+            .iter()
+            .filter(|heat| unit.shown(heat.celsius()) <= shown)
+            .max_by_key(|heat| heat.from)
+            .map(|heat| heat.background)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -231,6 +270,39 @@ mod tests {
         for odd in ["", "e4572e", "#e4572", "#e4572eff", "#gggggg", "#ééé"] {
             assert_eq!(odd.parse::<Rgb>(), Err(BadColor), "{odd}");
         }
+    }
+
+    #[test]
+    fn the_warmest_step_reached_gives_the_background() {
+        let (warm, hot) = (Rgb([1, 1, 1]), Rgb([2, 2, 2]));
+        let style = Style {
+            heat: vec![Heat::new(85.0, hot), Heat::new(70.0, warm)],
+            ..Style::default()
+        };
+        let celsius = |degrees| style.heated(degrees, TemperatureUnit::Celsius);
+        assert_eq!(celsius(69.4), None);
+        assert_eq!(celsius(69.6), Some(warm), "it is shown as 70 °C");
+        assert_eq!(celsius(84.0), Some(warm));
+        assert_eq!(celsius(120.0), Some(hot));
+        assert_eq!(
+            Style::default().heated(120.0, TemperatureUnit::Celsius),
+            None
+        );
+    }
+
+    #[test]
+    fn a_step_set_in_fahrenheit_stays_where_it_was_set() {
+        let unit = TemperatureUnit::Fahrenheit;
+        for degrees in [-40_i16, 0, 100, 161, 162, 163, 212] {
+            let heat = Heat::new(unit.celsius(f32::from(degrees)), Rgb([0, 0, 0]));
+            assert_eq!(unit.shown(heat.celsius()), f32::from(degrees));
+        }
+        let style = Style {
+            heat: vec![Heat::new(unit.celsius(161.0), Rgb([1, 1, 1]))],
+            ..Style::default()
+        };
+        assert_eq!(style.heated(unit.celsius(160.4), unit), None);
+        assert!(style.heated(unit.celsius(160.6), unit).is_some());
     }
 
     #[test]

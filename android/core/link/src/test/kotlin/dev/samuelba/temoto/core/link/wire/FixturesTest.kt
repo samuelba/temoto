@@ -1,5 +1,7 @@
 package dev.samuelba.temoto.core.link.wire
 
+import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.Rgb
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
@@ -50,5 +52,8 @@ class FixturesTest {
         val layout = messages.filterIsInstance<FromDesktop.Layout>().single()
         assertEquals("Grüezi", layout.pages.first().components.first().face.label)
         assertTrue(layout.pages.last().components.isEmpty())
+        val states = messages.filterIsInstance<FromDesktop.States>().flatMap { it.states }
+        val heated = states.mapNotNull { (it.state.toModel() as? ComponentState.Gauge)?.background }
+        assertEquals(listOf(Rgb(0xB91C1C)), heated)
     }
 }

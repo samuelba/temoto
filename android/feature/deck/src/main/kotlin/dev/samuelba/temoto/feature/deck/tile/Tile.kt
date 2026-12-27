@@ -56,6 +56,7 @@ import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.readableOn
 import dev.samuelba.temoto.core.model.Face
 import dev.samuelba.temoto.core.model.PictureId
+import dev.samuelba.temoto.core.model.Rgb
 import dev.samuelba.temoto.feature.deck.toColor
 
 internal val TileShape = RoundedCornerShape(16.dp)
@@ -76,10 +77,11 @@ internal data class TileFace(
     val shortSide get() = minOf(size.width, size.height)
 }
 
+/** [heated] is the background of a gauge that measures as much as it does now, if that gives it one. */
 @Composable
-internal fun tileFace(face: Face, pictures: Map<PictureId, ImageBitmap>, size: DpSize): TileFace {
+internal fun tileFace(face: Face, pictures: Map<PictureId, ImageBitmap>, size: DpSize, heated: Rgb? = null): TileFace {
     val palette = LocalPalette.current
-    val background = face.background?.toColor()
+    val background = (heated ?: face.background)?.toColor()
     return TileFace(
         label = face.label,
         icon = face.icon?.let { pictures[it.picture] },

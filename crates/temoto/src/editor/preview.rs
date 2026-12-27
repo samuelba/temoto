@@ -7,7 +7,10 @@ use std::sync::{Mutex, PoisonError};
 use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
-use temoto_deck::{Area, Kind, Metric, MetricView, Orientation, Shell, Style, Theme};
+use temoto_deck::{
+    Area, Component, Heat, Kind, Metric, MetricView, Orientation, Rgb, Shell, Style,
+    TemperatureUnit, Theme,
+};
 use temoto_link::hub::UsbPhone;
 use temoto_ui::hsv::Hsv;
 use temoto_ui::{Palette, Scheme};
@@ -219,6 +222,38 @@ fn gauges_and_a_wide_light_profile_draw() {
     edit(&mut app, Edit::Turn(Orientation::Landscape));
     let _ = app.update(Message::Select(None));
     render(&app, "sideways");
+}
+
+#[test]
+fn a_temperature_draws_as_warm_as_the_background_that_is_set() {
+    let mut app = app();
+    let system = app.draft.as_ref().unwrap().profile().pages[1].id;
+    let _ = app.update(Message::OpenPage(system));
+    select(&mut app, 5);
+    let selected = app.draft.as_ref().unwrap().selected().unwrap().clone();
+    let id = selected.id;
+    let style = Style {
+        heat: vec![
+            Heat::new(40.0, Rgb([0xb4, 0x53, 0x09])),
+            Heat::new(85.0, Rgb([0xb9, 0x1c, 0x1c])),
+        ],
+        ..Style::default()
+    };
+    let kind = Kind::System {
+        metric: Metric::GpuTemperature,
+        view: MetricView::Bar,
+    };
+    let component = Component {
+        kind,
+        style,
+        ..selected
+    };
+    edit(&mut app, Edit::Change(component, None));
+    edit(&mut app, Edit::SetTemperature(TemperatureUnit::Fahrenheit));
+    render(&app, "warm");
+    let red = Hsv::from_rgb([0xb9, 0x1c, 0x1c]);
+    let _ = app.update(Message::OpenColor(Some((Field::Heat(id, 1), red))));
+    render(&app, "hot");
 }
 
 #[test]

@@ -5,14 +5,17 @@
 mod component;
 mod deck;
 mod grid;
+mod temperature;
 mod website;
 
 pub use component::{
-    Component, ComponentId, IconSource, Kind, Metric, MetricView, Rgb, Shell, Style, VolumeControl,
+    Component, ComponentId, Heat, IconSource, Kind, Metric, MetricView, Rgb, Shell, Style,
+    VolumeControl,
 };
 pub use deck::{
     Deck, DeckError, MAX_PAGES, MAX_TEXT, Orientation, Page, PageId, Placement, Profile, ProfileId,
     Theme,
 };
 pub use grid::{Area, Grid, GridError, Size};
+pub use temperature::TemperatureUnit;
 pub use website::Website;

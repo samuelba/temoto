@@ -350,33 +350,42 @@
       {
         "component": 6,
         "state": {
-          "status": "idle",
-          "type": "action"
+          "background": "#b91c1c",
+          "fill": 0.75,
+          "text": "190 °F",
+          "type": "gauge"
         }
       },
       {
         "component": 7,
         "state": {
-          "status": "running",
+          "status": "idle",
           "type": "action"
         }
       },
       {
         "component": 8,
         "state": {
-          "status": "done",
+          "status": "running",
           "type": "action"
         }
       },
       {
         "component": 9,
         "state": {
-          "status": "failed",
+          "status": "done",
           "type": "action"
         }
       },
       {
         "component": 10,
+        "state": {
+          "status": "failed",
+          "type": "action"
+        }
+      },
+      {
+        "component": 11,
         "state": {
           "type": "unavailable"
         }

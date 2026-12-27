@@ -1,10 +1,10 @@
 //! The properties of the selected component.
 
-use iced::widget::{Column, Row, button, column, container, row, text};
+use iced::widget::{Column, Row, Space, button, column, container, row, text};
 use iced::{Alignment, Color, Element, Font, Length};
 use temoto_deck::{
-    Component, IconSource, Kind, MAX_TEXT, Metric, MetricView, PageId, Rgb, Shell, Style,
-    VolumeControl, Website,
+    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, MetricView, PageId, Rgb, Shell, Style,
+    TemperatureUnit, VolumeControl, Website,
 };
 use temoto_ui::color_picker::color_picker;
 use temoto_ui::hsv::Hsv;
@@ -14,7 +14,7 @@ use temoto_ui::{radius, readable_on, space};
 
 use crate::editor::app::{App, Message};
 use crate::editor::draft::{Draft, Edit, Field};
-use crate::editor::editing::color_in;
+use crate::editor::editing::{color_in, degrees_in};
 use crate::editor::tile::{color, duration, phone_palette};
 use crate::editor::{catalog, style};
 
@@ -54,6 +54,14 @@ const TIMES: [(u32, &str); 5] = [
     (3600, "60"),
 ];
 const LAST_USED: &str = "The one used last";
+const MAX_HEAT: usize = 4;
+const WARM: Heat = Heat {
+    from: 700,
+    background: Rgb([0xb4, 0x53, 0x09]),
+};
+const HOT: Rgb = Rgb([0xb9, 0x1c, 0x1c]);
+/// How much warmer the next background begins, in tenths of a degree Celsius.
+const WARMER: i16 = 150;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct MetricChoice(Metric, String);
@@ -125,6 +133,7 @@ impl App {
             .push(self.label_view(component))
             .push(catalog::has_icon(&component.kind).then(|| self.icon_view(component)))
             .push(self.colors_view(component))
+            .push(self.heat_view(component))
             .push(self.actions_view(component))
             .spacing(space::L);
         style::scroll(container(content).padding(space::L), palette).into()
@@ -606,21 +615,143 @@ impl App {
                 palette,
                 chosen.map(|_| Message::ClearColor(field)),
             );
-            container(
-                column![
-                    color_picker(hsv, palette, move |hsv| Message::PickColor(field, hsv)),
-                    row![hex, reset]
-                        .spacing(space::S)
-                        .align_y(Alignment::Center),
-                ]
-                .spacing(space::S),
+            self.picker_view(field, hsv, row![hex, reset])
+        });
+        column![line].push(picker).spacing(space::XS).into()
+    }
+
+    /// The picker of an open color, above the color as text.
+    fn picker_view<'a>(
+        &self,
+        field: Field,
+        hsv: Hsv,
+        typed: Row<'a, Message>,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        container(
+            column![
+                color_picker(hsv, palette, move |hsv| Message::PickColor(field, hsv)),
+                typed.spacing(space::S).align_y(Alignment::Center),
+            ]
+            .spacing(space::S),
+        )
+        .padding(space::S)
+        .style(style::boxed(
+            palette.surface[1],
+            palette.border,
+            radius::CONTROL,
+        ))
+        .into()
+    }
+
+    /// The backgrounds of a component that measures a temperature.
+    fn heat_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {
+        let Kind::System {
+            metric: Metric::CpuTemperature | Metric::GpuTemperature,
+            ..
+        } = component.kind
+        else {
+            return None;
+        };
+        let palette = self.palette;
+        let heat = &component.style.heat;
+        let unit = self
+            .draft
+            .as_ref()
+            .map(|draft| draft.profile().temperature)
+            .unwrap_or_default();
+        let steps = heat
+            .iter()
+            .enumerate()
+            .map(|(index, heat)| self.step_view(component, index, *heat, unit));
+        let add = (heat.len() < MAX_HEAT).then(|| {
+            let style = Style {
+                heat: heat.iter().copied().chain([next_heat(heat)]).collect(),
+                ..component.style.clone()
+            };
+            let add = change(with_style(component, style), None);
+            style::action(Icon::Plus, "Add a color", palette.text, palette, Some(add))
+        });
+        let hint = "The background changes once it is this warm.";
+        Some(
+            style::field(
+                "Colors by temperature",
+                Column::from_iter(steps).push(add).spacing(space::XS),
+                palette,
             )
-            .padding(space::S)
-            .style(style::boxed(
-                palette.surface[1],
-                palette.border,
-                radius::CONTROL,
-            ))
+            .push(style::note(hint, palette))
+            .into(),
+        )
+    }
+
+    /// A background and the temperature it begins at, which opens a picker below it.
+    fn step_view<'a>(
+        &'a self,
+        component: &'a Component,
+        index: usize,
+        heat: Heat,
+        unit: TemperatureUnit,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        let (background, from) = (
+            Field::Heat(component.id, index),
+            Field::HeatFrom(component.id, index),
+        );
+        let open = self
+            .color
+            .filter(|(open, _)| *open == background)
+            .map(|(_, hsv)| hsv);
+        let Rgb(channels) = heat.background;
+        let toggle = Message::OpenColor(
+            open.is_none()
+                .then(|| (background, Hsv::from_rgb(channels))),
+        );
+        let swatch = container("").width(22).height(22).style(style::boxed(
+            color(heat.background),
+            palette.muted.scale_alpha(0.6),
+            6.0,
+        ));
+        let swatch = button(swatch)
+            .padding(space::XS)
+            .on_press(toggle)
+            .style(ghost(palette, None));
+        let typed = self.typed_in(from);
+        let is_wrong = typed.is_some_and(|text| degrees_in(text).is_none());
+        let shown = typed.map_or_else(
+            || format!("{:.0}", unit.shown(heat.celsius())),
+            str::to_owned,
+        );
+        let degrees = style::input("", &shown, is_wrong, palette, move |text| {
+            Message::Typed(from, text)
+        })
+        .width(64);
+        let remove = small_icon_button(
+            Icon::Close,
+            "Remove this color",
+            palette,
+            Some(Message::ClearColor(background)),
+        );
+        let line = row![
+            swatch,
+            text("from").size(style::TEXT),
+            degrees,
+            text(unit.symbol()).size(style::TEXT),
+            Space::new().width(Length::Fill),
+            remove,
+        ]
+        .spacing(space::S)
+        .align_y(Alignment::Center);
+        let picker = open.map(|hsv| {
+            let typed = self.typed_in(background).map(str::to_owned);
+            let is_wrong = typed
+                .as_deref()
+                .is_some_and(|text| color_in(text).is_none());
+            let shown = typed.unwrap_or_else(|| heat.background.to_string());
+            let hex = style::input("", &shown, is_wrong, palette, move |text| {
+                Message::Typed(background, text)
+            })
+            .font(Font::MONOSPACE);
+            self.picker_view(background, hsv, row![hex])
         });
         column![line].push(picker).spacing(space::XS).into()
     }
@@ -672,9 +803,29 @@ impl App {
     }
 }
 
+/// What a new background begins with: warmer than the others, and red after the first.
+fn next_heat(heat: &[Heat]) -> Heat {
+    match heat.iter().map(|heat| heat.from).max() {
+        None => WARM,
+        Some(warmest) => Heat {
+            from: warmest.saturating_add(WARMER),
+            background: HOT,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_new_background_begins_warmer() {
+        let first = next_heat(&[]);
+        let second = next_heat(&[first]);
+        assert_eq!((first.celsius(), second.celsius()), (70.0, 85.0));
+        assert_ne!(first.background, second.background);
+        assert_eq!(next_heat(&[second, first]).celsius(), 100.0);
+    }
 
     #[test]
     fn labels_stay_on_one_line_and_short() {

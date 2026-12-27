@@ -42,6 +42,7 @@ import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Refusal
+import dev.samuelba.temoto.core.model.Rgb
 import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
@@ -155,7 +156,7 @@ class DeckScreenshotTest {
             put(4, ComponentState.Audio(1f, isMuted = false))
             put(11, ComponentState.Gauge(0.4f, "38 %"))
             put(12, ComponentState.Gauge(0.62f, "19.8 GB"))
-            put(14, ComponentState.Gauge(0.5f, "54 °C"))
+            put(14, ComponentState.Gauge(0.88f, "190 °F", background = Rgb(0xB91C1C)))
             put(15, ComponentState.Gauge(0.3f, "4.2 GB"))
             put(16, media)
             put(17, ComponentState.Action(ActionStatus.DONE))

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +50,8 @@ internal fun GaugeTile(
     modifier: Modifier,
 ) {
     val text = gauge?.text ?: "–"
-    val accent = LocalPalette.current.accent
+    // The accent may not show on a background that tells how warm it is.
+    val accent = if (gauge?.background != null) face.foreground else LocalPalette.current.accent
     val isDouble = gauge?.second != null
     val fitsOneLine = face.size.width >= if (isDouble) 250.dp else 160.dp
     val said = modifier.clearAndSetSemantics {
@@ -72,7 +74,10 @@ internal fun GaugeTile(
                 Alignment.CenterVertically,
             ) {
                 Name(face)
-                FittingText(text, face.foreground, max = 28.sp, style = MaterialTheme.typography.titleLarge)
+                // Leaves the label its room beside a long value, such as "190 °F".
+                val isCut = face.label != null && !isDouble
+                val room = if (isCut) Modifier.widthIn(max = face.size.width * 0.4f) else Modifier
+                FittingText(text, face.foreground, room, max = 28.sp, style = MaterialTheme.typography.titleLarge)
             }
             // Two lines of numbers need more height, so the unit is left out.
             view == GaugeView.VALUE && isDouble && face.size.height < 96.dp -> Column(

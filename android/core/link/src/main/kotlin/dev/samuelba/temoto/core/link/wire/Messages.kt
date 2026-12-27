@@ -247,7 +247,12 @@ internal sealed interface WireState {
 
     @Serializable
     @SerialName("gauge")
-    data class Gauge(val fill: Float, val text: String, val second: Float? = null) : WireState
+    data class Gauge(
+        val fill: Float,
+        val text: String,
+        val second: Float? = null,
+        val background: String? = null,
+    ) : WireState
 
     @Serializable
     @SerialName("action")

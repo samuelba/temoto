@@ -250,6 +250,17 @@ fn ids_are_not_given_out_again() {
 }
 
 #[test]
+fn a_deck_saved_before_temperatures_had_units_and_colors_reads() {
+    let deck = fixture().deck;
+    let text = ron::to_string(&deck).unwrap();
+    assert!(text.contains(",heat:[]") && text.contains("temperature:Celsius,"));
+    let old = text
+        .replace(",heat:[]", "")
+        .replace("temperature:Celsius,", "");
+    assert_eq!(ron::from_str::<Deck>(&old).unwrap(), deck);
+}
+
+#[test]
 fn a_saved_deck_reads_back_and_a_broken_one_is_noticed() {
     let Fixture {
         deck,

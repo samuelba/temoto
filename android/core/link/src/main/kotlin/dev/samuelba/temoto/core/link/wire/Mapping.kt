@@ -73,7 +73,8 @@ internal fun WireState.toModel(): ComponentState = when (this) {
     is WireState.Audio -> ComponentState.Audio(level.coerceIn(0f, 1f), muted)
     is WireState.Media ->
         ComponentState.Media(playing, title, artist, cover?.let(::PictureId), canPrevious, canNext)
-    is WireState.Gauge -> ComponentState.Gauge(fill.coerceIn(0f, 1f), text, second?.coerceIn(0f, 1f))
+    is WireState.Gauge ->
+        ComponentState.Gauge(fill.coerceIn(0f, 1f), text, second?.coerceIn(0f, 1f), background?.let(Rgb::parse))
     is WireState.Action -> ComponentState.Action(
         when (status) {
             WireActionStatus.IDLE -> ActionStatus.IDLE

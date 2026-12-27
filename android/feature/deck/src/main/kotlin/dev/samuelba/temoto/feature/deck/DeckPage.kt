@@ -113,8 +113,8 @@ private fun Component(
     size: DpSize,
     modifier: Modifier,
 ) {
-    val face: TileFace = tileFace(placed.face, state.pictures, size)
     val now = state.states[placed.id]
+    val face: TileFace = tileFace(placed.face, state.pictures, size, (now as? ComponentState.Gauge)?.background)
     val onGesture = { gesture: Gesture -> onEvent(DeckEvent.Touched(placed, gesture)) }
     val onTap = { onGesture(Gesture.Tap) }
     val online = modifier.alpha(if (state.isConnected) 1f else 0.45f)

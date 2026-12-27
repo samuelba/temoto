@@ -109,8 +109,11 @@ fn deleting_a_page_or_profile_opens_a_neighbour() {
     assert_eq!(draft.page().id, first);
 
     let phone = draft.profile().id;
+    let fahrenheit = TemperatureUnit::Fahrenheit;
+    draft.edit(Edit::SetTemperature(fahrenheit)).unwrap();
     draft.edit(Edit::AddProfile).unwrap();
     assert_ne!(draft.profile().id, phone);
+    assert_eq!(draft.profile().temperature, fahrenheit, "as the one before");
     draft.edit(Edit::DeleteProfile).unwrap();
     assert_eq!(draft.profile().id, phone);
 }

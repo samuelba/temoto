@@ -6,7 +6,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme,
     mouse,
 };
-use temoto_deck::{Metric, MetricView};
+use temoto_deck::{Kind, Metric, MetricView};
 
 use super::{BOLD, Face, MEDIUM};
 
@@ -15,20 +15,41 @@ const HISTORY: [f32; 16] = [
     0.22, 0.25, 0.2, 0.31, 0.45, 0.38, 0.3, 0.33, 0.52, 0.6, 0.48, 0.42, 0.36, 0.4, 0.46, 0.42,
 ];
 
+/// What is full, in degrees Celsius.
+const HOT: f32 = 100.0;
+
+/// How warm a component is that measures a temperature, in degrees Celsius.
+pub(super) fn temperature(kind: &Kind) -> Option<f32> {
+    match kind {
+        Kind::System {
+            metric: Metric::CpuTemperature,
+            ..
+        } => Some(54.0),
+        Kind::System {
+            metric: Metric::GpuTemperature,
+            ..
+        } => Some(47.0),
+        _ => None,
+    }
+}
+
 /// The text, how full it is, and how full a second bar or line is.
-fn sample(metric: &Metric) -> (&'static str, f32, Option<f32>) {
+fn sample(face: &Face<'_>, metric: &Metric) -> (String, f32, Option<f32>) {
     let (text, fill) = match metric {
-        Metric::MemoryAndSwap => return ("12.4 + 1.2 GB", 0.39, Some(0.15)),
+        Metric::MemoryAndSwap => return ("12.4 + 1.2 GB".to_owned(), 0.39, Some(0.15)),
         Metric::Swap => ("1.2 GB", 0.15),
         Metric::Cpu => ("42%", 0.42),
         Metric::Gpu => ("37%", 0.37),
         Metric::Memory => ("12.4 GB", 0.39),
         Metric::GpuMemory => ("3.1 GB", 0.2),
-        Metric::CpuTemperature => ("54°", 0.54),
-        Metric::GpuTemperature => ("47°", 0.47),
+        Metric::CpuTemperature | Metric::GpuTemperature => {
+            let celsius = face.celsius.unwrap_or_default();
+            let text = format!("{:.0}°", face.unit.shown(celsius));
+            return (text, (celsius / HOT).clamp(0.0, 1.0), None);
+        }
         Metric::Battery | Metric::DeviceBattery(_) | Metric::PhoneBattery => ("80%", 0.8),
     };
-    (text, fill, None)
+    (text.to_owned(), fill, None)
 }
 
 pub(super) fn gauge<'a, Message: 'a>(
@@ -36,7 +57,14 @@ pub(super) fn gauge<'a, Message: 'a>(
     metric: &Metric,
     view: MetricView,
 ) -> Element<'a, Message> {
-    let (value, fill, second) = sample(metric);
+    let (value, fill, second) = sample(face, metric);
+    let value = value.as_str();
+    // The accent may not show on a background that tells how warm it is.
+    let accent = if face.is_heated {
+        face.foreground
+    } else {
+        face.palette.accent
+    };
     let is_narrow = face.size.width < one_line(second);
     if view == MetricView::Value {
         if !face.is_wide() {
@@ -61,11 +89,11 @@ pub(super) fn gauge<'a, Message: 'a>(
     let head = head(face, value, is_narrow);
     let content = if view == MetricView::Bar {
         let bars = match second {
-            None => column![bar(face, fill, 8.0, face.palette.accent)],
+            None => column![bar(face, fill, 8.0, accent)],
             Some(second) => {
                 let (height, gap) = if is_narrow { (3.0, 2.0) } else { (6.0, 4.0) };
                 column![
-                    bar(face, fill, height, face.palette.accent),
+                    bar(face, fill, height, accent),
                     bar(face, second, height, face.quiet())
                 ]
                 .spacing(face.px(gap))
@@ -74,7 +102,7 @@ pub(super) fn gauge<'a, Message: 'a>(
         column![container(head).center_y(Length::Fill), bars]
     } else {
         let graph = canvas_widget(Graph {
-            color: face.palette.accent,
+            color: accent,
             second: second.map(|fill| (fill, face.quiet())),
             grid: face.foreground.scale_alpha(0.12),
             scale: face.scale,
@@ -97,16 +125,12 @@ fn one_line(second: Option<f32>) -> f32 {
 
 /// The label beside the value, or above it where there is little room, or none where there is
 /// even less.
-fn head<'a, Message: 'a>(
-    face: &Face<'_>,
-    value: &'static str,
-    is_narrow: bool,
-) -> Element<'a, Message> {
+fn head<'a, Message: 'a>(face: &Face<'_>, value: &str, is_narrow: bool) -> Element<'a, Message> {
     if is_narrow && face.size.height < 88.0 {
         return face.fitting(value, 16.0, Size::new(24.0, 40.0), face.foreground);
     }
     if is_narrow && face.size.width < 130.0 && value.contains(" + ") {
-        let whole = text(value)
+        let whole = text(value.to_owned())
             .size(face.px(14.0))
             .font(BOLD)
             .color(face.foreground);

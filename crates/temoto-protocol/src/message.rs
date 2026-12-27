@@ -322,6 +322,9 @@ pub enum State {
         /// For a gauge that shows two things at once.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second: Option<Fraction>,
+        /// `#rrggbb`, in place of the face's while the gauge measures this much.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        background: Option<String>,
     },
     Action {
         status: ActionStatus,

@@ -94,9 +94,11 @@ impl App {
             .and_then(|(_, result)| result.as_ref().ok())
             .and_then(|deck| deck.profile(draft.profile().id)?.page(page.id))
             .unwrap_or(page);
+        let heat = self.heat_shown();
         let tiles = shown.placements.iter().filter_map(|placement| {
             let component = draft.deck().component(placement.component)?;
             let size = cells.size(placement.area);
+            let heat = heat.filter(|(id, _)| *id == component.id);
             let tile = tile(
                 component,
                 draft.profile(),
@@ -104,6 +106,7 @@ impl App {
                 palette,
                 size,
                 scale,
+                heat.map(|(_, index)| index),
             );
             Some((cells.bounds(placement.area), tile))
         });

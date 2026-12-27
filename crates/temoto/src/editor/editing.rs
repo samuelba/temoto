@@ -1,7 +1,7 @@
 //! What the user does to the deck: dragging, carrying, typing and picking colors.
 
 use iced::Task;
-use temoto_deck::{Area, Component, ComponentId, Kind, Rgb, Style, Theme};
+use temoto_deck::{Area, Component, ComponentId, Heat, Kind, Rgb, Style, Theme};
 use temoto_ui::hsv::Hsv;
 
 use super::app::{App, Carried, Carry, Dialog, Message};
@@ -219,14 +219,16 @@ impl App {
     }
 
     pub fn typed(&mut self, field: Field, text: String) -> Task<Message> {
-        let edit = if let Field::Seconds(_) = field {
-            self.timed(field, &text)
-        } else {
-            let color = color_in(&text);
-            if let Some(Rgb(channels)) = color {
-                self.color = Some((field, Hsv::from_rgb(channels)));
+        let edit = match field {
+            Field::Seconds(_) => self.timed(field, &text),
+            Field::HeatFrom(_, index) => self.heated_from(field, index, &text),
+            _ => {
+                let color = color_in(&text);
+                if let Some(Rgb(channels)) = color {
+                    self.color = Some((field, Hsv::from_rgb(channels)));
+                }
+                color.and_then(|color| self.colored(field, Some(color)))
             }
-            color.and_then(|color| self.colored(field, Some(color)))
         };
         self.typed = Some((field, text));
         edit.map_or_else(Task::none, |edit| self.edit(edit))
@@ -245,6 +247,28 @@ impl App {
         Some(Edit::Change(Component { kind, ..component }, Some(field)))
     }
 
+    /// The change that lets a background begin at another temperature.
+    fn heated_from(&self, field: Field, index: usize, text: &str) -> Option<Edit> {
+        let draft = self.draft.as_ref()?;
+        let component = draft.selected()?.clone();
+        let celsius = draft.profile().temperature.celsius(degrees_in(text)?);
+        let style = with_heat(&component.style, index, |heat| {
+            Some(Heat::new(celsius, heat.background))
+        })?;
+        Some(Edit::Change(Component { style, ..component }, Some(field)))
+    }
+
+    /// The background that is being set, to show the component as warm as that. What is typed
+    /// comes first, as opening a color ends the typing.
+    pub fn heat_shown(&self) -> Option<(ComponentId, usize)> {
+        let color = self.color.map(|(field, _)| field);
+        let typed = self.typed.as_ref().map(|(field, _)| *field);
+        match typed.or(color)? {
+            Field::Heat(id, index) | Field::HeatFrom(id, index) => Some((id, index)),
+            _ => None,
+        }
+    }
+
     pub fn pick_color(&mut self, field: Field, hsv: Hsv) -> Task<Message> {
         self.color = Some((field, hsv));
         self.typed = None;
@@ -254,7 +278,7 @@ impl App {
         }
     }
 
-    /// Goes back to the usual color.
+    /// Goes back to the usual color. A background of a temperature has none, and goes.
     pub fn clear_color(&mut self, field: Field) -> Task<Message> {
         self.color = None;
         self.typed = None;
@@ -286,6 +310,9 @@ impl App {
                 foreground: color,
                 ..component.style
             },
+            Field::Heat(_, index) => with_heat(&component.style, index, |heat| {
+                color.map(|background| Heat { background, ..heat })
+            })?,
             _ => return None,
         };
         Some(Edit::Change(Component { style, ..component }, typing))
@@ -298,6 +325,31 @@ impl App {
             _ => Task::none(),
         }
     }
+}
+
+/// The style with one of its backgrounds of a temperature changed, or without it.
+fn with_heat(
+    style: &Style,
+    index: usize,
+    change: impl FnOnce(Heat) -> Option<Heat>,
+) -> Option<Style> {
+    let changed = change(*style.heat.get(index)?);
+    let (before, after) = (&style.heat[..index], &style.heat[index + 1..]);
+    Some(Style {
+        heat: before
+            .iter()
+            .copied()
+            .chain(changed)
+            .chain(after.iter().copied())
+            .collect(),
+        ..style.clone()
+    })
+}
+
+/// Reads whole degrees, of any unit.
+pub fn degrees_in(text: &str) -> Option<f32> {
+    let degrees: i16 = text.trim().parse().ok()?;
+    (-999..=999).contains(&degrees).then(|| f32::from(degrees))
 }
 
 /// Reads a color with or without its `#`.
