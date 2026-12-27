@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/samuelba/temoto/compare/v0.1.0...v0.2.0) (2026-12-27)
+
+
+### Features
+
+* lead through pairing over USB (@samuelba) ([7dc3daa](https://github.com/samuelba/temoto/commit/7dc3daa583ff9bd35faa660680865eda5fc1e64b))
+
+
+### Bug Fixes
+
+* clear the USB warning once a new phone can be used (@samuelba) ([e6d34d5](https://github.com/samuelba/temoto/commit/e6d34d56e186414ccf9abb6217e6fe663258b509))
+
 ## 0.1.0 (2026-12-27)
 
 
