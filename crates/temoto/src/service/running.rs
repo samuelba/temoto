@@ -217,9 +217,6 @@ impl Service {
             }
             Event::Connected { phone, link } => {
                 tracing::info!(name = ?phone.name, transport = ?phone.transport, "connected");
-                if phone.transport == Transport::Usb {
-                    self.usb_blocked.clear();
-                }
                 self.remember(&phone);
                 let connection = link.connection();
                 let connected = Connected {
@@ -245,6 +242,9 @@ impl Service {
             }
             Event::UsbNotAllowed { serial } => {
                 self.usb_blocked.insert(serial);
+            }
+            Event::UsbReady { serial } => {
+                self.usb_blocked.remove(&serial);
             }
         }
     }

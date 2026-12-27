@@ -14,7 +14,7 @@ use temoto_deck::{
     Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Orientation, PageId, Shell,
     Style,
 };
-use temoto_link::hub::{Config, Hub};
+use temoto_link::hub::{Config, Event, Hub};
 use temoto_link::identity::{Fingerprint, Identity};
 use temoto_link::phone::{Greeting, TestPhone};
 use temoto_protocol::{
@@ -40,6 +40,8 @@ struct Desktop {
     served: JoinHandle<()>,
     /// Holds back what phones do while it is closed.
     gate: watch::Sender<bool>,
+    /// Tells the service what no hub without a cable would.
+    events: mpsc::Sender<Event>,
     alerts: mpsc::Receiver<Alert>,
 }
 
@@ -63,6 +65,7 @@ impl Desktop {
         let port = hub.port();
         let (gate, mut open) = watch::channel(true);
         let (pass, events) = mpsc::channel(8);
+        let tell = pass.clone();
         tokio::spawn(async move {
             while let Some(event) = heard.recv().await {
                 let is_open = open.wait_for(|open| *open).await.is_ok();
@@ -102,6 +105,7 @@ impl Desktop {
             fingerprint,
             served,
             gate,
+            events: tell,
             alerts,
         }
     }
@@ -378,6 +382,28 @@ async fn digits_are_compared_on_the_desktop() {
     desktop
         .until(|now| now.phones.len() == 1 && now.comparing.is_none() && !now.pairing)
         .await;
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn a_new_phone_on_usb_is_ready_once_linux_allows_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut desktop = Desktop::start(folder.path(), empty()).await;
+    for serial in ["new", "other"] {
+        let serial = serial.to_owned();
+        let blocked = Event::UsbNotAllowed { serial };
+        desktop.events.send(blocked).await.unwrap();
+    }
+    desktop.until(|now| now.usb_blocked.len() == 2).await;
+
+    let serial = "new".to_owned();
+    desktop
+        .events
+        .send(Event::UsbReady { serial })
+        .await
+        .unwrap();
+    desktop.until(|now| now.usb_blocked == ["other"]).await;
+    assert!(desktop.status.borrow().phones.is_empty());
     desktop.quit().await;
 }
 

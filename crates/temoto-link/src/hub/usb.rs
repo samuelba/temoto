@@ -164,7 +164,7 @@ async fn connect(shared: Arc<Shared>, device: DeviceInfo, serial: String) {
     let mut told = false;
     loop {
         let outcome = if is_accessory(&device) {
-            accompany(&shared, &device).await
+            accompany(&shared, &device, &serial).await
         } else {
             aoa::switch(&device).await
         };
@@ -189,10 +189,12 @@ async fn connect(shared: Arc<Shared>, device: DeviceInfo, serial: String) {
 }
 
 /// Serves a phone in accessory mode, one connection after the other, until it is unplugged.
-async fn accompany(shared: &Shared, device: &DeviceInfo) -> Result<(), AoaError> {
+async fn accompany(shared: &Shared, device: &DeviceInfo, serial: &str) -> Result<(), AoaError> {
     let mut nonsense = false;
     loop {
         let mut stream = open(device).await?;
+        let serial = serial.to_owned();
+        shared.tell(Event::UsbReady { serial }).await;
         if nonsense {
             // The app was restarted in the middle of a connection. It is waiting for an answer
             // to something we could not read, and tries again once it sees that.

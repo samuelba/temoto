@@ -109,6 +109,8 @@ pub enum Event {
     },
     /// Linux does not let us use this phone over USB until a udev rule allows it.
     UsbNotAllowed { serial: String },
+    /// We can use this phone over USB now. It may not be paired or not have the app open yet.
+    UsbReady { serial: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
