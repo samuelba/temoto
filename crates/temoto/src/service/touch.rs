@@ -1,6 +1,6 @@
 //! What a touch on the phone means. The phone only says which component was touched and how.
 
-use temoto_deck::{Component, ComponentId, Deck, Kind, Profile, VolumeControl};
+use temoto_deck::{Component, ComponentId, Deck, Kind, Profile, Shell, VolumeControl};
 use temoto_protocol::Gesture;
 use temoto_system::audio::Change;
 use temoto_system::media::Button;
@@ -20,7 +20,7 @@ pub enum Action {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Program {
     App(String),
-    Command(String),
+    Command(String, Shell),
 }
 
 /// What to do, if the component is on a page of this profile and takes the gesture.
@@ -62,8 +62,8 @@ fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
             },
         },
         (Kind::App { id }, Gesture::Tap) => Action::Start(Program::App(id.clone())),
-        (Kind::Command { script, .. }, Gesture::Tap) => {
-            Action::Start(Program::Command(script.clone()))
+        (Kind::Command { script, shell, .. }, Gesture::Tap) => {
+            Action::Start(Program::Command(script.clone(), *shell))
         }
         _ => return None,
     };
@@ -114,10 +114,13 @@ mod tests {
         let command = || Kind::Command {
             script: "true".into(),
             confirm: false,
+            shell: Shell::Own,
         };
         assert_eq!(touch(command(), Gesture::Next), None);
-        assert_eq!(touch(Kind::Stopwatch, Gesture::Tap), None);
-        let program = Program::Command("true".into());
+        for kind in [Kind::Stopwatch, Kind::Page { page: None }] {
+            assert_eq!(touch(kind, Gesture::Tap), None, "the phone does it");
+        }
+        let program = Program::Command("true".into(), Shell::Own);
         assert_eq!(touch(command(), Gesture::Tap), Some(Action::Start(program)));
         let media = Kind::Media {
             player: Some("vlc".into()),
@@ -136,6 +139,7 @@ mod tests {
         let command = Kind::Command {
             script: "true".into(),
             confirm: false,
+            shell: Shell::Plain,
         };
         let (deck, id) = deck.add_component(command, Style::default()).unwrap();
         let touched = |deck: &Deck, id| action(deck, &deck.profiles[0], id, Gesture::Tap);

@@ -216,6 +216,17 @@ impl Profile {
     pub fn page(&self, id: PageId) -> Option<&Page> {
         self.pages.iter().find(|page| page.id == id)
     }
+
+    /// What to call a page: its name, or its number.
+    pub fn page_name(&self, id: PageId) -> Option<String> {
+        let index = self.pages.iter().position(|page| page.id == id)?;
+        let name = &self.pages[index].name;
+        Some(if name.is_empty() {
+            format!("Page {}", index + 1)
+        } else {
+            name.clone()
+        })
+    }
 }
 
 impl Deck {

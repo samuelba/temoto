@@ -14,6 +14,9 @@ import dev.samuelba.temoto.core.model.Placed
 import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.core.model.Settings
 
+/** How full something was, and the [second] thing that is measured with it. */
+data class GraphPoint(val fill: Float, val second: Float? = null)
+
 @Immutable
 data class DeckUiState(
     val status: LinkStatus = LinkStatus.Connecting,
@@ -22,7 +25,7 @@ data class DeckUiState(
     val pictures: Map<PictureId, ImageBitmap> = emptyMap(),
     val runs: Map<ComponentId, Run> = emptyMap(),
     /** What the graphs showed lately, the latest last. */
-    val history: Map<ComponentId, List<Float>> = emptyMap(),
+    val history: Map<ComponentId, List<GraphPoint>> = emptyMap(),
     val battery: Battery? = null,
     val settings: Settings = Settings(),
     /** The button that waits for the user to say that they mean it. */

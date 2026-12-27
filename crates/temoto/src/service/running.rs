@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, sleep, timeout};
 
+use super::countdowns::{self, Alert, Countdowns, since_boot};
 use super::layout::layout;
 use super::measuring::{Measuring, Readings};
 use super::pace::Pace;
@@ -43,6 +44,8 @@ pub struct Parts {
     pub media: Media,
     pub requests: mpsc::Receiver<Request>,
     pub changes: watch::Sender<Status>,
+    /// Hears what to tell the user.
+    pub alerts: mpsc::Sender<Alert>,
 }
 
 struct Service {
@@ -65,6 +68,8 @@ struct Service {
     pairing_until: Option<Instant>,
     comparing: Option<(String, Digits)>,
     usb_blocked: BTreeSet<String>,
+    countdowns: Countdowns,
+    alerts: mpsc::Sender<Alert>,
     work: JoinSet<Done>,
 }
 
@@ -125,6 +130,8 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         pairing_until: None,
         comparing: None,
         usb_blocked: BTreeSet::new(),
+        countdowns: Countdowns::default(),
+        alerts: parts.alerts,
         work: JoinSet::new(),
     };
     let mut sound = service.audio.sound();
@@ -145,6 +152,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         service.tell();
         service.publish();
         let pairing_ends = service.pairing_until;
+        let countdown_ends = service.countdowns.next();
         tokio::select! {
             () = &mut stop => break,
             Some(event) = events.recv() => service.hear(event),
@@ -162,6 +170,11 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
                 Err(error) => tracing::error!(%error, "something failed in the background"),
             },
             () = until(pairing_ends) => service.pairing_until = None,
+            () = countdowns::until(countdown_ends) => {
+                for (phone, countdown) in service.countdowns.due(since_boot()) {
+                    service.alert(phone, countdown);
+                }
+            }
         }
     }
     service.hub.shut_down().await;
@@ -252,8 +265,27 @@ impl Service {
                     tracing::debug!(?component, ?gesture, "nothing to do");
                 }
             }
+            FromPhone::Countdowns { running } => {
+                let phone = connected.phone.fingerprint;
+                for countdown in self.countdowns.heard(phone, &running, since_boot()) {
+                    self.alert(phone, countdown);
+                }
+            }
             // The rest belongs to pairing, which the hub does.
             _ => {}
+        }
+    }
+
+    fn alert(&mut self, phone: Fingerprint, countdown: ComponentId) {
+        let Some(name) = self.devices.phone(phone).map(|phone| &phone.name) else {
+            return;
+        };
+        let profile = profile(&self.deck, &self.devices, phone);
+        if let Some(alert) = countdowns::alert(&self.deck, profile, countdown, name)
+            && self.countdowns.may_tell(phone, countdown, since_boot())
+            && self.alerts.try_send(alert).is_err()
+        {
+            tracing::warn!("too many countdowns end at once");
         }
     }
 
@@ -277,7 +309,7 @@ impl Service {
             let started = async {
                 match &program {
                     Program::App(id) => apps::start(id).await,
-                    Program::Command(script) => launch::run(script).await,
+                    Program::Command(script, shell) => launch::run(script, *shell).await,
                 }
             };
             let status = match timeout(WATCHED, started).await {
@@ -362,6 +394,7 @@ impl Service {
             }
             Request::Forget(phone, answer) => {
                 self.hub.forget(phone);
+                self.countdowns.forget(phone);
                 // What it said before may still be waiting to be heard.
                 self.phones
                     .retain(|_, connected| connected.phone.fingerprint != phone);

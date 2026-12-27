@@ -2,6 +2,7 @@
 //!
 //! Speaks PulseAudio's protocol, which `PipeWire` understands too.
 
+mod chime;
 mod pulse;
 
 use std::ffi::CString;
@@ -85,6 +86,15 @@ impl Audio {
             tracing::error!("the sound control has stopped");
         }
     }
+}
+
+/// Plays the sound of a countdown that ended, and returns when it is over.
+pub async fn chime() -> std::io::Result<()> {
+    let played = match pulseaudio::socket_path_from_env() {
+        Some(socket) => chime::play(&socket).await,
+        None => Err(PulseError::Missing),
+    };
+    played.map_err(std::io::Error::other)
 }
 
 async fn run(

@@ -2,7 +2,7 @@
 
 use iced::widget::{Row, button, canvas, center, column, container, responsive, row, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Shadow, Size, Vector};
-use temoto_deck::{Orientation, Page};
+use temoto_deck::Orientation;
 use temoto_ui::icon::Icon;
 use temoto_ui::widget::small_icon_button;
 use temoto_ui::{Palette, radius, space};
@@ -20,14 +20,6 @@ use crate::editor::tile::{phone_palette, tile};
 const USUAL_SCREEN: (u16, u16) = (411, 891);
 const BEZEL: f32 = 8.0;
 const DOT: f32 = 7.0;
-
-pub fn page_name(page: &Page, index: usize) -> String {
-    if page.name.is_empty() {
-        format!("Page {}", index + 1)
-    } else {
-        page.name.clone()
-    }
-}
 
 impl App {
     pub(super) fn phone_view<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
@@ -58,9 +50,9 @@ impl App {
         let palette = self.palette;
         let shown = draft.page().id;
         let pages = &draft.profile().pages;
-        let tabs = pages.iter().enumerate().map(|(index, page)| {
+        let tabs = pages.iter().map(|page| {
             let is_shown = page.id == shown;
-            button(text(page_name(page, index)).size(style::TEXT))
+            button(text(draft.profile().page_name(page.id).unwrap_or_default()).size(style::TEXT))
                 .padding([space::XS + 2.0, space::M])
                 .on_press(Message::OpenPage(page.id))
                 .style(tab(palette, is_shown))
@@ -105,7 +97,14 @@ impl App {
         let tiles = shown.placements.iter().filter_map(|placement| {
             let component = draft.deck().component(placement.component)?;
             let size = cells.size(placement.area);
-            let tile = tile(component, &self.pictures, palette, size, scale);
+            let tile = tile(
+                component,
+                draft.profile(),
+                &self.pictures,
+                palette,
+                size,
+                scale,
+            );
             Some((cells.bounds(placement.area), tile))
         });
         let board = Board {

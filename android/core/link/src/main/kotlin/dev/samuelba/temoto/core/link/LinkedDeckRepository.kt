@@ -1,10 +1,12 @@
 package dev.samuelba.temoto.core.link
 
+import dev.samuelba.temoto.core.domain.Clock
 import dev.samuelba.temoto.core.domain.DeckRepository
 import dev.samuelba.temoto.core.domain.DesktopRepository
 import dev.samuelba.temoto.core.link.wire.Frame
 import dev.samuelba.temoto.core.link.wire.FromDesktop
 import dev.samuelba.temoto.core.link.wire.FromPhone
+import dev.samuelba.temoto.core.link.wire.WireCountdown
 import dev.samuelba.temoto.core.link.wire.WireRefusal
 import dev.samuelba.temoto.core.link.wire.toModel
 import dev.samuelba.temoto.core.link.wire.toWire
@@ -40,6 +42,7 @@ import kotlin.time.Duration.Companion.seconds
 internal class LinkedDeckRepository @Inject constructor(
     private val desktops: DesktopRepository,
     private val connector: Connector,
+    private val clock: Clock,
 ) : DeckRepository {
 
     override val status = MutableStateFlow<LinkStatus>(LinkStatus.Connecting)
@@ -52,9 +55,13 @@ internal class LinkedDeckRepository @Inject constructor(
     private val shown = MutableStateFlow<PageId?>(null)
     private var fingerprint: String? = null
 
+    /** When they end, or nothing as long as nobody has said. */
+    private var countdowns: Map<ComponentId, Long>? = null
+    private val countdownsLock = Any()
+
     override suspend fun stayConnected(): Nothing {
         desktops.desktop.distinctUntilChangedBy { it?.fingerprint }.collectLatest { desktop ->
-            if (desktop?.fingerprint != fingerprint) forgetDeck()
+            if (fingerprint != null && desktop?.fingerprint != fingerprint) forgetDeck()
             fingerprint = desktop?.fingerprint
             if (desktop == null) status.value = LinkStatus.NotPaired else stayConnectedTo(desktop.fingerprint)
         }
@@ -69,11 +76,26 @@ internal class LinkedDeckRepository @Inject constructor(
     override fun touch(component: ComponentId, gesture: Gesture): Boolean =
         talk.value?.say(FromPhone.Touched(component.value, gesture.toWire())) ?: false
 
+    override fun follow(countdowns: Map<ComponentId, Long>) {
+        synchronized(countdownsLock) {
+            this.countdowns = countdowns
+            talk.value?.let(::sayCountdowns)
+        }
+    }
+
+    /** Also said when there are none, as the desktop may still wait for one that was reset meanwhile. */
+    private fun sayCountdowns(talk: Talk) = synchronized(countdownsLock) {
+        val now = clock.now()
+        val running = countdowns?.map { (id, end) -> WireCountdown(id.value, (end - now).coerceAtLeast(0)) }
+        if (running != null) talk.say(FromPhone.Countdowns(running.take(COUNTDOWNS)))
+    }
+
     private fun forgetDeck() {
         layout.value = null
         states.value = emptyMap()
         pictures.value = emptyMap()
         shown.value = null
+        synchronized(countdownsLock) { countdowns = null }
     }
 
     private suspend fun stayConnectedTo(fingerprint: String): Nothing {
@@ -168,6 +190,7 @@ internal class LinkedDeckRepository @Inject constructor(
         states.update { it.of(now) }
         layout.value = now
         shown.value?.takeIf { page -> now.pages.any { it.id == page } }?.let { talk.say(FromPhone.PageShown(it.value)) }
+        sayCountdowns(talk)
     }
 
     private fun Map<ComponentId, ComponentState>.of(layout: Layout?): Map<ComponentId, ComponentState> {
@@ -199,6 +222,7 @@ internal class LinkedDeckRepository @Inject constructor(
 
     private companion object {
         const val ADDRESSES = 6
+        const val COUNTDOWNS = 1024
         const val PICTURES_AT_ONCE = 256
         const val PICTURE_BYTES = 32 * 1024 * 1024
         val AGAIN = 1.seconds

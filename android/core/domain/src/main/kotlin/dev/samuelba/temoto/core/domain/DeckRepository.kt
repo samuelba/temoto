@@ -25,4 +25,7 @@ interface DeckRepository {
 
     /** Returns whether there is a desktop to hear it. */
     fun touch(component: ComponentId, gesture: Gesture): Boolean
+
+    /** Tells the desktop when the running countdowns end, by the wall clock, so that it can say so as well. */
+    fun follow(countdowns: Map<ComponentId, Long>)
 }

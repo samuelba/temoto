@@ -1,40 +1,67 @@
 //! Opening, using and closing the dialogs.
 
 use iced::Task;
-use iced::widget::operation;
+use iced::advanced::widget::operate;
+use iced::advanced::widget::operation::focusable::unfocus;
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::widget::operation::{self, AbsoluteOffset};
 use temoto_deck::{Component, ComponentId, IconSource, Kind, Style};
 
-use super::app::{App, Dialog, Link, Message, choose_file};
+use super::app::{App, Chooser, Dialog, Link, Message, choose_file};
 use super::devices::{self, Devices};
 use super::draft::{Draft, Edit};
+use super::view::pickers;
 use crate::service::request::Status;
 
 /// The search field of a dialog.
 pub const DIALOG_SEARCH: &str = "dialog-search";
+/// The list below it.
+pub const DIALOG_LIST: &str = "dialog-list";
+/// How many rows stay visible above the one that the keys are at.
+const ROWS_ABOVE: usize = 4;
+
+impl Chooser {
+    fn new(of: ComponentId) -> Self {
+        Self {
+            of,
+            search: String::new(),
+            at: 0,
+        }
+    }
+}
+
+fn scroll_to_row(row: usize, height: f32) -> Task<Message> {
+    #[expect(clippy::cast_precision_loss, reason = "a few hundred rows")]
+    let y = row.saturating_sub(ROWS_ABOVE) as f32 * height;
+    operation::scroll_to(
+        DIALOG_LIST,
+        AbsoluteOffset {
+            x: None,
+            y: Some(y),
+        },
+    )
+}
 
 impl App {
     pub fn update_dialog(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ChooseApp(of) => {
-                let search = String::new();
-                self.dialog = Some(Dialog::Apps { of, search });
+                self.dialog = Some(Dialog::Apps(Chooser::new(of)));
                 Task::batch([self.draw_dialog(), operation::focus(DIALOG_SEARCH)])
             }
             Message::ChooseIcon(of) => {
-                let search = String::new();
-                self.dialog = Some(Dialog::Icons { of, search });
+                self.dialog = Some(Dialog::Icons(Chooser::new(of)));
                 operation::focus(DIALOG_SEARCH)
             }
             Message::SearchDialog(text) => {
-                if let Some(Dialog::Apps { search, .. } | Dialog::Icons { search, .. }) =
-                    &mut self.dialog
-                {
-                    *search = text;
+                if let Some(Dialog::Apps(chooser) | Dialog::Icons(chooser)) = &mut self.dialog {
+                    chooser.search = text;
+                    chooser.at = 0;
                 }
-                Task::none()
+                scroll_to_row(0, 0.0)
             }
             Message::AppChosen(app) => {
-                let Some(Dialog::Apps { of, .. }) = self.dialog.take() else {
+                let Some(Dialog::Apps(Chooser { of, .. })) = self.dialog.take() else {
                     return Task::none();
                 };
                 self.change_component(of, |component| Component {
@@ -43,11 +70,11 @@ impl App {
                 })
             }
             Message::IconChosen(icon) => match self.dialog.take() {
-                Some(Dialog::Icons { of, .. }) => self.set_icon(of, icon),
+                Some(Dialog::Icons(Chooser { of, .. })) => self.set_icon(of, icon),
                 _ => Task::none(),
             },
             Message::ChooseFile => match self.dialog.take() {
-                Some(Dialog::Icons { of, .. }) => choose_file(of),
+                Some(Dialog::Icons(Chooser { of, .. })) => choose_file(of),
                 _ => Task::none(),
             },
             Message::FileChosen(of, Ok(Some(path))) => self.set_icon(of, IconSource::File(path)),
@@ -60,6 +87,68 @@ impl App {
             },
             _ => Task::none(),
         }
+    }
+
+    /// The arrows move through a list while its search field may still be typed into.
+    pub fn press_dialog_key(&mut self, key: &Key, modifiers: Modifiers) -> Task<Message> {
+        match key.as_ref() {
+            Key::Named(Named::Escape) => self.update(Message::CloseDialog),
+            Key::Named(Named::Enter) => match self.highlighted() {
+                Some(choose) => self.update(choose),
+                None => Task::none(),
+            },
+            Key::Named(Named::ArrowDown) => self.step(0, 1),
+            Key::Named(Named::ArrowUp) => self.step(0, -1),
+            Key::Named(Named::ArrowRight) => self.step(1, 0),
+            Key::Named(Named::ArrowLeft) => self.step(-1, 0),
+            Key::Character(letter) if !modifiers.command() => {
+                self.search_on(|search| search + letter)
+            }
+            Key::Named(Named::Space) => self.search_on(|search| search + " "),
+            Key::Named(Named::Backspace) => self.search_on(|mut search| {
+                search.pop();
+                search
+            }),
+            _ => Task::none(),
+        }
+    }
+
+    fn step(&mut self, across: isize, down: isize) -> Task<Message> {
+        let count = self.choices();
+        let (chooser, columns, height) = match &mut self.dialog {
+            Some(Dialog::Apps(chooser)) => (chooser, 1, pickers::ROW),
+            Some(Dialog::Icons(chooser)) => (chooser, pickers::COLUMNS, pickers::ICON),
+            _ => return Task::none(),
+        };
+        if count == 0 || (columns == 1 && across != 0) {
+            return Task::none();
+        }
+        let is_grid = columns > 1;
+        if is_grid && down < 0 && chooser.at < columns {
+            return operation::focus(DIALOG_SEARCH);
+        }
+        let by = across + down * columns.cast_signed();
+        chooser.at = chooser.at.saturating_add_signed(by).min(count - 1);
+        let scroll = scroll_to_row(chooser.at / columns, height);
+        if is_grid {
+            // The search field would keep the keys that go left and right for itself.
+            Task::batch([scroll, operate(unfocus())])
+        } else {
+            scroll
+        }
+    }
+
+    /// Goes back to typing.
+    fn search_on(&mut self, typed: impl FnOnce(String) -> String) -> Task<Message> {
+        let Some(Dialog::Apps(chooser) | Dialog::Icons(chooser)) = &self.dialog else {
+            return Task::none();
+        };
+        let search = typed(chooser.search.clone());
+        Task::batch([
+            self.update(Message::SearchDialog(search)),
+            operation::focus(DIALOG_SEARCH),
+            operation::move_cursor_to_end(DIALOG_SEARCH),
+        ])
     }
 
     fn set_icon(&mut self, of: ComponentId, icon: IconSource) -> Task<Message> {

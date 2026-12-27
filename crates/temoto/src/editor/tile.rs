@@ -9,13 +9,14 @@ use iced::widget::{Column, Row, Space, column, container, row, text};
 use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Padding, Radians, Size, font,
 };
-use temoto_deck::{Component, IconSource, Kind, Rgb, Theme, VolumeControl};
+use temoto_deck::{Component, IconSource, Kind, Profile, Rgb, Theme, VolumeControl};
 use temoto_ui::widget::mix;
 use temoto_ui::{Palette, Scheme, readable_on};
 
 use super::board::CORNER;
 use super::catalog;
 use super::pictures::Pictures;
+pub use crate::service::countdowns::duration;
 use crate::service::layout::usual_icon;
 
 const LEVEL: f32 = 0.62;
@@ -64,6 +65,7 @@ struct Face<'a> {
 
 pub fn tile<'a, Message: 'a>(
     component: &Component,
+    profile: &Profile,
     pictures: &Pictures,
     palette: Palette,
     size: Size,
@@ -73,7 +75,10 @@ pub fn tile<'a, Message: 'a>(
     let label = style
         .label
         .clone()
-        .or_else(|| catalog::label(&component.kind, |id| pictures.app_name(id)))
+        .or_else(|| {
+            let page_name = |page| profile.page_name(page);
+            catalog::label(&component.kind, |id| pictures.app_name(id), page_name)
+        })
         .filter(|label| !style.hide_label && !label.is_empty());
     let chosen = style.icon.clone().filter(|icon| !pictures.is_broken(icon));
     let background = style.background.map(color);
@@ -102,13 +107,14 @@ impl Face<'_> {
                 let text = self.label.clone().or_else(|| Some("Live".to_owned()));
                 self.tile(self.picture_and_text(text, None))
             }
-            Kind::Volume(_) | Kind::App { .. } | Kind::Command { .. } => {
+            Kind::Volume(_) | Kind::App { .. } | Kind::Command { .. } | Kind::Page { .. } => {
                 self.tile(self.picture_and_text(self.label.clone(), None))
             }
             Kind::Media { .. } => media::media(self),
             Kind::Clock { seconds, date } => self.clock(*seconds, *date),
-            Kind::Countdown { seconds } => self.timer(&duration(*seconds)),
+            Kind::Countdown { seconds, .. } => self.timer(&duration(*seconds)),
             Kind::Stopwatch => self.timer("0:00"),
+            Kind::PreciseStopwatch => self.timer("0:00.000"),
             Kind::System { metric, view } => gauge::gauge(self, metric, *view),
         }
     }
@@ -322,16 +328,6 @@ impl Face<'_> {
                 .spacing(self.px(4.0))
                 .align_x(Alignment::Center),
         )
-    }
-}
-
-/// Such as `5:00` or `1:30:00`.
-pub fn duration(seconds: u32) -> String {
-    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
     }
 }
 

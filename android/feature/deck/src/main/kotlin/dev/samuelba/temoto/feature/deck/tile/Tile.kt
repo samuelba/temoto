@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,14 +34,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
@@ -121,6 +125,7 @@ internal fun Tile(
             enabled = action.isEnabled,
             role = Role.Button,
             onLongClickLabel = action.longClickName,
+            hapticFeedbackEnabled = false,
             onLongClick = action.onLongClick?.let { reset ->
                 {
                     feel.longPress()
@@ -227,6 +232,7 @@ internal fun FittingText(
     text: String,
     color: Color,
     modifier: Modifier = Modifier,
+    min: TextUnit = 10.sp,
     max: TextUnit = 72.sp,
     align: TextAlign = TextAlign.Center,
     style: TextStyle = MaterialTheme.typography.displaySmall,
@@ -235,8 +241,25 @@ internal fun FittingText(
     modifier,
     color = color,
     style = style.copy(fontFeatureSettings = "tnum", lineHeight = TextUnit.Unspecified),
-    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = max, stepSize = 1.sp),
+    autoSize = remember(min, max, style, LocalDensity.current) { SizeByShape(min, max) },
     textAlign = align,
     maxLines = 1,
     softWrap = false,
 )
+
+/** Looks for the size only once for all times of the same shape, as all digits are equally wide. */
+private class SizeByShape(min: TextUnit, max: TextUnit) : TextAutoSize {
+    private val search = TextAutoSize.StepBased(minFontSize = min, maxFontSize = max, stepSize = 1.sp)
+    private var found: Triple<Constraints, String, TextUnit>? = null
+
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        val shape = text.text.map { if (it.isDigit()) '0' else it }.joinToString("")
+        found?.let { (room, before, size) -> if (room == constraints && before == shape) return size }
+        val size = with(search) { getFontSize(constraints, text) }
+        found = Triple(constraints, shape, size)
+        return size
+    }
+
+    override fun equals(other: Any?) = this === other
+    override fun hashCode() = System.identityHashCode(this)
+}

@@ -38,6 +38,7 @@ impl Pace {
 }
 
 /// A slider says a lot while it is dragged, and only its last value matters. Nobody taps as fast.
+/// What a phone says about its countdowns must not get lost, as it says so only once.
 fn cost(message: &FromPhone) -> f64 {
     match message {
         FromPhone::Touched {
@@ -70,6 +71,15 @@ mod tests {
         assert_eq!(allowed, 15);
         tokio::time::advance(Duration::from_secs(1)).await;
         assert!(pace.allows(&tap));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn countdowns_are_always_heard() {
+        let mut pace = Pace::new();
+        let tap = touched(Gesture::Tap);
+        while pace.allows(&tap) {}
+        let running = Vec::new();
+        assert!(pace.allows(&FromPhone::Countdowns { running }));
     }
 
     #[tokio::test(start_paused = true)]

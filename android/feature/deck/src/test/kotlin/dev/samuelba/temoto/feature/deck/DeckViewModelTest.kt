@@ -127,13 +127,40 @@ class DeckViewModelTest {
     }
 
     @Test
+    fun `the desktop knows when countdowns end`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertEquals(mapOf(countdown.id to 10_000L), deck.countdowns)
+        advanceTimeBy(4_000)
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertTrue("it is paused", deck.countdowns.isEmpty())
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        advanceTimeBy(20_000)
+        assertEquals("it ended and nobody touched it", setOf(countdown.id), deck.countdowns.keys)
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertTrue(deck.countdowns.isEmpty())
+    }
+
+    @Test
+    fun `nothing is said about countdowns before the layout is known`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        val said = deck.countdowns
+        deck.layout.value = null
+        runCurrent()
+        assertEquals(said, deck.countdowns)
+    }
+
+    @Test
     fun `graphs go on when nothing changes, but not while the desktop is gone`() = test { viewModel ->
-        deck.states.value = mapOf(graph.id to ComponentState.Gauge(0.5f, "50 %"))
+        deck.states.value = mapOf(graph.id to ComponentState.Gauge(0.5f, "50 %", second = 0.1f))
         viewModel.onEvent(DeckEvent.PageShown(PageId(1)))
         assertEquals(listOf(PageId(1)), deck.shown)
         val looking = backgroundScope.launch { viewModel.state.collect { } }
         advanceTimeBy(6_100)
-        assertEquals(listOf(0.5f, 0.5f, 0.5f), viewModel.state.value.history[graph.id])
+        assertEquals(List(3) { GraphPoint(0.5f, 0.1f) }, viewModel.state.value.history[graph.id])
         deck.status.value = LinkStatus.Connecting
         advanceTimeBy(6_000)
         assertEquals(3, viewModel.state.value.history[graph.id]?.size)

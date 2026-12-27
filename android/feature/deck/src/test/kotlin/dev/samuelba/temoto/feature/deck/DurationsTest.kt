@@ -12,6 +12,8 @@ class DurationsTest {
         assertEquals("0:00", formatDuration(999))
         assertEquals("4:07", formatDuration(247_900))
         assertEquals("1:04:07", formatDuration(3_847_000))
+        assertEquals("4:07.009", formatPrecisely(247_009))
+        assertEquals("1:04:07.900", formatPrecisely(3_847_900))
         assertEquals("5:00", formatRemaining(300_000))
         assertEquals("5:00", formatRemaining(299_001))
         assertEquals("0:01", formatRemaining(1))

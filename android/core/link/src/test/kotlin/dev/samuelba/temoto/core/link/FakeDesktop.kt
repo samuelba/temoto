@@ -4,6 +4,7 @@ import dev.samuelba.temoto.core.link.wire.Frame
 import dev.samuelba.temoto.core.link.wire.FrameReader
 import dev.samuelba.temoto.core.link.wire.FromDesktop
 import dev.samuelba.temoto.core.link.wire.FromPhone
+import dev.samuelba.temoto.core.link.wire.PROTOCOL_VERSION
 import dev.samuelba.temoto.core.link.wire.WireJson
 import dev.samuelba.temoto.core.link.wire.writeMessage
 import dev.samuelba.temoto.core.model.Address
@@ -45,7 +46,7 @@ internal fun KeyStore.fingerprint() = (getCertificate("own") as X509Certificate)
 internal class TestCard(private val identity: KeyStore) : PhoneCard {
     override fun identity() = identity
     override fun fingerprint() = identity.fingerprint()
-    override fun hello() = FromPhone.Hello(1, "0", "Test", 400, 800)
+    override fun hello() = FromPhone.Hello(PROTOCOL_VERSION, "0", "Test", 400, 800)
 }
 
 /** Listens on this computer and answers one phone after the other as [talk] says. */
@@ -102,7 +103,7 @@ internal class Peer(private val socket: SSLSocket) : AutoCloseable by socket {
         }
     }
 
-    fun welcome() = say(FromDesktop.Welcome(1, "0", "desk"))
+    fun welcome() = say(FromDesktop.Welcome(PROTOCOL_VERSION, "0", "desk"))
 }
 
 /** Passes on what happened in the thread of a [Peer]. */

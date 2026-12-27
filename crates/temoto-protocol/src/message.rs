@@ -12,6 +12,9 @@ use crate::hex::Hex;
 /// The most pictures a phone may ask for at once; it asks for the rest when these arrived.
 pub const MAX_WANTED: usize = 256;
 
+/// The most countdowns a phone may name at once.
+pub const MAX_COUNTDOWNS: usize = 1024;
+
 /// A number from 0 to 1. Anything beyond is cut off, and what is not a number becomes 0: JSON
 /// has no way to write it, and the other side would refuse the whole message.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default, Serialize, Deserialize)]
@@ -91,9 +94,23 @@ pub enum FromPhone {
         #[serde(deserialize_with = "wanted")]
         ids: BTreeSet<BlobId>,
     },
+    /// Every countdown that runs on the phone, or has ended and was not touched since. Said when
+    /// that changes and after every layout, so that the computer can tell when one ends even
+    /// while the phone is away.
+    Countdowns {
+        #[serde(deserialize_with = "countdowns")]
+        running: Vec<Countdown>,
+    },
     /// Said every few seconds, unasked. A side that hears nothing for a while, not even part of a
     /// message, takes the connection for broken.
     Alive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Countdown {
+    pub component: u32,
+    /// In milliseconds; 0 once it has ended. The two clocks may differ, so no time is named.
+    pub left: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -233,7 +250,14 @@ pub enum Control {
     Countdown {
         seconds: u32,
     },
-    Stopwatch,
+    Stopwatch {
+        millis: bool,
+    },
+    /// Turns to another page, which the phone does itself. Nothing if there is no such page.
+    Page {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page: Option<u32>,
+    },
     /// Starts an app or a command.
     Button {
         confirm: bool,
@@ -292,6 +316,9 @@ pub enum State {
         fill: Fraction,
         /// Such as "42 %" or "61 °C".
         text: String,
+        /// For a gauge that shows two things at once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        second: Option<Fraction>,
     },
     Action {
         status: ActionStatus,
@@ -329,4 +356,12 @@ fn wanted<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeSet<BlobId>
         return Err(D::Error::custom("too many pictures wanted at once"));
     }
     Ok(ids.into_iter().collect())
+}
+
+fn countdowns<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Countdown>, D::Error> {
+    let running = Vec::<Countdown>::deserialize(deserializer)?;
+    if running.len() > MAX_COUNTDOWNS {
+        return Err(D::Error::custom("too many countdowns at once"));
+    }
+    Ok(running)
 }

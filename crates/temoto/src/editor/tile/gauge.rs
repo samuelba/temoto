@@ -1,7 +1,7 @@
 //! Measurements, as a value, a bar or a graph.
 
 use iced::widget::canvas::{self, Fill, Frame, Geometry, Path, Stroke};
-use iced::widget::{Row, Space, canvas as canvas_widget, column, container, row};
+use iced::widget::{Row, Space, canvas as canvas_widget, column, container, row, text};
 use iced::{
     Alignment, Background, Border, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme,
     mouse,
@@ -15,8 +15,11 @@ const HISTORY: [f32; 16] = [
     0.22, 0.25, 0.2, 0.31, 0.45, 0.38, 0.3, 0.33, 0.52, 0.6, 0.48, 0.42, 0.36, 0.4, 0.46, 0.42,
 ];
 
-fn sample(metric: &Metric) -> (&'static str, f32) {
-    match metric {
+/// The text, how full it is, and how full a second bar or line is.
+fn sample(metric: &Metric) -> (&'static str, f32, Option<f32>) {
+    let (text, fill) = match metric {
+        Metric::MemoryAndSwap => return ("12.4 + 1.2 GB", 0.39, Some(0.15)),
+        Metric::Swap => ("1.2 GB", 0.15),
         Metric::Cpu => ("42%", 0.42),
         Metric::Gpu => ("37%", 0.37),
         Metric::Memory => ("12.4 GB", 0.39),
@@ -24,7 +27,8 @@ fn sample(metric: &Metric) -> (&'static str, f32) {
         Metric::CpuTemperature => ("54°", 0.54),
         Metric::GpuTemperature => ("47°", 0.47),
         Metric::Battery | Metric::DeviceBattery(_) | Metric::PhoneBattery => ("80%", 0.8),
-    }
+    };
+    (text, fill, None)
 }
 
 pub(super) fn gauge<'a, Message: 'a>(
@@ -32,22 +36,46 @@ pub(super) fn gauge<'a, Message: 'a>(
     metric: &Metric,
     view: MetricView,
 ) -> Element<'a, Message> {
-    let (value, fill) = sample(metric);
+    let (value, fill, second) = sample(metric);
+    let is_narrow = face.size.width < one_line(second);
     if view == MetricView::Value {
         if !face.is_wide() {
-            return face.tile(face.picture_and_text(Some(value.to_owned()), face.label.clone()));
+            let label = face.label.clone().filter(|_| second.is_none());
+            // Two lines of numbers need more height, so the unit is left out.
+            let is_low = second.is_some() && face.size.height < 96.0;
+            let value = value.trim_end_matches(if is_low { " GB" } else { "" });
+            return face.tile(face.picture_and_text(Some(value.to_owned()), label));
+        }
+        if second.is_some() && is_narrow {
+            let content = column![
+                name(face).spacing(face.px(8.0)),
+                face.line(value, 18.0, face.foreground, BOLD)
+            ];
+            return face.tile_on(content, Background::Color(face.background), [0.0, 14.0]);
         }
         let content = name(face)
             .push(face.line(value, 22.0, face.foreground, BOLD))
             .spacing(face.px(10.0));
         return face.tile_on(content, Background::Color(face.background), [0.0, 14.0]);
     }
-    let head = head(face, value);
+    let head = head(face, value, is_narrow);
     let content = if view == MetricView::Bar {
-        column![container(head).center_y(Length::Fill), bar(face, fill)]
+        let bars = match second {
+            None => column![bar(face, fill, 8.0, face.palette.accent)],
+            Some(second) => {
+                let (height, gap) = if is_narrow { (3.0, 2.0) } else { (6.0, 4.0) };
+                column![
+                    bar(face, fill, height, face.palette.accent),
+                    bar(face, second, height, face.quiet())
+                ]
+                .spacing(face.px(gap))
+            }
+        };
+        column![container(head).center_y(Length::Fill), bars]
     } else {
         let graph = canvas_widget(Graph {
             color: face.palette.accent,
+            second: second.map(|fill| (fill, face.quiet())),
             grid: face.foreground.scale_alpha(0.12),
             scale: face.scale,
         })
@@ -62,10 +90,30 @@ pub(super) fn gauge<'a, Message: 'a>(
     )
 }
 
-/// The label beside the value, or above it where there is little room.
-fn head<'a, Message: 'a>(face: &Face<'_>, value: &'static str) -> Element<'a, Message> {
+/// How wide a tile must be for its label beside the value.
+fn one_line(second: Option<f32>) -> f32 {
+    if second.is_some() { 250.0 } else { 160.0 }
+}
+
+/// The label beside the value, or above it where there is little room, or none where there is
+/// even less.
+fn head<'a, Message: 'a>(
+    face: &Face<'_>,
+    value: &'static str,
+    is_narrow: bool,
+) -> Element<'a, Message> {
+    if is_narrow && face.size.height < 88.0 {
+        return face.fitting(value, 16.0, Size::new(24.0, 40.0), face.foreground);
+    }
+    if is_narrow && face.size.width < 130.0 && value.contains(" + ") {
+        let whole = text(value)
+            .size(face.px(14.0))
+            .font(BOLD)
+            .color(face.foreground);
+        return container(whole).width(Length::Fill).into();
+    }
     let value = face.line(value, 16.0, face.foreground, BOLD);
-    if face.size.width >= 160.0 || face.label.is_none() {
+    if !is_narrow || face.label.is_none() {
         return name(face)
             .push(value)
             .spacing(face.px(8.0))
@@ -89,8 +137,13 @@ fn name<'a, Message: 'a>(face: &Face<'_>) -> Row<'a, Message> {
         .align_y(Alignment::Center)
 }
 
-fn bar<'a, Message: 'a>(face: &Face<'_>, fill: f32) -> Element<'a, Message> {
-    let height = face.px(8.0);
+fn bar<'a, Message: 'a>(
+    face: &Face<'_>,
+    fill: f32,
+    height: f32,
+    color: Color,
+) -> Element<'a, Message> {
+    let height = face.px(height);
     let part = move |color: Color| {
         move |_: &Theme| container::Style {
             background: Some(Background::Color(color)),
@@ -110,7 +163,7 @@ fn bar<'a, Message: 'a>(face: &Face<'_>, fill: f32) -> Element<'a, Message> {
     let filled = container(Space::new())
         .width(Length::FillPortion(percent))
         .height(height)
-        .style(part(face.palette.accent));
+        .style(part(color));
     let rest = Space::new().width(Length::FillPortion(100 - percent));
     container(row![filled, rest])
         .width(Length::Fill)
@@ -121,6 +174,8 @@ fn bar<'a, Message: 'a>(face: &Face<'_>, fill: f32) -> Element<'a, Message> {
 
 struct Graph {
     color: Color,
+    /// Where another line is, and its color.
+    second: Option<(f32, Color)>,
     grid: Color,
     scale: f32,
 }
@@ -166,6 +221,11 @@ impl<Message> canvas::Program<Message> for Graph {
             .with_line_cap(canvas::LineCap::Round)
             .with_line_join(canvas::LineJoin::Round);
         frame.stroke(&line, stroke);
+        if let Some((fill, color)) = self.second {
+            let height = base - (base - 2.0 * self.scale) * fill;
+            let line = Path::line(Point::new(0.0, height), Point::new(width, height));
+            frame.stroke(&line, stroke.with_color(color));
+        }
         vec![frame.into_geometry()]
     }
 }

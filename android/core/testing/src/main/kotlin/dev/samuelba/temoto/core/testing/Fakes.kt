@@ -40,6 +40,8 @@ class FakeDeckRepository(layout: Layout? = null) : DeckRepository {
     val connections = MutableStateFlow(0)
     val shown = mutableListOf<PageId>()
     val touches = mutableListOf<Pair<ComponentId, Gesture>>()
+    var countdowns = emptyMap<ComponentId, Long>()
+        private set
 
     override suspend fun stayConnected(): Nothing {
         connections.update { it + 1 }
@@ -58,6 +60,10 @@ class FakeDeckRepository(layout: Layout? = null) : DeckRepository {
         if (status.value !is LinkStatus.Connected) return false
         touches += component to gesture
         return true
+    }
+
+    override fun follow(countdowns: Map<ComponentId, Long>) {
+        this.countdowns = countdowns
     }
 }
 

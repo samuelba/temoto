@@ -24,11 +24,7 @@ pub fn deck() -> Result<Deck, DeckError> {
             Area::new(0, 3, 1, 4),
         ),
         (first, Kind::Microphone, Area::new(1, 3, 3, 2)),
-        (
-            first,
-            Kind::Countdown { seconds: 300 },
-            Area::new(1, 5, 2, 2),
-        ),
+        (first, Kind::countdown(300), Area::new(1, 5, 2, 2)),
         (first, Kind::Stopwatch, Area::new(3, 5, 1, 2)),
         (
             second,

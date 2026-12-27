@@ -56,7 +56,8 @@ private fun WireControl.toModel(): Control = when (this) {
     WireControl.Media -> Control.Media
     is WireControl.Clock -> Control.Clock(withSeconds = seconds, withDate = date)
     is WireControl.Countdown -> Control.Countdown(seconds)
-    WireControl.Stopwatch -> Control.Stopwatch
+    is WireControl.Stopwatch -> Control.Stopwatch(withMillis = millis)
+    is WireControl.Page -> Control.Page(page?.let(::PageId))
     is WireControl.Button -> Control.Button(mustConfirm = confirm)
     is WireControl.Gauge -> Control.Gauge(view.toModel())
     is WireControl.PhoneBattery -> Control.PhoneBattery(view.toModel())
@@ -72,7 +73,7 @@ internal fun WireState.toModel(): ComponentState = when (this) {
     is WireState.Audio -> ComponentState.Audio(level.coerceIn(0f, 1f), muted)
     is WireState.Media ->
         ComponentState.Media(playing, title, artist, cover?.let(::PictureId), canPrevious, canNext)
-    is WireState.Gauge -> ComponentState.Gauge(fill.coerceIn(0f, 1f), text)
+    is WireState.Gauge -> ComponentState.Gauge(fill.coerceIn(0f, 1f), text, second?.coerceIn(0f, 1f))
     is WireState.Action -> ComponentState.Action(
         when (status) {
             WireActionStatus.IDLE -> ActionStatus.IDLE

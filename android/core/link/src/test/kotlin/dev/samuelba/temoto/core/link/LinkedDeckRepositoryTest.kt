@@ -6,6 +6,7 @@ import dev.samuelba.temoto.core.link.wire.WireActionStatus
 import dev.samuelba.temoto.core.link.wire.WireArea
 import dev.samuelba.temoto.core.link.wire.WireComponentState
 import dev.samuelba.temoto.core.link.wire.WireControl
+import dev.samuelba.temoto.core.link.wire.WireCountdown
 import dev.samuelba.temoto.core.link.wire.WireFace
 import dev.samuelba.temoto.core.link.wire.WireGesture
 import dev.samuelba.temoto.core.link.wire.WireIcon
@@ -66,7 +67,7 @@ class LinkedDeckRepositoryTest {
     )
 
     private fun PairedDesktop.repository(cable: Cable = TestCable(), discovery: Discovery = Discovery { flowOf(emptyList()) }) =
-        FakeDesktopRepository(this).let { it to LinkedDeckRepository(it, Connector(cable, discovery, TestCard(phone))) }
+        FakeDesktopRepository(this).let { it to LinkedDeckRepository(it, Connector(cable, discovery, TestCard(phone))) { NOW } }
 
     private fun FakeDesktop.paired(vararg addresses: dev.samuelba.temoto.core.model.Address = arrayOf(address)) =
         PairedDesktop(fingerprint, "old name", addresses.toList())
@@ -150,6 +151,28 @@ class LinkedDeckRepositoryTest {
     }
 
     @Test
+    fun `says which countdowns run, and again after it was away`() {
+        val said = Heard<FromPhone>()
+        val desktop = FakeDesktop(folder.identity("desktop")) {
+            hear()
+            welcome()
+            say(layout().copy(pages = emptyList()))
+            repeat(2) { said.add(hear()) }
+        }
+        val (_, deck) = desktop.paired().repository()
+        deck.follow(mapOf(ComponentId(5) to NOW + 1_500, ComponentId(6) to NOW - 9))
+        val running = listOf(WireCountdown(5, 1_500), WireCountdown(6, 0))
+        deck.connected {
+            deck.layout.first { it != null }
+            assertEquals(FromPhone.Countdowns(running), said.next())
+            deck.follow(emptyMap())
+            assertEquals(FromPhone.Countdowns(emptyList()), said.next())
+            assertEquals("after it came back", FromPhone.Countdowns(emptyList()), said.next())
+        }
+        desktop.close()
+    }
+
+    @Test
     fun `another computer at the same address is not believed`() {
         val heard = Heard<FromPhone>()
         val other = FakeDesktop(folder.identity("other")) { heard.add(hear()) }
@@ -223,5 +246,9 @@ class LinkedDeckRepositoryTest {
         }
         assertEquals("the desktop fell silent", ended.exceptionOrNull()?.message)
         desktop.close()
+    }
+
+    private companion object {
+        const val NOW = 1_000_000L
     }
 }

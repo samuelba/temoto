@@ -1,6 +1,7 @@
 use temoto_deck::Rgb;
 
 use super::*;
+use crate::editor::view::pickers::COLUMNS;
 use crate::starter;
 
 fn app() -> App {
@@ -85,7 +86,7 @@ fn a_quick_choice_replaces_what_was_typed() {
     let _ = app.update(Message::Typed(field, "7".to_owned()));
     assert!(app.typed.is_some());
     let component = temoto_deck::Component {
-        kind: Kind::Countdown { seconds: 1500 },
+        kind: Kind::countdown(1500),
         ..draft(&app).selected().unwrap().clone()
     };
     let _ = app.update(Message::Edit(Box::new(Edit::Change(component, None))));
@@ -119,4 +120,146 @@ fn keys_wait_while_something_is_dragged() {
     let _ = app.update(Message::Board(board::Touch::Canceled));
     let _ = app.update(Message::Key(delete, Modifiers::empty()));
     assert!(!app.shows(id));
+}
+
+fn press(app: &mut App, key: Named) {
+    let _ = app.update(Message::Key(Key::Named(key), Modifiers::empty()));
+}
+
+fn at(app: &App) -> usize {
+    match &app.dialog {
+        Some(Dialog::Apps(chooser) | Dialog::Icons(chooser)) => chooser.at,
+        _ => panic!("no list is open"),
+    }
+}
+
+fn with_apps(app: &mut App, names: &[&str]) {
+    let apps = names.iter().map(|name| temoto_system::apps::App {
+        id: format!("org.{name}"),
+        name: (*name).to_owned(),
+        icon: None,
+    });
+    let _ = app.update(Message::AppsFound(apps.collect()));
+}
+
+#[test]
+fn an_app_is_chosen_with_the_keys() {
+    let mut app = app();
+    with_apps(&mut app, &["Files", "Firefox", "Maps"]);
+    let id = select(&mut app, 4);
+    let _ = app.update(Message::ChooseApp(id));
+    press(&mut app, Named::ArrowUp);
+    assert_eq!(at(&app), 0);
+    for _ in 0..5 {
+        press(&mut app, Named::ArrowDown);
+    }
+    assert_eq!(at(&app), 2);
+    let _ = app.update(Message::SearchDialog("fi".to_owned()));
+    assert_eq!(at(&app), 0);
+    press(&mut app, Named::ArrowDown);
+    press(&mut app, Named::Enter);
+    assert!(app.dialog.is_none());
+    let app_id = "org.Firefox".to_owned();
+    assert_eq!(
+        draft(&app).selected().unwrap().kind,
+        Kind::App { id: app_id }
+    );
+}
+
+#[test]
+fn enter_chooses_nothing_from_an_empty_list() {
+    let mut app = app();
+    with_apps(&mut app, &["Files"]);
+    let id = select(&mut app, 4);
+    let before = draft(&app).deck().clone();
+    let _ = app.update(Message::ChooseApp(id));
+    let _ = app.update(Message::SearchDialog("nothing".to_owned()));
+    press(&mut app, Named::ArrowDown);
+    press(&mut app, Named::Enter);
+    assert!(app.dialog.is_some());
+    assert_eq!(*draft(&app).deck(), before);
+    press(&mut app, Named::Escape);
+    assert!(app.dialog.is_none());
+}
+
+#[test]
+fn the_keys_move_through_the_icons_in_both_directions() {
+    let mut app = app();
+    let id = select(&mut app, 4);
+    let _ = app.update(Message::ChooseIcon(id));
+    press(&mut app, Named::ArrowDown);
+    press(&mut app, Named::ArrowRight);
+    assert_eq!(at(&app), COLUMNS + 1);
+    press(&mut app, Named::ArrowUp);
+    press(&mut app, Named::ArrowUp);
+    assert_eq!(at(&app), 1);
+    let letter = Key::Character("w".into());
+    let _ = app.update(Message::Key(letter, Modifiers::empty()));
+    assert_eq!(at(&app), 0);
+    press(&mut app, Named::Enter);
+    let expected = temoto_system::icons::search("w")[0].name.to_owned();
+    let icon = draft(&app).selected().unwrap().style.icon.clone();
+    assert_eq!(icon, Some(temoto_deck::IconSource::Library(expected)));
+}
+
+#[test]
+fn typing_goes_on_after_a_walk_through_the_icons() {
+    let mut app = app();
+    let id = select(&mut app, 4);
+    let _ = app.update(Message::ChooseIcon(id));
+    let _ = app.update(Message::SearchDialog("light".into()));
+    for key in [
+        Named::ArrowDown,
+        Named::Space,
+        Named::Backspace,
+        Named::Backspace,
+    ] {
+        press(&mut app, key);
+    }
+    let Some(Dialog::Icons(chooser)) = &app.dialog else {
+        panic!("the dialog closed");
+    };
+    assert_eq!((&*chooser.search, chooser.at), ("ligh", 0));
+}
+
+#[test]
+fn a_new_page_button_goes_to_another_page() {
+    let mut app = app();
+    let (home, system) = {
+        let pages = &draft(&app).profile().pages;
+        (pages[0].id, pages[1].id)
+    };
+    let _ = app.update(Message::OpenPage(system));
+    let area = Area::new(2, 0, 1, 1);
+    let first = draft(&app).page().placements[0].component;
+    let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(first))));
+    let create = Edit::Create(Kind::Page { page: None }, Some(area));
+    let _ = app.update(Message::Edit(Box::new(create)));
+    let made = draft(&app).selected().unwrap();
+    assert_eq!(made.kind, Kind::Page { page: Some(home) });
+    assert_eq!(app.title(made), "Go to Home");
+}
+
+#[test]
+fn typing_minutes_keeps_how_a_countdown_ends() {
+    let mut app = app();
+    let id = select(&mut app, 4);
+    let kind = Kind::Countdown {
+        seconds: 60,
+        notify: false,
+        sound: true,
+    };
+    let component = temoto_deck::Component {
+        kind,
+        ..draft(&app).selected().unwrap().clone()
+    };
+    let _ = app.update(Message::Edit(Box::new(Edit::Change(component, None))));
+    let _ = app.update(Message::Typed(Field::Seconds(id), "7".to_owned()));
+    let kind = &draft(&app).selected().unwrap().kind;
+    let expected = Kind::Countdown {
+        seconds: 420,
+        notify: false,
+        sound: true,
+    };
+    assert_eq!(*kind, expected);
 }

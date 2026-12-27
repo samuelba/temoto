@@ -4,7 +4,7 @@
     "device": "Pixel 6",
     "height": 914,
     "type": "hello",
-    "version": 1,
+    "version": 2,
     "width": 411
   },
   {
@@ -64,6 +64,23 @@
       "abababababababababababababababab"
     ],
     "type": "want_blobs"
+  },
+  {
+    "running": [
+      {
+        "component": 8,
+        "left": 299500
+      },
+      {
+        "component": 9,
+        "left": 0
+      }
+    ],
+    "type": "countdowns"
+  },
+  {
+    "running": [],
+    "type": "countdowns"
   },
   {
     "type": "alive"

@@ -9,6 +9,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 use zbus::Connection;
 
+use super::countdowns;
 use super::request::Status;
 use super::running::{Parts, run};
 use crate::desktop::{ipc, tray};
@@ -42,6 +43,7 @@ pub async fn serve() -> anyhow::Result<()> {
     .await?;
     tracing::info!(port = hub.port(), "ready for phones");
     let (changes, changed) = watch::channel(Status::default());
+    let alerting = bus.clone();
     tokio::spawn({
         let shown = tray::show(bus.clone(), changed.clone(), requests);
         async move {
@@ -55,6 +57,8 @@ pub async fn serve() -> anyhow::Result<()> {
             tracing::warn!(%error, "the editor will not notice changes");
         }
     });
+    let (alerts, alerted) = mpsc::channel(countdowns::WAITING);
+    tokio::spawn(countdowns::tell(alerting, alerted));
     let (mut terminated, mut interrupted) = (
         signal(SignalKind::terminate())?,
         signal(SignalKind::interrupt())?,
@@ -69,6 +73,7 @@ pub async fn serve() -> anyhow::Result<()> {
         media: Media::start(),
         requests: asked,
         changes,
+        alerts,
     };
     run(parts, async move {
         tokio::select! {

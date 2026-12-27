@@ -15,6 +15,9 @@ use tokio::net::UnixStream;
 use tokio::time::timeout;
 
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
+const PLAYS_WITHIN: Duration = Duration::from_secs(15);
+/// Servers do not take sound in larger pieces.
+const BLOCK: usize = 32 * 1024;
 const DESCRIPTOR: usize = 20;
 /// Where the kind of a message and its sequence number are, each after a one-byte type.
 const KIND: usize = DESCRIPTOR + 1;
@@ -95,13 +98,30 @@ impl Pulse {
         &mut self,
         command: &Command,
     ) -> Result<R, PulseError> {
-        let answer = self.request(command).await?;
+        let answer = self.request(command, ANSWERS_WITHIN).await?;
         Ok(protocol::read_reply_message(&mut &answer[..], self.version)?.1)
     }
 
     /// Asks for something that is only confirmed.
     pub(super) async fn order(&mut self, command: &Command) -> Result<(), PulseError> {
-        let answer = self.request(command).await?;
+        let answer = self.request(command, ANSWERS_WITHIN).await?;
+        protocol::read_ack_message(&mut &answer[..])?;
+        Ok(())
+    }
+
+    /// Sends sound for a stream whose buffer has room for all of it.
+    pub(super) async fn play(&mut self, stream: u32, sound: &[u8]) -> Result<(), PulseError> {
+        let mut message = Vec::with_capacity(sound.len() + DESCRIPTOR);
+        for part in sound.chunks(BLOCK) {
+            protocol::write_memblock(&mut message, stream, part, 0)?;
+        }
+        Ok(self.socket.write_all(&message).await?)
+    }
+
+    /// Waits until a stream has played all it was sent.
+    pub(super) async fn finish(&mut self, stream: u32) -> Result<(), PulseError> {
+        let drain = Command::DrainPlaybackStream(stream);
+        let answer = self.request(&drain, PLAYS_WITHIN).await?;
         protocol::read_ack_message(&mut &answer[..])?;
         Ok(())
     }
@@ -126,7 +146,7 @@ impl Pulse {
         std::mem::take(&mut self.devices_changed)
     }
 
-    async fn request(&mut self, command: &Command) -> Result<Bytes, PulseError> {
+    async fn request(&mut self, command: &Command, within: Duration) -> Result<Bytes, PulseError> {
         self.sequence = self.sequence.wrapping_add(1);
         let mut message = Vec::new();
         protocol::write_command_message(&mut message, self.sequence, command, self.version)?;
@@ -143,7 +163,7 @@ impl Pulse {
                 }
             }
         };
-        timeout(ANSWERS_WITHIN, answered)
+        timeout(within, answered)
             .await
             .unwrap_or(Err(PulseError::Silent))
     }

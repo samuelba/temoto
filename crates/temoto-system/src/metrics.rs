@@ -22,6 +22,8 @@ pub struct Reading {
     pub fill: f32,
     /// Such as "42 %" or "61 °C".
     pub text: String,
+    /// The fill of a second bar or line.
+    pub second: Option<f32>,
 }
 
 impl Reading {
@@ -34,6 +36,7 @@ impl Reading {
         Self {
             fill,
             text: format!("{:.0} %", fill * 100.0),
+            second: None,
         }
     }
 
@@ -41,6 +44,7 @@ impl Reading {
         Self {
             fill: (celsius / HOT).clamp(0.0, 1.0),
             text: format!("{celsius:.0} °C"),
+            second: None,
         }
     }
 
@@ -58,6 +62,17 @@ impl Reading {
         Self {
             fill: share.clamp(0.0, 1.0) as f32,
             text: format!("{:.1} GB", used as f64 / GIB),
+            second: None,
+        }
+    }
+
+    /// Shows both, which are in the same unit.
+    fn and(self, other: &Self) -> Self {
+        let first = self.text.trim_end_matches(" GB");
+        Self {
+            fill: self.fill,
+            text: format!("{first} + {}", other.text),
+            second: Some(other.fill),
         }
     }
 }
@@ -137,8 +152,12 @@ impl Meter {
         match metric {
             Metric::Cpu => self.load(),
             Metric::CpuTemperature => self.cpu_temperature(),
-            Metric::Memory => {
-                memory(&std::fs::read_to_string(self.root.join("proc/meminfo")).ok()?)
+            Metric::Memory => used(&self.meminfo()?, "MemTotal:", "MemAvailable:"),
+            Metric::Swap => used(&self.meminfo()?, "SwapTotal:", "SwapFree:"),
+            Metric::MemoryAndSwap => {
+                let info = self.meminfo()?;
+                let swap = used(&info, "SwapTotal:", "SwapFree:")?;
+                Some(used(&info, "MemTotal:", "MemAvailable:")?.and(&swap))
             }
             Metric::Gpu => self.gpu(Gpu::load).map(Reading::percent),
             Metric::GpuMemory => {
@@ -148,6 +167,10 @@ impl Meter {
             Metric::GpuTemperature => self.gpu(Gpu::temperature).map(Reading::temperature),
             Metric::Battery | Metric::DeviceBattery(_) | Metric::PhoneBattery => None,
         }
+    }
+
+    fn meminfo(&self) -> Option<String> {
+        std::fs::read_to_string(self.root.join("proc/meminfo")).ok()
     }
 
     fn load(&mut self) -> Option<Reading> {
@@ -196,17 +219,14 @@ fn share(before: CpuTimes, now: CpuTimes) -> Option<f32> {
     (total > 0).then(|| busy as f32 / total as f32)
 }
 
-fn memory(meminfo: &str) -> Option<Reading> {
+fn used(meminfo: &str, total: &str, free: &str) -> Option<Reading> {
     let bytes = |name: &str| -> Option<u64> {
         let line = meminfo.lines().find_map(|line| line.strip_prefix(name))?;
         let kib: u64 = line.split_whitespace().next()?.parse().ok()?;
         Some(kib * 1024)
     };
-    let total = bytes("MemTotal:")?;
-    Some(Reading::memory(
-        total.saturating_sub(bytes("MemAvailable:")?),
-        total,
-    ))
+    let total = bytes(total)?;
+    Some(Reading::memory(total.saturating_sub(bytes(free)?), total))
 }
 
 fn cpu_sensor(chips: &Path) -> Option<PathBuf> {
@@ -271,9 +291,27 @@ mod tests {
             reading,
             Reading {
                 fill: 0.25,
-                text: "8.0 GB".into()
+                text: "8.0 GB".into(),
+                second: None,
             }
         );
+    }
+
+    #[test]
+    fn swap_is_shown_by_itself_or_with_the_memory() {
+        let folder = tempfile::tempdir().unwrap();
+        let info = "MemTotal: 33554432 kB\nMemAvailable: 25165824 kB\n\
+                    SwapTotal: 8388608 kB\nSwapFree: 4194304 kB\n";
+        write(folder.path(), &[("proc/meminfo", info)]);
+        let mut meter = Meter::at(folder.path());
+        let swap = meter.read(&Metric::Swap).unwrap();
+        assert_eq!((swap.fill, &*swap.text), (0.5, "4.0 GB"));
+        let both = meter.read(&Metric::MemoryAndSwap).unwrap();
+        assert_eq!(&*both.text, "8.0 + 4.0 GB");
+        assert_eq!((both.fill, both.second), (0.25, Some(0.5)));
+        let none = info.replace("8388608", "0").replace("4194304", "0");
+        write(folder.path(), &[("proc/meminfo", &none)]);
+        assert_eq!(meter.read(&Metric::Swap).unwrap().text, "0.0 GB");
     }
 
     #[test]

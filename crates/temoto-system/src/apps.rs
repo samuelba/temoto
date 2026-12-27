@@ -62,9 +62,7 @@ pub async fn start(id: &str) -> Result<(), LaunchError> {
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
     if entry.terminal() {
-        let program = in_terminal(program, |name| find_program(name).is_some())
-            .ok_or(LaunchError::NoTerminal)?;
-        return launch::start(id, program, folder).await;
+        return launch::start(id, in_a_terminal(program)?, folder).await;
     }
     launch::start(id, program, folder).await
 }
@@ -113,6 +111,11 @@ fn is_shown(entry: &DesktopEntry, desktop: &[String]) -> bool {
         && entry
             .try_exec()
             .is_none_or(|program| find_program(program).is_some())
+}
+
+/// What to start to run a program in a terminal window.
+pub(crate) fn in_a_terminal(program: Vec<String>) -> Result<Vec<String>, LaunchError> {
+    in_terminal(program, |name| find_program(name).is_some()).ok_or(LaunchError::NoTerminal)
 }
 
 fn in_terminal(program: Vec<String>, is_installed: impl Fn(&str) -> bool) -> Option<Vec<String>> {

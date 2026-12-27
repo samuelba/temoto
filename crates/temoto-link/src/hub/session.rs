@@ -69,7 +69,8 @@ async fn listen<S: ByteStream>(
             FromPhone::Alive => {}
             FromPhone::PageShown { .. }
             | FromPhone::Touched { .. }
-            | FromPhone::WantBlobs { .. } => {
+            | FromPhone::WantBlobs { .. }
+            | FromPhone::Countdowns { .. } => {
                 shared
                     .tell(Event::Said {
                         connection,

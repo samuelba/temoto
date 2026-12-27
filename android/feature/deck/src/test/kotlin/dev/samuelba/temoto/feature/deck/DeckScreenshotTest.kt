@@ -2,14 +2,23 @@ package dev.samuelba.temoto.feature.deck
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.VibrationAttributes
+import android.os.Vibrator
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -18,6 +27,8 @@ import androidx.compose.ui.test.swipe
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
+import dev.samuelba.temoto.core.designsystem.Feel
+import dev.samuelba.temoto.core.designsystem.rememberFeel
 import dev.samuelba.temoto.core.model.ActionStatus
 import dev.samuelba.temoto.core.model.Area
 import dev.samuelba.temoto.core.model.Battery
@@ -28,6 +39,7 @@ import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
+import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Run
@@ -35,12 +47,14 @@ import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.feature.deck.tile.LocalNow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -85,7 +99,7 @@ class DeckScreenshotTest {
         placed(3, Control.Volume(VolumeControl.SLIDER), Area(0, 3, 1, 4), icon = "volume"),
         placed(4, Control.Microphone, Area(1, 3, 3, 2), icon = "mic"),
         placed(5, Control.Countdown(300), Area(1, 5, 2, 2), icon = "timer"),
-        placed(6, Control.Stopwatch, Area(3, 5, 1, 2), icon = "timer"),
+        placed(6, Control.Stopwatch(withMillis = false), Area(3, 5, 1, 2), icon = "timer"),
     )
     private val zoo = arrayOf(
         placed(11, Control.Gauge(GaugeView.GRAPH), Area(0, 0, 4, 2), "CPU", "monitor"),
@@ -103,6 +117,21 @@ class DeckScreenshotTest {
         placed(23, Control.Volume(VolumeControl.SLIDER), Area(2, 5, 2, 1), icon = "volume"),
         placed(24, Control.Media, Area(0, 6, 3, 1)),
         placed(25, Control.Microphone, Area(3, 6, 1, 1), icon = "mic"),
+    )
+
+    private val rows = arrayOf(
+        placed(24, Control.Media, Area(0, 0, 4, 1)),
+        placed(2, Control.Media, Area(0, 1, 3, 1)),
+        placed(26, Control.Media, Area(0, 2, 3, 1), icon = "volume"),
+        placed(27, Control.Page(PageId(2)), Area(3, 1, 1, 1), "More", "monitor"),
+        placed(28, Control.Page(null), Area(3, 2, 1, 1), "Gone", "monitor"),
+        placed(31, Control.Gauge(GaugeView.BAR), Area(0, 3, 4, 1), "RAM + swap", "monitor"),
+        placed(32, Control.Gauge(GaugeView.BAR), Area(0, 4, 2, 1), "RAM + swap", "monitor"),
+        placed(33, Control.Gauge(GaugeView.VALUE), Area(2, 4, 2, 1), "RAM + swap", "monitor"),
+        placed(34, Control.Gauge(GaugeView.GRAPH), Area(0, 5, 4, 1), "RAM + swap", "monitor"),
+        placed(35, Control.Gauge(GaugeView.VALUE), Area(0, 6, 1, 1), "RAM + swap", "monitor"),
+        placed(36, Control.Gauge(GaugeView.BAR), Area(1, 6, 1, 1), "RAM + swap", "monitor"),
+        placed(6, Control.Stopwatch(withMillis = true), Area(2, 6, 2, 1), icon = "timer"),
     )
 
     private val sideways = arrayOf(
@@ -136,12 +165,16 @@ class DeckScreenshotTest {
             put(23, ComponentState.Audio(0.42f, isMuted = false))
             put(24, media.copy(canNext = false, isPlaying = false))
             put(25, ComponentState.Audio(1f, isMuted = true))
+            (31..36).forEach { put(it, ComponentState.Gauge(0.39f, "12.4 + 1.2 GB", second = 0.15f)) }
         }.mapKeys { (id, _) -> ComponentId(id.toLong()) },
         runs = mapOf(
             ComponentId(5) to Run(startedAt = now - 95_000),
-            ComponentId(6) to Run(startedAt = null, collected = 754_000),
+            ComponentId(6) to Run(startedAt = null, collected = 754_321),
         ),
-        history = mapOf(ComponentId(11) to List(48) { 0.4f + 0.25f * sin(it / 4f) }),
+        history = mapOf(
+            ComponentId(11) to List(48) { GraphPoint(0.4f + 0.25f * sin(it / 4f)) },
+            ComponentId(34) to List(48) { GraphPoint(0.5f + 0.1f * sin(it / 4f), second = 0.15f) },
+        ),
         battery = Battery(charge = 0.8f, isCharging = false),
     )
 
@@ -168,6 +201,13 @@ class DeckScreenshotTest {
     fun zoo() = shoot("phone_zoo", state(layout(*zoo)))
 
     @Test
+    fun rows() = shoot("phone_rows", state(layout(*rows)))
+
+    @Test
+    @Config(qualifiers = "w393dp-h640dp-xhdpi")
+    fun `low rows`() = shoot("phone_low_rows", state(layout(*rows)))
+
+    @Test
     fun light() = shoot("phone_light", state(layout(*home, isLight = true)))
 
     @Test
@@ -189,6 +229,26 @@ class DeckScreenshotTest {
     @Test
     @Config(qualifiers = PHONE_TURNED)
     fun sideways() = shoot("phone_sideways", state(layout(*sideways, columns = 7, rows = 4)))
+
+    @Test
+    @Config(qualifiers = "w393dp-h851dp-xhdpi", fontScale = 1.3f)
+    fun `large letters`() = shoot("phone_rows_large", state(layout(*rows)))
+
+    @Test
+    @Config(qualifiers = PHONE_TURNED)
+    fun `many small cells`() {
+        val small = arrayOf(
+            placed(1, Control.Clock(withSeconds = false, withDate = true), Area(0, 0, 2, 1)),
+            placed(2, Control.Media, Area(0, 3, 3, 1)),
+            placed(3, Control.Volume(VolumeControl.SLIDER), Area(7, 0, 1, 4), icon = "volume"),
+            placed(36, Control.Gauge(GaugeView.BAR), Area(3, 3, 1, 1), "RAM + swap", "monitor"),
+            placed(33, Control.Gauge(GaugeView.VALUE), Area(4, 3, 1, 1), "RAM + swap", "monitor"),
+            placed(32, Control.Gauge(GaugeView.BAR), Area(5, 3, 2, 1), "RAM + swap", "monitor"),
+            placed(6, Control.Stopwatch(withMillis = true), Area(6, 0, 1, 1), icon = "timer"),
+            placed(27, Control.Page(PageId(2)), Area(5, 0, 1, 1), "More", "monitor"),
+        )
+        shoot("phone_small_cells", state(layout(*small, columns = 8, rows = 4)))
+    }
 
     @Test
     @Config(qualifiers = TABLET)
@@ -215,6 +275,50 @@ class DeckScreenshotTest {
             ),
             events.filterNot { it is DeckEvent.PageShown },
         )
+    }
+
+    @Test
+    fun `a button turns to its page`() {
+        show(state(layout(*rows)).copy(status = LinkStatus.Connecting))
+        compose.onNodeWithContentDescription("Gone").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(DeckEvent.PageShown(PageId(2)), events.last())
+        assertTrue("only the pages are told of", events.all { it is DeckEvent.PageShown })
+    }
+
+    @Test
+    fun `a gauge says what it measures even where its name has no room`() {
+        show(state(layout(*rows)))
+        compose.onAllNodesWithContentDescription("RAM + swap, 12.4 + 1.2 GB").assertCountEquals(6)
+    }
+
+    @Test
+    fun `thousandths go on while the stopwatch runs`() {
+        var time = now
+        val running = state(layout(*rows)).copy(runs = mapOf(ComponentId(6) to Run(startedAt = now)))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides { time }) { DeckScreen(running, events::add, {}, {}) }
+        }
+        time = now + 61_234
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithText("1:01.234", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `a touch moves the motor, unless that is turned off`() {
+        lateinit var feel: Feel
+        var isOn by mutableStateOf(false)
+        compose.setContent { feel = rememberFeel(isOn) }
+        val motor = shadowOf(context.getSystemService(Vibrator::class.java))
+        feel.press()
+        assertNull(motor.vibrationAttributesFromLastVibration)
+        isOn = true
+        compose.waitForIdle()
+        feel.press()
+        val attributes = motor.vibrationAttributesFromLastVibration as VibrationAttributes
+        assertEquals("not as touch feedback, which the phone may ignore", VibrationAttributes.USAGE_MEDIA, attributes.usage)
     }
 
     @Test

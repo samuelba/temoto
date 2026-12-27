@@ -24,6 +24,7 @@ import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.Page
+import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.Placed
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.feature.deck.tile.ActionTile
@@ -33,6 +34,7 @@ import dev.samuelba.temoto.feature.deck.tile.GaugeTile
 import dev.samuelba.temoto.feature.deck.tile.MediaTile
 import dev.samuelba.temoto.feature.deck.tile.MicrophoneTile
 import dev.samuelba.temoto.feature.deck.tile.MuteTile
+import dev.samuelba.temoto.feature.deck.tile.PageTile
 import dev.samuelba.temoto.feature.deck.tile.SliderTile
 import dev.samuelba.temoto.feature.deck.tile.StepTile
 import dev.samuelba.temoto.feature.deck.tile.StopwatchTile
@@ -72,6 +74,7 @@ internal fun DeckPage(
     layout: Layout,
     state: DeckUiState,
     onEvent: (DeckEvent) -> Unit,
+    onGoTo: (PageId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier.padding(EDGE)) {
@@ -92,6 +95,7 @@ internal fun DeckPage(
                     placed,
                     state,
                     onEvent,
+                    onGoTo,
                     size,
                     Modifier.absoluteOffset(grid.x(placed.area), grid.y(placed.area)).size(size),
                 )
@@ -105,6 +109,7 @@ private fun Component(
     placed: Placed,
     state: DeckUiState,
     onEvent: (DeckEvent) -> Unit,
+    onGoTo: (PageId) -> Unit,
     size: DpSize,
     modifier: Modifier,
 ) {
@@ -128,6 +133,7 @@ private fun Component(
             val media = now as? ComponentState.Media
             MediaTile(face, media, media?.cover?.let(state.pictures::get), onGesture, online)
         }
+        is Control.Page -> PageTile(face, control.page?.let { page -> { onGoTo(page) } }, modifier)
         is Control.Button -> ActionTile(face, now as? ComponentState.Action, onTap, online)
         is Control.Gauge ->
             GaugeTile(face, now as? ComponentState.Gauge, control.view, state.history[placed.id].orEmpty(), online)
@@ -146,8 +152,9 @@ private fun Component(
             onReset = { onEvent(DeckEvent.TimerReset(placed)) },
             modifier,
         )
-        Control.Stopwatch -> StopwatchTile(
+        is Control.Stopwatch -> StopwatchTile(
             face,
+            withMillis = control.withMillis,
             run = state.runs[placed.id],
             onToggle = { onEvent(DeckEvent.TimerToggled(placed)) },
             onReset = { onEvent(DeckEvent.TimerReset(placed)) },

@@ -13,12 +13,12 @@ mod message;
 pub use frame::{BlobId, Codec, Frame, FrameError, MAX_BLOB, MAX_MESSAGE};
 pub use hex::{BadHex, Hex};
 pub use message::{
-    ActionStatus, Area, ComponentState, Control, Face, Fraction, FromDesktop, FromPhone, Gesture,
-    Icon, Layout, MAX_WANTED, Message, Orientation, Page, Placed, Refusal, Secret, State, View,
-    VolumeControl,
+    ActionStatus, Area, ComponentState, Control, Countdown, Face, Fraction, FromDesktop, FromPhone,
+    Gesture, Icon, Layout, MAX_COUNTDOWNS, MAX_WANTED, Message, Orientation, Page, Placed, Refusal,
+    Secret, State, View, VolumeControl,
 };
 
 /// Raised when an old phone app and a new desktop, or the reverse, would misunderstand each
 /// other. Both ignore fields they do not know, so adding one is fine. Adding a kind of message,
 /// gesture, control or state is not: a side that does not know it refuses the whole message.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;

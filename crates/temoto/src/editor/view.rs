@@ -4,7 +4,7 @@
 mod inspector;
 mod library;
 mod phone;
-mod pickers;
+pub mod pickers;
 mod settings;
 
 use iced::widget::{Space, button, center, column, container, mouse_area, opaque, pin, row, text};
@@ -224,8 +224,12 @@ impl App {
         pin(chip).x(at.x + 12.0).y(at.y + 12.0).into()
     }
 
-    fn title(&self, component: &temoto_deck::Component) -> String {
-        catalog::title(component, |id| self.pictures.app_name(id))
+    pub fn title(&self, component: &temoto_deck::Component) -> String {
+        catalog::title(
+            component,
+            |id| self.pictures.app_name(id),
+            |page| self.draft.as_ref()?.profile().page_name(page),
+        )
     }
 
     fn dialog<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
@@ -239,8 +243,8 @@ impl App {
                 let view = devices.view(&self.status, profiles, palette);
                 ("Phones", 620.0, view.map(Message::Devices))
             }
-            Dialog::Apps { search, .. } => ("Choose an app", 520.0, self.apps_view(search)),
-            Dialog::Icons { search, .. } => ("Choose an icon", 560.0, self.icons_view(search)),
+            Dialog::Apps(chooser) => ("Choose an app", 520.0, self.apps_view(chooser)),
+            Dialog::Icons(chooser) => ("Choose an icon", 560.0, self.icons_view(chooser)),
         };
         let head = row![
             text(title).size(18).font(style::BOLD).width(Length::Fill),

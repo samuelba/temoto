@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use temoto_protocol::{
-    ActionStatus, Area, BlobId, ComponentState, Control, Face, FromDesktop, FromPhone, Gesture,
-    Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Placed, Refusal,
-    Secret, State, VERSION, View, VolumeControl,
+    ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Face, FromDesktop, FromPhone,
+    Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Placed,
+    Refusal, Secret, State, VERSION, View, VolumeControl,
 };
 
 fn from_phone() -> Vec<FromPhone> {
@@ -38,6 +38,19 @@ fn from_phone() -> Vec<FromPhone> {
         FromPhone::WantBlobs {
             ids: [Hex([0xab; 16])].into(),
         },
+        FromPhone::Countdowns {
+            running: vec![
+                Countdown {
+                    component: 8,
+                    left: 299_500,
+                },
+                Countdown {
+                    component: 9,
+                    left: 0,
+                },
+            ],
+        },
+        FromPhone::Countdowns { running: vec![] },
         FromPhone::Alive,
     ]
 }
@@ -68,6 +81,12 @@ fn states() -> Vec<State> {
         State::Gauge {
             fill: 0.5.into(),
             text: "61 °C".into(),
+            second: None,
+        },
+        State::Gauge {
+            fill: 0.5.into(),
+            text: "15.5 + 1.0 GB".into(),
+            second: Some(0.25.into()),
         },
         action(ActionStatus::Idle),
         action(ActionStatus::Running),
@@ -99,7 +118,10 @@ fn from_desktop() -> Vec<FromDesktop> {
             date: false,
         },
         Control::Countdown { seconds: 300 },
-        Control::Stopwatch,
+        Control::Stopwatch { millis: false },
+        Control::Stopwatch { millis: true },
+        Control::Page { page: Some(101) },
+        Control::Page { page: None },
         Control::Button { confirm: true },
         Control::Gauge { view: View::Value },
         Control::Gauge { view: View::Bar },
@@ -225,6 +247,7 @@ fn odd_numbers_never_break_a_message() {
         let state = State::Gauge {
             fill: value.into(),
             text: String::new(),
+            second: None,
         };
         let json = serde_json::to_value(&state).unwrap();
         assert_eq!(json["fill"], sent, "{value}");

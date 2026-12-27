@@ -57,7 +57,10 @@ sealed interface Control {
     data object Media : Control
     data class Clock(val withSeconds: Boolean, val withDate: Boolean) : Control
     data class Countdown(val seconds: Long) : Control
-    data object Stopwatch : Control
+    data class Stopwatch(val withMillis: Boolean) : Control
+
+    /** Turns to a page of the deck, unless that page is gone. */
+    data class Page(val page: PageId?) : Control
     data class Button(val mustConfirm: Boolean) : Control
     data class Gauge(val view: GaugeView) : Control
     data class PhoneBattery(val view: GaugeView) : Control

@@ -8,7 +8,6 @@ use temoto_ui::widget::{pill, small_icon_button};
 use temoto_ui::{SHU, space};
 
 use super::inspector::cut;
-use super::phone::page_name;
 use crate::editor::app::{App, Message};
 use crate::editor::draft::{Draft, Edit, Field};
 use crate::editor::style;
@@ -63,7 +62,7 @@ impl App {
         let full =
             (count == MAX_PAGES).then(|| style::note("A profile has no more pages.", palette));
         column![
-            style::heading(page_name(page, index)),
+            style::heading(draft.profile().page_name(page.id).unwrap_or_default()),
             style::field("Name of the page", name, palette),
             moves
         ]

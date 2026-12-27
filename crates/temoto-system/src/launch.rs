@@ -8,8 +8,11 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use temoto_deck::Shell;
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
+
+use crate::apps::in_a_terminal;
 
 /// A program that fails sooner did not start.
 const STARTS_WITHIN: Duration = Duration::from_millis(800);
@@ -28,14 +31,36 @@ pub enum LaunchError {
     NoTerminal,
 }
 
-/// Runs a shell command to its end.
-pub async fn run(script: &str) -> Result<(), LaunchError> {
-    let status = spawn("command", ["sh", "-c", script], None)?.wait().await?;
+/// Keeps a terminal open, so that one can read what the command said.
+const HOLD: &str =
+    r#""$@"; code=$?; printf '\n[Ended with %s. Press Enter to close.]' "$code"; read -r _"#;
+
+/// Runs a command to its end, or until its terminal is open.
+pub async fn run(script: &str, shell: Shell) -> Result<(), LaunchError> {
+    let own = || own_shell(std::env::var("SHELL").ok());
+    let words = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+    let program: Vec<String> = match shell {
+        Shell::Plain => words(&["sh", "-c", script]),
+        // Shells only read their settings when they are interactive. Such a shell stops when it
+        // finds itself in the background of a terminal, so it gets a session without one.
+        Shell::Own => words(&["setsid", "--wait", &own(), "-i", "-c", script]),
+        Shell::Terminal => {
+            let held = words(&["sh", "-c", HOLD, "sh", &own(), "-i", "-c", script]);
+            return start("command", in_a_terminal(held)?, None).await;
+        }
+    };
+    let status = spawn("command", program, None)?.wait().await?;
     if status.success() {
         Ok(())
     } else {
         Err(LaunchError::Failed(status))
     }
+}
+
+fn own_shell(named: Option<String>) -> String {
+    named
+        .filter(|shell| find_program(shell).is_some())
+        .unwrap_or_else(|| "bash".to_owned())
 }
 
 /// Starts a program and returns once it seems to run.
@@ -163,12 +188,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_command_tells_how_it_went() {
-        assert!(run("exit 0").await.is_ok());
-        let failed = run("exit 3").await;
-        assert!(
-            matches!(failed, Err(LaunchError::Failed(status)) if status.code() == Some(3)),
-            "{failed:?}"
-        );
+        for shell in [Shell::Plain, Shell::Own] {
+            assert!(run("exit 0", shell).await.is_ok(), "{shell:?}");
+            let failed = run("exit 3", shell).await;
+            assert!(
+                matches!(failed, Err(LaunchError::Failed(status)) if status.code() == Some(3)),
+                "{shell:?}: {failed:?}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -179,8 +206,39 @@ mod tests {
             r#"test '${HOME}' != "$HOME""#,
             r#"test "100%" = 100%"#,
         ] {
-            assert!(run(script).await.is_ok(), "{script}");
+            assert!(run(script, Shell::Plain).await.is_ok(), "{script}");
         }
+    }
+
+    #[tokio::test]
+    async fn only_the_users_own_shell_reads_its_settings() {
+        let is_interactive = r#"case "$-" in *i*) exit 0;; *) exit 1;; esac"#;
+        assert!(run(is_interactive, Shell::Own).await.is_ok());
+        assert!(run(is_interactive, Shell::Plain).await.is_err());
+    }
+
+    #[test]
+    fn an_unknown_shell_is_not_used() {
+        assert_eq!(own_shell(Some("sh".into())), "sh");
+        assert_eq!(own_shell(Some("/nonexistent/shell".into())), "bash");
+        assert_eq!(own_shell(None), "bash");
+    }
+
+    #[test]
+    fn a_terminal_stays_open_until_it_was_read() {
+        let mut held = std::process::Command::new("sh")
+            .args(["-c", HOLD, "sh", "sh", "-c", "echo '$x'; exit 3"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(held.try_wait().unwrap(), None);
+        drop(held.stdin.take());
+        let said = held.wait_with_output().unwrap().stdout;
+        let said = String::from_utf8(said).unwrap();
+        assert!(said.starts_with("$x\n"), "{said}");
+        assert!(said.contains("Ended with 3"), "{said}");
     }
 
     #[tokio::test]

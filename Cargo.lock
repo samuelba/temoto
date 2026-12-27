@@ -3824,6 +3824,7 @@ dependencies = [
  "iced_test",
  "qrcode",
  "ron",
+ "rustix 1.1.7",
  "serde",
  "serde_json",
  "sha2 0.11.3",

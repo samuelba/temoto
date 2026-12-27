@@ -5,8 +5,9 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use iced::Point;
+use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
-use temoto_deck::{Area, Kind, Orientation, Style, Theme};
+use temoto_deck::{Area, Kind, Metric, MetricView, Orientation, Shell, Style, Theme};
 use temoto_ui::hsv::Hsv;
 use temoto_ui::{Palette, Scheme};
 
@@ -28,7 +29,7 @@ fn app() -> App {
     app.status = Status {
         phones: vec![PhoneStatus {
             fingerprint: "ab".repeat(32),
-            name: "Nokia 5.3".to_owned(),
+            name: "Old phone".to_owned(),
             profile: draft.profile().id,
             width: 393,
             height: 873,
@@ -160,4 +161,59 @@ fn colors_and_dialogs_draw() {
     app.link = Link::Gone("Temoto's service is not running".to_owned());
     let _ = app.warn("That does not work: another component is already there.".to_owned());
     render(&app, "gone");
+}
+
+#[test]
+fn single_rows_and_two_memories_draw() {
+    let mut app = app();
+    let page = |app: &App| app.draft.as_ref().unwrap().page().placements.clone();
+    let _ = app.update(Message::OpenTab(Tab::Yours));
+    for placement in page(&app) {
+        edit(&mut app, Edit::TakeOff(placement.component));
+    }
+    let both = |view| Kind::System {
+        metric: Metric::MemoryAndSwap,
+        view,
+    };
+    let media = || Kind::Media { player: None };
+    let parts = [
+        (media(), Area::new(0, 0, 4, 1)),
+        (media(), Area::new(0, 1, 3, 1)),
+        (both(MetricView::Bar), Area::new(0, 2, 4, 1)),
+        (both(MetricView::Bar), Area::new(0, 3, 2, 1)),
+        (both(MetricView::Value), Area::new(2, 3, 2, 1)),
+        (both(MetricView::Graph), Area::new(0, 4, 4, 1)),
+        (both(MetricView::Value), Area::new(0, 5, 1, 1)),
+        (both(MetricView::Bar), Area::new(1, 5, 1, 1)),
+        (Kind::PreciseStopwatch, Area::new(2, 5, 2, 1)),
+        (Kind::Page { page: None }, Area::new(0, 6, 1, 1)),
+        (Kind::countdown(300), Area::new(1, 6, 2, 1)),
+        (
+            Kind::Command {
+                script: "ll ~".to_owned(),
+                confirm: false,
+                shell: Shell::Own,
+            },
+            Area::new(3, 6, 1, 1),
+        ),
+    ];
+    for (kind, area) in parts {
+        edit(&mut app, Edit::Create(kind, Some(area)));
+    }
+    render(&app, "rows");
+    select(&mut app, 10);
+    render(&app, "countdown");
+    select(&mut app, 9);
+    render(&app, "page");
+    let apps = (0..20).map(|n| temoto_system::apps::App {
+        id: n.to_string(),
+        name: format!("App {n:02}"),
+        icon: None,
+    });
+    let _ = app.update(Message::AppsFound(apps.collect()));
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    let _ = app.update(Message::ChooseApp(id));
+    let down = Key::Named(Named::ArrowDown);
+    let _ = app.update(Message::Key(down, Modifiers::empty()));
+    render(&app, "apps");
 }

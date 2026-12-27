@@ -4,17 +4,20 @@
 use std::path::Path;
 use std::time::Duration;
 
+use temoto::service::countdowns::Alert;
 use temoto::service::request::{Request, Status, Way};
 use temoto::service::running::{Parts, run};
 use temoto::storage::Storage;
 use temoto_deck::{
-    Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Orientation, Style,
+    Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Orientation, PageId, Shell,
+    Style,
 };
 use temoto_link::hub::{Config, Hub};
 use temoto_link::identity::{Fingerprint, Identity};
 use temoto_link::phone::{Greeting, TestPhone};
 use temoto_protocol::{
-    ActionStatus, ComponentState, FromDesktop, FromPhone, Gesture, Layout, Secret, State,
+    ActionStatus, ComponentState, Control, Countdown, FromDesktop, FromPhone, Gesture, Layout,
+    Secret, State,
 };
 use temoto_system::audio::Audio;
 use temoto_system::media::Media;
@@ -31,6 +34,7 @@ struct Desktop {
     served: JoinHandle<()>,
     /// Holds back what phones do while it is closed.
     gate: watch::Sender<bool>,
+    alerts: mpsc::Receiver<Alert>,
 }
 
 impl Desktop {
@@ -63,6 +67,7 @@ impl Desktop {
         });
         let (requests, asked) = mpsc::channel(8);
         let (changes, status) = watch::channel(Status::default());
+        let (alert, alerts) = mpsc::channel(8);
         let parts = Parts {
             storage,
             deck,
@@ -73,6 +78,7 @@ impl Desktop {
             media: Media::at(format!("unix:path={}/no-bus", folder.display())),
             requests: asked,
             changes,
+            alerts: alert,
         };
         let served = tokio::spawn(run(parts, std::future::pending()));
         Self {
@@ -82,6 +88,7 @@ impl Desktop {
             fingerprint,
             served,
             gate,
+            alerts,
         }
     }
 
@@ -187,6 +194,7 @@ fn command(script: String) -> Kind {
     Kind::Command {
         script,
         confirm: false,
+        shell: Shell::Plain,
     }
 }
 
@@ -352,5 +360,59 @@ async fn digits_are_compared_on_the_desktop() {
     desktop
         .until(|now| now.phones.len() == 1 && now.comparing.is_none() && !now.pairing)
         .await;
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn a_countdown_ends_even_if_the_phone_is_gone() {
+    let folder = tempfile::tempdir().unwrap();
+    let kind = Kind::Countdown {
+        seconds: 300,
+        notify: true,
+        sound: true,
+    };
+    let (deck, id) = add(&empty(), kind, 0);
+    let mut desktop = Desktop::start(folder.path(), deck).await;
+    let (identity, _) = Identity::generate().unwrap();
+    let mut phone = pair(&desktop, &identity).await;
+    layout(&mut phone).await;
+    let running = vec![Countdown {
+        component: id.0,
+        left: 400,
+    }];
+    phone.say(&FromPhone::Countdowns { running }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(phone);
+
+    let alert = timeout(Duration::from_secs(5), desktop.alerts.recv())
+        .await
+        .expect("in time")
+        .unwrap();
+    assert!(alert.notify && alert.sound);
+    assert!(alert.text.contains("5:00"), "{alert:?}");
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn a_button_knows_the_page_it_goes_to() {
+    let folder = tempfile::tempdir().unwrap();
+    let page = |page| Kind::Page {
+        page: Some(PageId(page)),
+    };
+    let deck = empty();
+    let home = deck.profiles[0].pages[0].id;
+    let (deck, _) = add(&deck, page(home.0), 0);
+    let (deck, _) = add(&deck, page(999), 1);
+    let desktop = Desktop::start(folder.path(), deck).await;
+    let (identity, _) = Identity::generate().unwrap();
+    let mut phone = pair(&desktop, &identity).await;
+    let shown = layout(&mut phone).await;
+    let controls: Vec<&Control> = shown.pages[0]
+        .components
+        .iter()
+        .map(|component| &component.control)
+        .collect();
+    let known = Control::Page { page: Some(home.0) };
+    assert_eq!(controls, [&known, &Control::Page { page: None }]);
     desktop.quit().await;
 }

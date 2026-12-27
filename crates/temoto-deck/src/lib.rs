@@ -7,7 +7,7 @@ mod deck;
 mod grid;
 
 pub use component::{
-    Component, ComponentId, IconSource, Kind, Metric, MetricView, Rgb, Style, VolumeControl,
+    Component, ComponentId, IconSource, Kind, Metric, MetricView, Rgb, Shell, Style, VolumeControl,
 };
 pub use deck::{
     Deck, DeckError, MAX_PAGES, MAX_TEXT, Orientation, Page, PageId, Placement, Profile, ProfileId,

@@ -1,6 +1,6 @@
 //! What can be added to a deck, and what things are called.
 
-use temoto_deck::{Component, IconSource, Kind, Metric, MetricView, VolumeControl};
+use temoto_deck::{Component, IconSource, Kind, Metric, MetricView, PageId, Shell, VolumeControl};
 
 use crate::service::layout::{usual_icon, usual_label};
 
@@ -30,6 +30,7 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
     let command = Kind::Command {
         script: String::new(),
         confirm: false,
+        shell: Shell::Plain,
     };
     let clock = Kind::Clock {
         seconds: false,
@@ -57,19 +58,18 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
             "Actions",
             vec![
                 entry(app, "program launch start open"),
-                entry(command, "script shell run terminal"),
+                entry(command, "script shell run terminal bash"),
+                entry(
+                    Kind::Page { page: None },
+                    "switch jump open turn view swipe profile",
+                ),
             ],
         ),
         (
             "Time",
             vec![
                 entry(clock, "time date"),
-                entry(
-                    Kind::Countdown {
-                        seconds: FIVE_MINUTES,
-                    },
-                    "timer alarm",
-                ),
+                entry(Kind::countdown(FIVE_MINUTES), "timer alarm"),
                 entry(Kind::Stopwatch, "timer"),
             ],
         ),
@@ -77,7 +77,7 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
             "System",
             vec![
                 entry(gauge(Metric::Cpu), "processor load usage"),
-                entry(gauge(Metric::Memory), "ram usage"),
+                entry(gauge(Metric::Memory), "ram swap usage"),
                 entry(gauge(Metric::Gpu), "graphics load usage"),
                 entry(gauge(Metric::GpuMemory), "vram graphics usage"),
                 entry(gauge(Metric::CpuTemperature), "processor heat"),
@@ -127,7 +127,8 @@ pub fn name(kind: &Kind) -> &'static str {
         Kind::Media { .. } => "Media",
         Kind::Clock { .. } => "Clock",
         Kind::Countdown { .. } => "Countdown",
-        Kind::Stopwatch => "Stopwatch",
+        Kind::Stopwatch | Kind::PreciseStopwatch => "Stopwatch",
+        Kind::Page { .. } => "Go to page",
         Kind::App { .. } => "App",
         Kind::Command { .. } => "Command",
         Kind::System { metric, .. } => metric_name(metric),
@@ -138,7 +139,9 @@ pub fn metric_name(metric: &Metric) -> &'static str {
     match metric {
         Metric::Cpu => "CPU",
         Metric::CpuTemperature => "CPU temperature",
-        Metric::Memory => "Memory",
+        Metric::Memory => "Memory (RAM)",
+        Metric::Swap => "Swap",
+        Metric::MemoryAndSwap => "Memory and swap",
         Metric::Gpu => "GPU",
         Metric::GpuMemory => "GPU memory",
         Metric::GpuTemperature => "GPU temperature",
@@ -149,7 +152,11 @@ pub fn metric_name(metric: &Metric) -> &'static str {
 }
 
 /// What a component is called in lists: its label, its app, or its kind.
-pub fn title(component: &Component, app_name: impl Fn(&str) -> Option<String>) -> String {
+pub fn title(
+    component: &Component,
+    app_name: impl Fn(&str) -> Option<String>,
+    page_name: impl Fn(PageId) -> Option<String>,
+) -> String {
     let label = component
         .style
         .label
@@ -157,13 +164,20 @@ pub fn title(component: &Component, app_name: impl Fn(&str) -> Option<String>) -
         .filter(|label| !label.is_empty());
     label.unwrap_or_else(|| match &component.kind {
         Kind::App { id } if !id.is_empty() => app_name(id).unwrap_or_else(|| id.clone()),
+        kind @ Kind::Page { page: Some(page) } => {
+            page_name(*page).map_or_else(|| name(kind).to_owned(), |page| format!("Go to {page}"))
+        }
         kind => name(kind).to_owned(),
     })
 }
 
 /// The label a component has when none is set.
-pub fn label(kind: &Kind, app_name: impl Fn(&str) -> Option<String>) -> Option<String> {
-    usual_label(kind, app_name).filter(|label| !label.is_empty())
+pub fn label(
+    kind: &Kind,
+    app_name: impl Fn(&str) -> Option<String>,
+    page_name: impl Fn(PageId) -> Option<String>,
+) -> Option<String> {
+    usual_label(kind, app_name, page_name).filter(|label| !label.is_empty())
 }
 
 /// The icon of a component, also for lists.
@@ -205,7 +219,7 @@ mod tests {
 
     #[test]
     fn searching_looks_at_names_and_descriptions() {
-        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 19);
+        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 20);
         let names = |search| -> Vec<&str> {
             let groups = found(search);
             let entries = groups.iter().flat_map(|(_, entries)| entries);
@@ -242,12 +256,27 @@ mod tests {
             id: "org.gimp".to_owned(),
         };
         let names = |id: &str| (id == "org.gimp").then(|| "GIMP".to_owned());
-        assert_eq!(title(&component(app(), None), names), "GIMP");
-        assert_eq!(title(&component(app(), Some("Paint")), names), "Paint");
-        assert_eq!(title(&component(app(), None), |_| None), "org.gimp");
+        assert_eq!(title(&component(app(), None), names, |_| None), "GIMP");
         assert_eq!(
-            title(&component(Kind::Microphone, None), names),
+            title(&component(app(), Some("Paint")), names, |_| None),
+            "Paint"
+        );
+        assert_eq!(
+            title(&component(app(), None), |_| None, |_| None),
+            "org.gimp"
+        );
+        assert_eq!(
+            title(&component(Kind::Microphone, None), names, |_| None),
             "Microphone"
+        );
+        let page = || Kind::Page {
+            page: Some(PageId(7)),
+        };
+        let home = |id| (id == PageId(7)).then(|| "Home".to_owned());
+        assert_eq!(title(&component(page(), None), names, home), "Go to Home");
+        assert_eq!(
+            title(&component(page(), None), names, |_| None),
+            "Go to page"
         );
     }
 }

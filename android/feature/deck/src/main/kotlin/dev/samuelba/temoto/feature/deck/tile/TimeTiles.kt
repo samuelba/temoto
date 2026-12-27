@@ -19,9 +19,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -43,6 +45,7 @@ import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.feature.deck.R
 import dev.samuelba.temoto.feature.deck.formatDuration
+import dev.samuelba.temoto.feature.deck.formatPrecisely
 import dev.samuelba.temoto.feature.deck.formatRemaining
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -57,11 +60,24 @@ internal val LocalNow = staticCompositionLocalOf<() -> Long> { System::currentTi
 @Composable
 private fun secondsFrom(phase: Long, isRunning: Boolean = true): Long {
     val clock = LocalNow.current
-    val now by produceState(clock(), phase, isRunning, clock) {
-        value = clock()
-        while (isRunning) {
-            delay(1_000 - Math.floorMod(value - phase, 1_000L))
-            value = clock()
+    val now by key(phase, isRunning, clock) {
+        produceState(clock()) {
+            while (isRunning) {
+                delay(1_000 - Math.floorMod(value - phase, 1_000L))
+                value = clock()
+            }
+        }
+    }
+    return now
+}
+
+/** The time, looked at again for every picture the screen shows. */
+@Composable
+private fun framesOf(isRunning: Boolean): Long {
+    val clock = LocalNow.current
+    val now by key(isRunning, clock) {
+        produceState(clock()) {
+            while (isRunning) withFrameMillis { value = clock() }
         }
     }
     return now
@@ -153,6 +169,7 @@ private fun flashing(): Float {
 @Composable
 internal fun StopwatchTile(
     face: TileFace,
+    withMillis: Boolean,
     run: Run?,
     onToggle: () -> Unit,
     onReset: () -> Unit,
@@ -160,14 +177,20 @@ internal fun StopwatchTile(
 ) {
     val phase = run?.startedAt?.minus(run.collected) ?: 0
     val now = secondsFrom(phase, isRunning = run?.isRunning == true)
+    val time = formatDuration(run?.elapsed(now) ?: 0)
     TimerTile(
         face = face,
         name = face.label ?: stringResource(R.string.tile_stopwatch),
-        time = formatDuration(run?.elapsed(now) ?: 0),
+        time = time,
         run = run,
         onToggle = onToggle,
         onReset = onReset,
         modifier = modifier,
+        shownTime = if (withMillis) {
+            { formatPrecisely(run?.elapsed(framesOf(run.isRunning)) ?: 0) }
+        } else {
+            { time }
+        },
     )
 }
 
@@ -181,6 +204,7 @@ private fun TimerTile(
     onReset: () -> Unit,
     modifier: Modifier,
     background: Color = face.background,
+    shownTime: @Composable () -> String = { time },
     behind: @Composable BoxScope.() -> Unit = {},
 ) {
     val isPaused = run != null && !run.isRunning
@@ -200,12 +224,7 @@ private fun TimerTile(
         ) {
             val tint = if (run?.isRunning == true) LocalPalette.current.accent else face.quiet
             if (face.size.height >= 90.dp) FaceIcon(face, (face.shortSide * 0.22f).coerceAtMost(28.dp), tint)
-            FittingText(
-                time,
-                if (isPaused) face.quiet else face.foreground,
-                Modifier.weight(1f, fill = false),
-                max = 48.sp,
-            )
+            Digits(shownTime, if (isPaused) face.quiet else face.foreground, Modifier.weight(1f, fill = false))
             if (face.label != null && face.size.height >= 110.dp) {
                 Text(face.label, color = face.quiet, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
@@ -225,3 +244,8 @@ private fun TimerTile(
         }
     }
 }
+
+/** Of its own, so that nothing else is drawn again when only the time has changed. */
+@Composable
+private fun Digits(time: @Composable () -> String, color: Color, modifier: Modifier) =
+    FittingText(time(), color, modifier, max = 48.sp)

@@ -9,4 +9,5 @@ pub mod icons;
 pub mod launch;
 pub mod media;
 pub mod metrics;
+pub mod notify;
 mod picture;

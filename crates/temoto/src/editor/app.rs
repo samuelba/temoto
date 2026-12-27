@@ -59,8 +59,17 @@ pub struct Carry {
 #[derive(Debug, Clone)]
 pub enum Dialog {
     Devices(Devices),
-    Apps { of: ComponentId, search: String },
-    Icons { of: ComponentId, search: String },
+    Apps(Chooser),
+    Icons(Chooser),
+}
+
+/// A list to choose from, for one component.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chooser {
+    pub of: ComponentId,
+    pub search: String,
+    /// The entry that the keys are at.
+    pub at: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -488,10 +497,7 @@ impl App {
 
     fn press_key(&mut self, key: &Key, modifiers: Modifiers) -> Task<Message> {
         if self.dialog.is_some() {
-            return match key {
-                Key::Named(Named::Escape) => self.update(Message::CloseDialog),
-                _ => Task::none(),
-            };
+            return self.press_dialog_key(key, modifiers);
         }
         if self.drag.is_some() || self.carry.is_some() {
             return Task::none();

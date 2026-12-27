@@ -6,6 +6,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::deck::PageId;
 use crate::grid::Size;
 
 /// Names a component for as long as it exists; never used again after it is deleted.
@@ -37,22 +38,51 @@ pub enum Kind {
     },
     Countdown {
         seconds: u32,
+        /// Whether the computer says when it ends.
+        #[serde(default = "yes")]
+        notify: bool,
+        /// Whether the computer plays a sound when it ends.
+        #[serde(default)]
+        sound: bool,
     },
     Stopwatch,
+    /// Shows milliseconds. A kind of its own, because decks were saved with a plain `Stopwatch`.
+    PreciseStopwatch,
+    /// Turns to a page of the profile that shows it.
+    Page {
+        page: Option<PageId>,
+    },
     /// Starts the app with this desktop file ID, such as `org.gnome.Calculator`.
     App {
         id: String,
     },
     Command {
-        /// Passed to `sh -c`.
         script: String,
         /// Whether the phone asks before running it.
         confirm: bool,
+        #[serde(default)]
+        shell: Shell,
     },
     System {
         metric: Metric,
         view: MetricView,
     },
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// What runs a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Shell {
+    /// `sh`, which reads no settings.
+    #[default]
+    Plain,
+    /// The user's own shell with its settings, such as `.bashrc`.
+    Own,
+    /// The user's own shell in a terminal window.
+    Terminal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -70,6 +100,8 @@ pub enum Metric {
     Cpu,
     CpuTemperature,
     Memory,
+    Swap,
+    MemoryAndSwap,
     Gpu,
     GpuMemory,
     GpuTemperature,
@@ -91,6 +123,15 @@ pub enum MetricView {
 }
 
 impl Kind {
+    /// One that says on the computer when it ends.
+    pub const fn countdown(seconds: u32) -> Self {
+        Self::Countdown {
+            seconds,
+            notify: true,
+            sound: false,
+        }
+    }
+
     /// The size a component gets when it is first put on a page.
     pub fn default_size(&self) -> Size {
         let (width, height) = match self {

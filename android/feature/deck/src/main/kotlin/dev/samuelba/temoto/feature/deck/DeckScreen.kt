@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -54,10 +55,12 @@ import dev.samuelba.temoto.core.designsystem.rememberFeel
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.Orientation
+import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.Placed
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
 import dev.samuelba.temoto.core.model.Way
+import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 import dev.samuelba.temoto.core.designsystem.R as Design
 
@@ -121,6 +124,11 @@ private fun Deck(
     val pager = rememberPagerState { layout.pages.size }
     val pages by rememberUpdatedState(layout.pages)
     val report by rememberUpdatedState(onEvent)
+    val scope = rememberCoroutineScope()
+    val goTo = { page: PageId ->
+        val index = pages.indexOfFirst { it.id == page }
+        if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
+    }
     LaunchedEffect(pager) {
         snapshotFlow { pages.getOrNull(pager.settledPage)?.id }
             .collect { page -> if (page != null) report(DeckEvent.PageShown(page)) }
@@ -129,7 +137,7 @@ private fun Deck(
         val isWide = maxWidth > maxHeight
         val content = @Composable { modifier: Modifier ->
             HorizontalPager(pager, modifier, key = { layout.pages.getOrNull(it)?.id?.value ?: it }) { index ->
-                layout.pages.getOrNull(index)?.let { DeckPage(it, layout, state, onEvent, Modifier.fillMaxSize()) }
+                layout.pages.getOrNull(index)?.let { DeckPage(it, layout, state, onEvent, { page -> goTo(page) }, Modifier.fillMaxSize()) }
             }
         }
         if (isWide) {

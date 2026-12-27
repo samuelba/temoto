@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /** The desktop's side of these is in `crates/temoto-protocol/src/message.rs`; both are tested against `protocol/fixtures`. */
-internal const val PROTOCOL_VERSION = 1
+internal const val PROTOCOL_VERSION = 2
 
 internal val WireJson = Json {
     ignoreUnknownKeys = true
@@ -51,11 +51,20 @@ internal sealed interface FromPhone {
     @SerialName("want_blobs")
     data class WantBlobs(val ids: List<String>) : FromPhone
 
+    /** All countdowns that run, whenever that changes and after every layout. The desktop reminds of their ends. */
+    @Serializable
+    @SerialName("countdowns")
+    data class Countdowns(val running: List<WireCountdown>) : FromPhone
+
     /** Said every few seconds, unasked; hearing nothing for a while means the connection broke. */
     @Serializable
     @SerialName("alive")
     data object Alive : FromPhone
 }
+
+/** [left] is in milliseconds, and 0 for one that ended and was not touched since. */
+@Serializable
+internal data class WireCountdown(val component: Long, val left: Long)
 
 @Serializable
 internal sealed interface WireGesture {
@@ -181,7 +190,12 @@ internal sealed interface WireControl {
 
     @Serializable
     @SerialName("stopwatch")
-    data object Stopwatch : WireControl
+    data class Stopwatch(val millis: Boolean) : WireControl
+
+    /** Turns to a page, or does nothing when that page is gone. */
+    @Serializable
+    @SerialName("page")
+    data class Page(val page: Long? = null) : WireControl
 
     @Serializable
     @SerialName("button")
@@ -233,7 +247,7 @@ internal sealed interface WireState {
 
     @Serializable
     @SerialName("gauge")
-    data class Gauge(val fill: Float, val text: String) : WireState
+    data class Gauge(val fill: Float, val text: String, val second: Float? = null) : WireState
 
     @Serializable
     @SerialName("action")

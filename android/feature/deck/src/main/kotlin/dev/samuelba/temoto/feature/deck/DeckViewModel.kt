@@ -142,32 +142,34 @@ class DeckViewModel @Inject constructor(
             _state.update { now ->
                 val graphs = now.layout?.pages.orEmpty().filter { it.id == page }.flatMap { it.components }
                 val latest = graphs.mapNotNull { placed -> now.graphed(placed)?.let { placed.id to it } }
-                val history = latest.fold(now.history) { history, (id, fill) ->
-                    history + (id to (history[id].orEmpty() + fill).takeLast(SAMPLES))
+                val history = latest.fold(now.history) { history, (id, point) ->
+                    history + (id to (history[id].orEmpty() + point).takeLast(SAMPLES))
                 }
                 now.copy(history = history)
             }
         }
     }
 
-    private fun DeckUiState.graphed(placed: Placed): Float? = when (val control = placed.control) {
+    private fun DeckUiState.graphed(placed: Placed): GraphPoint? = when (val control = placed.control) {
         Control.Gauge(GaugeView.GRAPH) ->
-            (states[placed.id] as? ComponentState.Gauge)?.fill?.takeIf { isConnected }
-        is Control.PhoneBattery -> battery?.charge?.takeIf { control.view == GaugeView.GRAPH }
+            (states[placed.id] as? ComponentState.Gauge)?.takeIf { isConnected }?.let { GraphPoint(it.fill, it.second) }
+        is Control.PhoneBattery -> battery?.takeIf { control.view == GaugeView.GRAPH }?.let { GraphPoint(it.charge) }
         else -> null
     }
 
-    /** Rings from the end of a countdown until it is touched, or for a while. */
+    /** Rings from the end of a countdown until it is touched, or for a while, and lets the desktop know of it. */
     private suspend fun watchCountdowns() {
         val countdowns = deck.layout.map { layout ->
-            layout?.pages.orEmpty().flatMap { it.components }.mapNotNull { placed ->
+            layout?.pages?.flatMap { it.components }?.mapNotNull { placed ->
                 (placed.control as? Control.Countdown)?.let { placed.id to it.millis }
-            }.toMap()
+            }?.toMap()
         }.distinctUntilChanged()
         val ends = combine(countdowns, timers.runs) { all, runs ->
-            all.mapNotNull { (id, total) -> runs[id]?.endsAt(total) }
+            all?.mapNotNull { (id, total) -> runs[id]?.endsAt(total)?.let { id to it } }?.toMap()
         }.distinctUntilChanged()
-        ends.collectLatest { at ->
+        ends.collectLatest { byComponent ->
+            byComponent?.let(deck::follow)
+            val at = byComponent.orEmpty().values
             try {
                 while (true) {
                     val now = clock.now()

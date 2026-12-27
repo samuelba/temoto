@@ -1,6 +1,6 @@
 //! What plays, with its buttons: more of it as the tile grows.
 
-use iced::widget::{Column, Row, column, container, row};
+use iced::widget::{Column, Row, column, container, row, stack};
 use iced::{Alignment, Background, Border, Color, Element, Length};
 use temoto_ui::icon::Icon;
 
@@ -42,6 +42,9 @@ pub(super) fn media<'a, Message: 'a>(face: &Face<'_>) -> Element<'a, Message> {
             .align_y(Alignment::Center);
         return face.tile_on(content, background, 14.0);
     }
+    if width >= 260.0 && height >= 56.0 {
+        return in_a_row(face, background);
+    }
     if width >= 260.0 {
         let content = row![
             container(track(face, Alignment::Start)).width(Length::Fill),
@@ -54,6 +57,39 @@ pub(super) fn media<'a, Message: 'a>(face: &Face<'_>) -> Element<'a, Message> {
         );
     }
     face.tile(buttons(face, 44.0))
+}
+
+/// The cover in a single row, with the buttons beside the track or below it. Where there is no
+/// room for either, the cover is the button to play.
+fn in_a_row<'a, Message: 'a>(face: &Face<'_>, background: Background) -> Element<'a, Message> {
+    let side = (face.size.height - 16.0).min(96.0);
+    let is_long = face.size.width >= 340.0;
+    let is_stacked = !is_long && face.size.height >= 80.0;
+    let align = if is_stacked {
+        Alignment::Center
+    } else {
+        Alignment::Start
+    };
+    let track = container(track(face, align)).width(Length::Fill);
+    let content = if is_long {
+        row![cover_of(face, side), track, buttons(face, 44.0)]
+    } else if is_stacked {
+        let buttons = buttons(face, (face.size.height - 46.0).min(40.0));
+        let below = column![track.align_x(Alignment::Center), buttons];
+        row![cover_of(face, side), below.align_x(Alignment::Center)]
+    } else {
+        let around = |icon| round(face, icon, 44.0, face.foreground, None);
+        row![
+            stack![
+                cover_of(face, side),
+                container(play_button(face, side.min(44.0))).center(face.px(side)),
+            ],
+            track,
+            row![around(Icon::Previous), around(Icon::Next)],
+        ]
+    };
+    let content = content.spacing(face.px(8.0)).align_y(Alignment::Center);
+    face.tile_on(content, background, [0.0, 8.0])
 }
 
 fn glyph<'a, Message: 'a>(
@@ -110,25 +146,38 @@ fn track<'a, Message: 'a>(face: &Face<'_>, align: Alignment) -> Element<'a, Mess
     .into()
 }
 
-fn buttons<'a, Message: 'a>(face: &Face<'_>, side: f32) -> Element<'a, Message> {
-    let button = |icon, tint, fill: Option<Color>| {
-        let radius = face.px(side / 2.0);
-        container(glyph(face, icon, side * 0.45, tint))
-            .center(face.px(side))
-            .style(move |_| container::Style {
-                background: fill.map(Background::Color),
-                border: Border {
-                    radius: radius.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-    };
+fn round<'a, Message: 'a>(
+    face: &Face<'_>,
+    icon: Icon,
+    side: f32,
+    tint: Color,
+    fill: Option<Color>,
+) -> Element<'a, Message> {
+    let radius = face.px(side / 2.0);
+    container(glyph(face, icon, side * 0.45, tint))
+        .center(face.px(side))
+        .style(move |_| container::Style {
+            background: fill.map(Background::Color),
+            border: Border {
+                radius: radius.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn play_button<'a, Message: 'a>(face: &Face<'_>, side: f32) -> Element<'a, Message> {
     let palette = face.palette;
+    let fill = Some(palette.accent);
+    round(face, Icon::Play, side, palette.on_accent, fill)
+}
+
+fn buttons<'a, Message: 'a>(face: &Face<'_>, side: f32) -> Element<'a, Message> {
     row![
-        button(Icon::Previous, face.foreground, None),
-        button(Icon::Play, palette.on_accent, Some(palette.accent)),
-        button(Icon::Next, face.foreground, None),
+        round(face, Icon::Previous, side, face.foreground, None),
+        play_button(face, side),
+        round(face, Icon::Next, side, face.foreground, None),
     ]
     .spacing(face.px(6.0))
     .into()

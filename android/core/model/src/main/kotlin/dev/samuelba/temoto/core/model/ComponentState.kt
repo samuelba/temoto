@@ -13,7 +13,8 @@ sealed interface ComponentState {
         val canNext: Boolean,
     ) : ComponentState
 
-    data class Gauge(val fill: Float, val text: String) : ComponentState
+    /** Some measure two things at once, such as memory and swap; [second] is how full the other one is. */
+    data class Gauge(val fill: Float, val text: String, val second: Float? = null) : ComponentState
 
     data class Action(val status: ActionStatus) : ComponentState
 

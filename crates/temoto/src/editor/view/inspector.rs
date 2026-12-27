@@ -3,7 +3,8 @@
 use iced::widget::{Column, Row, button, column, container, row, text};
 use iced::{Alignment, Color, Element, Font, Length};
 use temoto_deck::{
-    Component, IconSource, Kind, MAX_TEXT, Metric, MetricView, Rgb, Style, VolumeControl,
+    Component, IconSource, Kind, MAX_TEXT, Metric, MetricView, PageId, Rgb, Shell, Style,
+    VolumeControl,
 };
 use temoto_ui::color_picker::color_picker;
 use temoto_ui::hsv::Hsv;
@@ -12,7 +13,7 @@ use temoto_ui::widget::{ghost, pill, secondary_button, small_icon_button};
 use temoto_ui::{radius, readable_on, space};
 
 use crate::editor::app::{App, Message};
-use crate::editor::draft::{Edit, Field};
+use crate::editor::draft::{Draft, Edit, Field};
 use crate::editor::editing::color_in;
 use crate::editor::tile::{color, duration, phone_palette};
 use crate::editor::{catalog, style};
@@ -28,6 +29,23 @@ const VIEWS: [(MetricView, &str); 3] = [
     (MetricView::Bar, "Bar"),
     (MetricView::Graph, "Graph"),
 ];
+const SHELLS: [(Shell, &str, &str); 3] = [
+    (
+        Shell::Plain,
+        "Plain",
+        "Runs in sh, which does not read your .bashrc.",
+    ),
+    (
+        Shell::Own,
+        "Your shell",
+        "Runs in your own shell with its settings, such as aliases from .bashrc.",
+    ),
+    (
+        Shell::Terminal,
+        "Terminal",
+        "Opens a terminal with your own shell, which stays open until you press Enter.",
+    ),
+];
 const TIMES: [(u32, &str); 5] = [
     (60, "1"),
     (300, "5"),
@@ -41,6 +59,15 @@ const LAST_USED: &str = "The one used last";
 struct MetricChoice(Metric, String);
 
 impl std::fmt::Display for MetricChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.1)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PageChoice(PageId, String);
+
+impl std::fmt::Display for PageChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.1)
     }
@@ -113,7 +140,18 @@ impl App {
                 });
                 style::field("Control", Row::from_iter(pills), palette).into()
             }
-            Kind::Microphone | Kind::Stopwatch => return None,
+            Kind::Microphone => return None,
+            Kind::Stopwatch | Kind::PreciseStopwatch => {
+                let is_precise = component.kind == Kind::PreciseStopwatch;
+                style::switch("Show milliseconds", is_precise, palette, move |precise| {
+                    set(if precise {
+                        Kind::PreciseStopwatch
+                    } else {
+                        Kind::Stopwatch
+                    })
+                })
+            }
+            Kind::Page { page } => self.page_view(component, *page),
             Kind::Media { player } => self.player_view(component, player.as_ref()),
             Kind::Clock { seconds, date } => {
                 let (seconds, date) = (*seconds, *date);
@@ -128,7 +166,11 @@ impl App {
                 .spacing(space::S)
                 .into()
             }
-            Kind::Countdown { seconds } => self.countdown_view(component, *seconds),
+            Kind::Countdown {
+                seconds,
+                notify,
+                sound,
+            } => self.countdown_view(component, *seconds, *notify, *sound),
             Kind::App { id } => {
                 let name = match id.as_str() {
                     "" => "Choose an app…".to_owned(),
@@ -137,32 +179,87 @@ impl App {
                 let choose = secondary_button(name, palette, Message::ChooseApp(component.id));
                 style::field("Starts", choose, palette).into()
             }
-            Kind::Command { script, confirm } => {
-                let (script, confirm) = (script.clone(), *confirm);
-                let field = Field::Script(component.id);
-                let command = style::input(
-                    "notify-send Hello",
-                    &script,
-                    false,
-                    palette,
-                    move |script| {
-                        let kind = Kind::Command { script, confirm };
-                        change(with_kind(component, kind), Some(field))
-                    },
-                )
-                .font(Font::MONOSPACE);
-                let ask = style::switch("Ask before running it", confirm, palette, {
-                    move |confirm| {
-                        let script = script.clone();
-                        set(Kind::Command { script, confirm })
-                    }
-                });
-                column![style::field("Runs in a shell", command, palette), ask]
-                    .spacing(space::M)
-                    .into()
-            }
+            Kind::Command {
+                script,
+                confirm,
+                shell,
+            } => self.command_view(component, script, *confirm, *shell),
             Kind::System { metric, view } => self.metric_view(component, metric, *view),
         })
+    }
+
+    fn command_view<'a>(
+        &'a self,
+        component: &'a Component,
+        script: &'a str,
+        confirm: bool,
+        shell: Shell,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        let kind = move |script: String, confirm, shell| {
+            let kind = Kind::Command {
+                script,
+                confirm,
+                shell,
+            };
+            with_kind(component, kind)
+        };
+        let field = Field::Script(component.id);
+        let command = style::input("notify-send Hello", script, false, palette, move |script| {
+            change(kind(script, confirm, shell), Some(field))
+        })
+        .font(Font::MONOSPACE);
+        let pills = SHELLS.map(|(each, name, _)| {
+            let choose = change(kind(script.to_owned(), confirm, each), None);
+            pill(name, each == shell, palette, choose)
+        });
+        let hint = SHELLS.iter().find(|(each, ..)| *each == shell);
+        let ask = style::switch("Ask before running it", confirm, palette, move |confirm| {
+            change(kind(script.to_owned(), confirm, shell), None)
+        });
+        column![
+            style::field("Command", command, palette),
+            style::field("Runs in", Row::from_iter(pills), palette)
+                .push(hint.map(|(.., hint)| style::note(*hint, palette))),
+            ask,
+        ]
+        .spacing(space::M)
+        .into()
+    }
+
+    fn page_view<'a>(
+        &'a self,
+        component: &'a Component,
+        chosen: Option<PageId>,
+    ) -> Element<'a, Message> {
+        let pages: Vec<PageChoice> = self
+            .draft
+            .iter()
+            .flat_map(|draft| {
+                let profile = draft.profile();
+                let pages = profile.pages.iter();
+                pages.filter_map(|page| Some(PageChoice(page.id, profile.page_name(page.id)?)))
+            })
+            .collect();
+        let is_elsewhere = chosen.is_some_and(|chosen| {
+            let deck = self.draft.as_ref().map(Draft::deck);
+            let mut profiles = deck.iter().flat_map(|deck| &deck.profiles);
+            pages.iter().all(|page| page.0 != chosen)
+                && profiles.any(|profile| profile.page(chosen).is_some())
+        });
+        let chosen = pages.iter().find(|page| Some(page.0) == chosen).cloned();
+        let list = style::choice(pages, chosen, "Choose a page", self.palette, |page| {
+            let page = Some(page.0);
+            change(with_kind(component, Kind::Page { page }), None)
+        });
+        let note = is_elsewhere.then(|| {
+            let text = "It goes to a page of another profile. Make a new button for this one.";
+            style::note(text, self.palette)
+        });
+        column![style::field("Goes to", list, self.palette)]
+            .push(note)
+            .spacing(space::S)
+            .into()
     }
 
     fn player_view<'a>(
@@ -192,6 +289,8 @@ impl App {
         &'a self,
         component: &'a Component,
         seconds: u32,
+        notify: bool,
+        sound: bool,
     ) -> Element<'a, Message> {
         let palette = self.palette;
         let field = Field::Seconds(component.id);
@@ -202,8 +301,20 @@ impl App {
         let input = style::input("5:00", &shown, is_wrong, palette, move |text| {
             Message::Typed(field, text)
         });
+        let set = move |notify, sound| {
+            let kind = Kind::Countdown {
+                seconds,
+                notify,
+                sound,
+            };
+            change(with_kind(component, kind), None)
+        };
         let quick = TIMES.map(|(each, name)| {
-            let kind = Kind::Countdown { seconds: each };
+            let kind = Kind::Countdown {
+                seconds: each,
+                notify,
+                sound,
+            };
             pill(
                 name,
                 each == seconds,
@@ -218,6 +329,19 @@ impl App {
                 style::note("min", palette)
             ]
             .align_y(Alignment::Center),
+            style::field(
+                "When it ends, this computer",
+                column![
+                    style::switch("Shows a message", notify, palette, move |notify| set(
+                        notify, sound
+                    )),
+                    style::switch("Plays a sound", sound, palette, move |sound| set(
+                        notify, sound
+                    )),
+                ]
+                .spacing(space::S),
+                palette
+            ),
         ]
         .spacing(space::S)
         .into()
@@ -265,6 +389,8 @@ impl App {
             Metric::Cpu,
             Metric::CpuTemperature,
             Metric::Memory,
+            Metric::Swap,
+            Metric::MemoryAndSwap,
             Metric::Gpu,
             Metric::GpuMemory,
             Metric::GpuTemperature,
@@ -296,7 +422,11 @@ impl App {
         }
         let palette = self.palette;
         let label = &component.style;
-        let usual = catalog::label(&component.kind, |id| self.pictures.app_name(id));
+        let usual = catalog::label(
+            &component.kind,
+            |id| self.pictures.app_name(id),
+            |page| self.draft.as_ref()?.profile().page_name(page),
+        );
         let input = style::input(
             usual.as_deref().unwrap_or("None"),
             label.label.as_deref().unwrap_or_default(),

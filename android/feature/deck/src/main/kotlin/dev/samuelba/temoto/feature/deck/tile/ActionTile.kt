@@ -9,6 +9,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -49,5 +50,18 @@ internal fun ActionTile(face: TileFace, state: ComponentState.Action?, onTap: ()
                 palette.onAccent,
             )
         }
+    }
+}
+
+/** Turns to another page of the deck, for which it needs no computer. [onTap] is missing when that page is gone. */
+@Composable
+internal fun PageTile(face: TileFace, onTap: (() -> Unit)?, modifier: Modifier) {
+    val action = TileAction(
+        name = face.label ?: stringResource(R.string.tile_page),
+        state = if (onTap == null) stringResource(R.string.tile_page_gone) else null,
+        isEnabled = onTap != null,
+    ) { onTap?.invoke() }
+    Tile(face, action, if (onTap == null) modifier.alpha(0.45f) else modifier) {
+        PictureAndText(face) { side -> FaceIcon(face, side) }
     }
 }

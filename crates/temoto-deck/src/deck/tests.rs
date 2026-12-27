@@ -1,5 +1,5 @@
 use super::*;
-use crate::component::VolumeControl;
+use crate::component::{Shell, VolumeControl};
 
 struct Fixture {
     deck: Deck,
@@ -361,4 +361,33 @@ fn turning_a_profile_loses_nothing_and_can_be_turned_back() {
         [Area::new(0, 0, 2, 1), Area::new(5, 1, 1, 3)]
     );
     assert_eq!(turned.turn(profile, Orientation::Portrait).unwrap(), deck);
+}
+
+#[test]
+fn a_page_without_a_name_is_called_by_its_number() {
+    let Fixture {
+        deck,
+        profile,
+        page,
+        ..
+    } = fixture();
+    let (deck, second) = deck.add_page(profile, "").unwrap();
+    let deck = deck.rename_page(profile, page, "Home").unwrap();
+    let name = |id| deck.profiles[0].page_name(id);
+    assert_eq!(name(page).as_deref(), Some("Home"));
+    assert_eq!(name(second).as_deref(), Some("Page 2"));
+    assert_eq!(name(PageId(999)), None);
+}
+
+#[test]
+fn components_saved_before_they_had_options_still_load() {
+    let read = |text: &str| ron::from_str::<Kind>(text).unwrap();
+    assert_eq!(read("Stopwatch"), Kind::Stopwatch);
+    assert_eq!(read("Countdown(seconds: 300)"), Kind::countdown(300));
+    let command = Kind::Command {
+        script: "true".into(),
+        confirm: true,
+        shell: Shell::Plain,
+    };
+    assert_eq!(read(r#"Command(script: "true", confirm: true)"#), command);
 }

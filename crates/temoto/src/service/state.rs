@@ -41,11 +41,14 @@ impl World {
             }
             | Kind::Clock { .. }
             | Kind::Countdown { .. }
-            | Kind::Stopwatch => return None,
+            | Kind::Stopwatch
+            | Kind::PreciseStopwatch
+            | Kind::Page { .. } => return None,
             Kind::System { metric, .. } => match self.readings.get(metric)? {
                 Some(reading) => State::Gauge {
                     fill: reading.fill.into(),
                     text: reading.text.clone(),
+                    second: reading.second.map(Into::into),
                 },
                 None => State::Unavailable,
             },
@@ -218,6 +221,7 @@ mod tests {
         let shown = State::Gauge {
             fill: 0.42.into(),
             text: "42 %".into(),
+            second: None,
         };
         assert_eq!(world.state(component), Some(shown));
     }

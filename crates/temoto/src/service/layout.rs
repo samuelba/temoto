@@ -1,7 +1,8 @@
 //! Turns a profile of the deck into what a phone draws. What a component runs stays here.
 
 use temoto_deck::{
-    Component, Deck, IconSource, Kind, Metric, MetricView, Orientation, Profile, Rgb, VolumeControl,
+    Component, Deck, IconSource, Kind, Metric, MetricView, Orientation, PageId, Profile, Rgb,
+    VolumeControl,
 };
 use temoto_protocol as protocol;
 
@@ -32,8 +33,8 @@ pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::L
                         width: area.width,
                         height: area.height,
                     },
-                    control: control(&component.kind),
-                    face: face(component, looks),
+                    control: control(&component.kind, profile),
+                    face: face(component, profile, looks),
                 })
             })
             .collect(),
@@ -51,7 +52,7 @@ pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::L
     }
 }
 
-fn control(kind: &Kind) -> protocol::Control {
+fn control(kind: &Kind, profile: &Profile) -> protocol::Control {
     match kind {
         Kind::Volume(control) => protocol::Control::Volume {
             control: match control {
@@ -67,8 +68,14 @@ fn control(kind: &Kind) -> protocol::Control {
             seconds: *seconds,
             date: *date,
         },
-        Kind::Countdown { seconds } => protocol::Control::Countdown { seconds: *seconds },
-        Kind::Stopwatch => protocol::Control::Stopwatch,
+        Kind::Countdown { seconds, .. } => protocol::Control::Countdown { seconds: *seconds },
+        Kind::Stopwatch => protocol::Control::Stopwatch { millis: false },
+        Kind::PreciseStopwatch => protocol::Control::Stopwatch { millis: true },
+        Kind::Page { page } => protocol::Control::Page {
+            page: page
+                .filter(|page| profile.page(*page).is_some())
+                .map(|page| page.0),
+        },
         Kind::App { .. } => protocol::Control::Button { confirm: false },
         Kind::Command { confirm, .. } => protocol::Control::Button { confirm: *confirm },
         Kind::System { metric, view } => {
@@ -86,12 +93,15 @@ fn control(kind: &Kind) -> protocol::Control {
     }
 }
 
-fn face(component: &Component, looks: &impl Looks) -> protocol::Face {
+fn face(component: &Component, profile: &Profile, looks: &impl Looks) -> protocol::Face {
     let style = &component.style;
     let label = style
         .label
         .clone()
-        .or_else(|| usual_label(&component.kind, |id| looks.app_name(id)))
+        .or_else(|| {
+            let page_name = |page| profile.page_name(page);
+            usual_label(&component.kind, |id| looks.app_name(id), page_name)
+        })
         .filter(|label| !style.hide_label && !label.is_empty());
     let usual = usual_icon(&component.kind);
     let icon = style
@@ -107,12 +117,19 @@ fn face(component: &Component, looks: &impl Looks) -> protocol::Face {
     }
 }
 
-pub fn usual_label(kind: &Kind, app_name: impl Fn(&str) -> Option<String>) -> Option<String> {
+pub fn usual_label(
+    kind: &Kind,
+    app_name: impl Fn(&str) -> Option<String>,
+    page_name: impl Fn(PageId) -> Option<String>,
+) -> Option<String> {
     let label = match kind {
+        Kind::Page { page } => return page_name((*page)?),
         Kind::App { id } => return Some(app_name(id).unwrap_or_else(|| id.clone())),
         Kind::System { metric, .. } => match metric {
             Metric::Cpu | Metric::CpuTemperature => "CPU",
             Metric::Memory => "RAM",
+            Metric::Swap => "Swap",
+            Metric::MemoryAndSwap => "RAM + swap",
             Metric::Gpu | Metric::GpuTemperature => "GPU",
             Metric::GpuMemory => "VRAM",
             Metric::Battery => "Battery",
@@ -134,13 +151,15 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
         Kind::Microphone => "mic",
         Kind::Media { .. } => "eighth-notes",
         Kind::Countdown { .. } => "hourglass",
-        Kind::Stopwatch => "timer",
+        Kind::Stopwatch | Kind::PreciseStopwatch => "timer",
+        Kind::Page { .. } => "layers",
         Kind::Command { .. } => "terminal",
         Kind::Clock { .. } => return None,
         Kind::System { metric, .. } => match metric {
             Metric::Cpu => "cpu",
             Metric::CpuTemperature | Metric::GpuTemperature => "thermometer",
-            Metric::Memory | Metric::GpuMemory => "memory-stick",
+            Metric::Memory | Metric::MemoryAndSwap | Metric::GpuMemory => "memory-stick",
+            Metric::Swap => "hard-drive",
             Metric::Gpu => "gpu",
             Metric::Battery => "battery",
             Metric::DeviceBattery(_) => "bluetooth",
@@ -152,7 +171,7 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
 
 #[cfg(test)]
 mod tests {
-    use temoto_deck::{Area, Grid, Style};
+    use temoto_deck::{Area, Grid, Shell, Style};
     use temoto_protocol::{Control, Hex};
 
     use super::*;
@@ -197,6 +216,7 @@ mod tests {
         let kind = Kind::Command {
             script: "reboot now".into(),
             confirm: true,
+            shell: Shell::Plain,
         };
         let placed = shown(kind, Style::default());
         assert_eq!(placed.control, Control::Button { confirm: true });
@@ -236,11 +256,33 @@ mod tests {
     }
 
     #[test]
+    fn a_page_is_only_turned_to_where_there_is_one() {
+        let first = temoto_deck::Deck::new("", Grid::new(1, 1).unwrap(), Orientation::Portrait);
+        let first = first.unwrap().0.profiles[0].pages[0].id;
+        let to = |page| shown(Kind::Page { page }, Style::default());
+        let placed = to(Some(first));
+        assert_eq!(
+            placed.control,
+            Control::Page {
+                page: Some(first.0)
+            }
+        );
+        assert_eq!(placed.face.label.as_deref(), Some("Page 1"));
+        for page in [None, Some(PageId(999))] {
+            let placed = to(page);
+            assert_eq!(placed.control, Control::Page { page: None });
+            assert_eq!(placed.face.label, None);
+        }
+    }
+
+    #[test]
     fn every_kind_has_an_icon_that_exists() {
         let metrics = [
             Metric::Cpu,
             Metric::CpuTemperature,
             Metric::Memory,
+            Metric::Swap,
+            Metric::MemoryAndSwap,
             Metric::Gpu,
             Metric::GpuMemory,
             Metric::GpuTemperature,
@@ -262,8 +304,10 @@ mod tests {
         let others = [
             Kind::Microphone,
             Kind::Media { player: None },
-            Kind::Countdown { seconds: 60 },
+            Kind::countdown(60),
             Kind::Stopwatch,
+            Kind::PreciseStopwatch,
+            Kind::Page { page: None },
             Kind::App { id: String::new() },
         ];
         for kind in system.into_iter().chain(volume).chain(others) {

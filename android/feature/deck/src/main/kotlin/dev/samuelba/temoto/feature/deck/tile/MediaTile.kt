@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +81,7 @@ internal fun MediaTile(
                     Buttons(media, onGesture, 48.dp, face.foreground)
                 }
             }
+            width >= 260.dp && height >= 56.dp -> SingleRow(face, media, cover, onGesture)
             width >= 260.dp -> Row(
                 Modifier.fillMaxSize().padding(start = 14.dp, end = 6.dp),
                 Arrangement.spacedBy(8.dp),
@@ -89,6 +91,46 @@ internal fun MediaTile(
                 Buttons(media, onGesture, 44.dp, face.foreground)
             }
             else -> Buttons(media, onGesture, 44.dp, face.foreground)
+        }
+    }
+}
+
+/** The buttons are beside the track or below it. Where there is no room for either, the cover plays and pauses. */
+@Composable
+private fun SingleRow(
+    face: TileFace,
+    media: ComponentState.Media?,
+    cover: ImageBitmap?,
+    onGesture: (Gesture) -> Unit,
+) {
+    val side = minOf(face.size.height - 16.dp, 96.dp)
+    val isLong = face.size.width >= 340.dp
+    val trackHeight = 46.dp * LocalDensity.current.fontScale
+    val isStacked = !isLong && face.size.height >= trackHeight + 34.dp
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = 8.dp),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(side), Alignment.Center) {
+            Cover(face, cover, Modifier.fillMaxSize(), hasIcon = isLong || isStacked)
+            if (!isLong && !isStacked) PlayButton(media, onGesture, minOf(side, 44.dp), face.foreground)
+        }
+        if (isStacked) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Track(face, media, TextAlign.Center, Modifier.fillMaxWidth())
+                Buttons(media, onGesture, minOf(face.size.height - trackHeight, 40.dp), face.foreground)
+            }
+            return@Row
+        }
+        Track(face, media, TextAlign.Start, Modifier.weight(1f))
+        if (isLong) {
+            Buttons(media, onGesture, 44.dp, face.foreground)
+        } else {
+            Row {
+                PreviousButton(media, onGesture, 44.dp, face.foreground)
+                NextButton(media, onGesture, 44.dp, face.foreground)
+            }
         }
     }
 }
@@ -113,13 +155,13 @@ private fun PlayTile(
 }
 
 @Composable
-private fun Cover(face: TileFace, cover: ImageBitmap?, modifier: Modifier) {
+private fun Cover(face: TileFace, cover: ImageBitmap?, modifier: Modifier, hasIcon: Boolean = true) {
     val shape = RoundedCornerShape(10.dp)
     if (cover != null) {
         Image(cover, null, modifier.clip(shape), contentScale = ContentScale.Crop)
     } else {
         Box(modifier.background(face.foreground.copy(alpha = 0.06f), shape), Alignment.Center) {
-            FaceIcon(face, 32.dp, face.quiet)
+            if (hasIcon) FaceIcon(face, 32.dp, face.quiet)
         }
     }
 }
@@ -153,24 +195,37 @@ private fun Track(face: TileFace, media: ComponentState.Media?, align: TextAlign
 
 @Composable
 private fun Buttons(media: ComponentState.Media?, onGesture: (Gesture) -> Unit, side: Dp, color: Color) {
-    val palette = LocalPalette.current
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        MediaButton(Design.drawable.ic_skip_back, R.string.tile_previous, side, color, media?.canPrevious == true) {
-            onGesture(Gesture.Previous)
-        }
-        val isPlaying = media?.isPlaying == true
-        MediaButton(
-            if (isPlaying) Design.drawable.ic_pause else Design.drawable.ic_play,
-            if (isPlaying) R.string.tile_pause else R.string.tile_play,
-            side,
-            if (media == null) color else palette.onAccent,
-            isEnabled = media != null,
-            Modifier.background(if (media == null) color.copy(alpha = 0.06f) else palette.accent, CircleShape),
-        ) { onGesture(Gesture.PlayPause) }
-        MediaButton(Design.drawable.ic_skip_forward, R.string.tile_next, side, color, media?.canNext == true) {
-            onGesture(Gesture.Next)
-        }
+        PreviousButton(media, onGesture, side, color)
+        PlayButton(media, onGesture, side, color)
+        NextButton(media, onGesture, side, color)
     }
+}
+
+@Composable
+private fun PreviousButton(media: ComponentState.Media?, onGesture: (Gesture) -> Unit, side: Dp, color: Color) =
+    MediaButton(Design.drawable.ic_skip_back, R.string.tile_previous, side, color, media?.canPrevious == true) {
+        onGesture(Gesture.Previous)
+    }
+
+@Composable
+private fun NextButton(media: ComponentState.Media?, onGesture: (Gesture) -> Unit, side: Dp, color: Color) =
+    MediaButton(Design.drawable.ic_skip_forward, R.string.tile_next, side, color, media?.canNext == true) {
+        onGesture(Gesture.Next)
+    }
+
+@Composable
+private fun PlayButton(media: ComponentState.Media?, onGesture: (Gesture) -> Unit, side: Dp, color: Color) {
+    val palette = LocalPalette.current
+    val isPlaying = media?.isPlaying == true
+    MediaButton(
+        if (isPlaying) Design.drawable.ic_pause else Design.drawable.ic_play,
+        if (isPlaying) R.string.tile_pause else R.string.tile_play,
+        side,
+        if (media == null) color else palette.onAccent,
+        isEnabled = media != null,
+        Modifier.background(if (media == null) color.copy(alpha = 0.06f) else palette.accent, CircleShape),
+    ) { onGesture(Gesture.PlayPause) }
 }
 
 @Composable

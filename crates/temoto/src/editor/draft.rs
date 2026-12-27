@@ -217,6 +217,7 @@ impl Draft {
         let stay = |deck: Deck| (deck, self.place, None);
         Ok(match edit {
             Edit::Create(kind, area) => {
+                let kind = self.with_other_page(kind);
                 let (deck, id) = deck.add_component(kind, Style::default())?;
                 self.with_placed(&deck, id, area)?
             }
@@ -282,6 +283,16 @@ impl Draft {
             Edit::Turn(orientation) => stay(deck.turn(profile, orientation)?),
             Edit::SetTheme(theme, _) => stay(deck.set_theme(profile, theme)?),
         })
+    }
+
+    /// Lets a new button go to a page right away, if there is another one than this.
+    fn with_other_page(&self, kind: Kind) -> Kind {
+        let Kind::Page { page: None } = kind else {
+            return kind;
+        };
+        let mut pages = self.profile().pages.iter().map(|page| page.id);
+        let page = pages.find(|page| *page != self.place.page);
+        Kind::Page { page }
     }
 
     pub fn page_index(&self) -> usize {

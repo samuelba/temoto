@@ -25,14 +25,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.GaugeView
+import dev.samuelba.temoto.feature.deck.GraphPoint
 
 /** As many points as a graph has when it is full. */
 internal const val GRAPH_POINTS = 60
@@ -42,13 +45,27 @@ internal fun GaugeTile(
     face: TileFace,
     gauge: ComponentState.Gauge?,
     view: GaugeView,
-    history: List<Float>,
+    history: List<GraphPoint>,
     modifier: Modifier,
 ) {
     val text = gauge?.text ?: "–"
     val accent = LocalPalette.current.accent
-    Tile(face, action = null, modifier.semantics(mergeDescendants = true) { }) {
+    val isDouble = gauge?.second != null
+    val fitsOneLine = face.size.width >= if (isDouble) 250.dp else 160.dp
+    val said = modifier.clearAndSetSemantics {
+        contentDescription = listOfNotNull(face.label, text).joinToString(", ")
+    }
+    Tile(face, action = null, said) {
         when {
+            view == GaugeView.VALUE && face.isWide && isDouble && !fitsOneLine -> Column(
+                Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                Arrangement.Center,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Name(face)
+                }
+                FittingText(text, face.foreground, max = 18.sp, style = MaterialTheme.typography.titleLarge)
+            }
             view == GaugeView.VALUE && face.isWide -> Row(
                 Modifier.fillMaxSize().padding(horizontal = 14.dp),
                 Arrangement.spacedBy(10.dp),
@@ -57,25 +74,42 @@ internal fun GaugeTile(
                 Name(face)
                 FittingText(text, face.foreground, max = 28.sp, style = MaterialTheme.typography.titleLarge)
             }
-            view == GaugeView.VALUE -> PictureAndText(face, text, face.label) { side -> FaceIcon(face, side) }
+            // Two lines of numbers need more height, so the unit is left out.
+            view == GaugeView.VALUE && isDouble && face.size.height < 96.dp -> Column(
+                Modifier.fillMaxSize().padding(6.dp),
+                Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                Alignment.CenterHorizontally,
+            ) {
+                if (face.size.height >= 64.dp) FaceIcon(face, face.shortSide * 0.36f)
+                FittingText(
+                    text.substringBeforeLast(' '),
+                    face.foreground,
+                    min = 8.sp,
+                    max = 14.sp,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            view == GaugeView.VALUE -> PictureAndText(face, text, face.label.takeUnless { isDouble }) { side -> FaceIcon(face, side) }
             else -> Column(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(8.dp)) {
-                Box(if (view == GaugeView.BAR) Modifier.weight(1f) else Modifier, Alignment.CenterStart) { Head(face, text) }
+                Box(if (view == GaugeView.BAR) Modifier.weight(1f) else Modifier, Alignment.CenterStart) { Head(face, text, fitsOneLine, isDouble) }
                 if (view == GaugeView.BAR) {
-                    Bar(gauge?.fill ?: 0f, accent, face.foreground)
+                    Bars(face, gauge, accent, fitsOneLine)
                 } else {
-                    Graph(history, accent, face.foreground, Modifier.weight(1f).fillMaxWidth())
+                    Graph(history, accent, face, Modifier.weight(1f).fillMaxWidth())
                 }
             }
         }
     }
 }
 
-private val TileFace.fitsOneLine get() = size.width >= 160.dp
-
-/** The label beside the value, or above it where there is little room. */
+/** The label beside the value, or above it where there is little room, or none where there is even less. */
 @Composable
-private fun Head(face: TileFace, value: String) {
-    if (face.fitsOneLine || face.label == null) {
+private fun Head(face: TileFace, value: String, fitsOneLine: Boolean, isDouble: Boolean) {
+    if (!fitsOneLine && face.size.height < 88.dp) {
+        FittingText(value, face.foreground, min = 8.sp, max = 16.sp, style = MaterialTheme.typography.titleMedium)
+    } else if (isDouble && face.size.width < 130.dp) {
+        Text(value, color = face.foreground, style = MaterialTheme.typography.labelLarge, maxLines = 2)
+    } else if (fitsOneLine || face.label == null) {
         Row(Modifier.height(24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Name(face)
             Value(value, face.foreground)
@@ -108,9 +142,24 @@ private fun RowScope.Name(face: TileFace) {
 }
 
 @Composable
-private fun Bar(fill: Float, color: Color, track: Color) {
+private fun Bars(face: TileFace, gauge: ComponentState.Gauge?, color: Color, fitsOneLine: Boolean) {
+    val fill = gauge?.fill ?: 0f
+    val second = gauge?.second
+    if (second == null) {
+        Bar(fill, color, face.foreground, 8.dp)
+        return
+    }
+    val (height, gap) = if (fitsOneLine) 6.dp to 4.dp else 3.dp to 2.dp
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        Bar(fill, color, face.foreground, height)
+        Bar(second, face.quiet, face.foreground, height)
+    }
+}
+
+@Composable
+private fun Bar(fill: Float, color: Color, track: Color, height: Dp) {
     val shown by animateFloatAsState(fill, label = "fill")
-    Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(height)) {
         val round = CornerRadius(size.height / 2)
         drawRoundRect(track.copy(alpha = 0.12f), cornerRadius = round)
         val length = (size.width * shown).coerceAtLeast(size.height)
@@ -120,19 +169,23 @@ private fun Bar(fill: Float, color: Color, track: Color) {
 
 /** The latest value is at the right edge; the scale always goes from nothing to full. */
 @Composable
-private fun Graph(history: List<Float>, color: Color, grid: Color, modifier: Modifier) {
+private fun Graph(history: List<GraphPoint>, color: Color, face: TileFace, modifier: Modifier) {
     Canvas(modifier) {
         val base = size.height - 1.dp.toPx()
-        drawLine(grid.copy(alpha = 0.12f), start = center.copy(x = 0f, y = base), end = center.copy(x = size.width, y = base))
+        drawLine(face.foreground.copy(alpha = 0.12f), start = center.copy(x = 0f, y = base), end = center.copy(x = size.width, y = base))
         if (history.size < 2) return@Canvas
         val step = size.width / (GRAPH_POINTS - 1)
         val first = size.width - step * (history.size - 1)
-        val line = Path()
-        history.forEachIndexed { index, value ->
-            val x = first + step * index
-            val y = base - (base - 2.dp.toPx()) * value
-            if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
+        fun lineOf(value: (GraphPoint) -> Float?) = Path().apply {
+            var isDrawing = false
+            history.forEachIndexed { index, point ->
+                val x = first + step * index
+                val y = value(point)?.let { base - (base - 2.dp.toPx()) * it }
+                if (y != null) if (isDrawing) lineTo(x, y) else moveTo(x, y)
+                isDrawing = y != null
+            }
         }
+        val line = lineOf(GraphPoint::fill)
         val area = Path().apply {
             addPath(line)
             lineTo(size.width, base)
@@ -140,6 +193,8 @@ private fun Graph(history: List<Float>, color: Color, grid: Color, modifier: Mod
             close()
         }
         drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.35f), color.copy(alpha = 0.03f))))
-        drawPath(line, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawPath(lineOf(GraphPoint::second), face.quiet, style = stroke)
+        drawPath(line, color, style = stroke)
     }
 }
