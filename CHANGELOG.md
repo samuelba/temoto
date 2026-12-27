@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/samuelba/temoto/compare/v0.3.0...v0.3.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* show the app icon in the tray ([1b54f66](https://github.com/samuelba/temoto/commit/1b54f6631ea9ecb4052a8a28d525cc03fee69846))
+* show the app icon in the tray ([8254d12](https://github.com/samuelba/temoto/commit/8254d12890ca2e7b34703b93c9eadb730685cdaf))
+
 ## [0.3.0](https://github.com/samuelba/temoto/compare/v0.2.0...v0.3.0) (2026-12-27)
 
 
