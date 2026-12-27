@@ -5,6 +5,7 @@ import app.cash.turbine.test
 import dev.samuelba.temoto.core.domain.Clock
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.CountdownEnd
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.LinkStatus
@@ -130,7 +131,7 @@ class DeckViewModelTest {
     fun `the desktop knows when countdowns end`() = test { viewModel ->
         viewModel.onEvent(DeckEvent.TimerToggled(countdown))
         runCurrent()
-        assertEquals(mapOf(countdown.id to 10_000L), deck.countdowns)
+        assertEquals(mapOf(countdown.id to CountdownEnd(10_000, seconds = 10)), deck.countdowns)
         advanceTimeBy(4_000)
         viewModel.onEvent(DeckEvent.TimerToggled(countdown))
         runCurrent()
@@ -141,6 +142,68 @@ class DeckViewModelTest {
         viewModel.onEvent(DeckEvent.TimerToggled(countdown))
         runCurrent()
         assertTrue(deck.countdowns.isEmpty())
+    }
+
+    private val DeckViewModel.countdown get() = state.value.layout?.pages?.first()?.components?.get(2)?.control
+
+    @Test
+    fun `a countdown runs for the time that was chosen on the phone`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.TimeAsked(countdown))
+        assertEquals(countdown, viewModel.state.value.timed)
+        viewModel.onEvent(DeckEvent.TimeChosen(20))
+        runCurrent()
+        assertNull(viewModel.state.value.timing)
+        assertEquals(Control.Countdown(20, usual = 10), viewModel.countdown)
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown.copy(control = checkNotNull(viewModel.countdown))))
+        advanceTimeBy(19_900)
+        assertEquals(mapOf(countdown.id to CountdownEnd(20_000, seconds = 20)), deck.countdowns)
+        assertFalse(alarm.isRinging)
+        advanceTimeBy(200)
+        assertTrue(alarm.isRinging)
+    }
+
+    @Test
+    fun `the time of the desktop counts again when either side says so`() = test { viewModel ->
+        fun choose(seconds: Long) {
+            viewModel.onEvent(DeckEvent.TimeAsked(countdown))
+            viewModel.onEvent(DeckEvent.TimeChosen(seconds))
+            runCurrent()
+        }
+        choose(20)
+        choose(10)
+        assertEquals(countdown.control, viewModel.countdown)
+        assertTrue(timers.times.value.isEmpty())
+        choose(20)
+        deck.layout.value = layout(command, app, placed(3, Control.Countdown(seconds = 30)))
+        runCurrent()
+        assertEquals(Control.Countdown(30), viewModel.countdown)
+        deck.layout.value = layout(command, app, countdown)
+        runCurrent()
+        assertEquals("not the one from before", countdown.control, viewModel.countdown)
+    }
+
+    @Test
+    fun `the time is chosen instead of what the desktop says by then`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.TimeAsked(countdown))
+        deck.layout.value = layout(command, app, placed(3, Control.Countdown(seconds = 30)))
+        runCurrent()
+        viewModel.onEvent(DeckEvent.TimeChosen(20))
+        runCurrent()
+        assertEquals(Control.Countdown(20, usual = 30), viewModel.countdown)
+        viewModel.onEvent(DeckEvent.TimeAsked(countdown))
+        deck.layout.value = layout(command, app)
+        runCurrent()
+        assertNull("it is gone", viewModel.state.value.timed)
+    }
+
+    @Test
+    fun `no time is chosen without asking`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.TimeChosen(20))
+        viewModel.onEvent(DeckEvent.TimeAsked(countdown))
+        viewModel.onEvent(DeckEvent.Dismissed)
+        viewModel.onEvent(DeckEvent.TimeChosen(20))
+        runCurrent()
+        assertTrue(timers.times.value.isEmpty())
     }
 
     @Test

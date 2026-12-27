@@ -5,6 +5,7 @@
 mod component;
 mod deck;
 mod grid;
+mod website;
 
 pub use component::{
     Component, ComponentId, IconSource, Kind, Metric, MetricView, Rgb, Shell, Style, VolumeControl,
@@ -14,3 +15,4 @@ pub use deck::{
     Theme,
 };
 pub use grid::{Area, Grid, GridError, Size};
+pub use website::Website;

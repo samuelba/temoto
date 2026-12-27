@@ -1,6 +1,7 @@
 package dev.samuelba.temoto.core.domain
 
 import dev.samuelba.temoto.core.model.Battery
+import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Run
@@ -26,6 +27,12 @@ interface TimerRepository {
 
     /** Changes one; nothing means that it is back at its start. */
     suspend fun update(component: ComponentId, change: (Run?) -> Run?)
+
+    /** The countdowns that run for another time than the desktop says. */
+    val times: Flow<Map<ComponentId, ChosenTime>>
+
+    /** Nothing means that the desktop decides again. */
+    suspend fun choose(component: ComponentId, time: ChosenTime?)
 }
 
 interface BatteryRepository {

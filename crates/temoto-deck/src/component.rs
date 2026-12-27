@@ -63,6 +63,10 @@ pub enum Kind {
         #[serde(default)]
         shell: Shell,
     },
+    /// Opens a website in the browser, by the address as it was typed.
+    Website {
+        url: String,
+    },
     System {
         metric: Metric,
         view: MetricView,

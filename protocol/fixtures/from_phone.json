@@ -69,11 +69,13 @@
     "running": [
       {
         "component": 8,
-        "left": 299500
+        "left": 299500,
+        "seconds": 300
       },
       {
         "component": 9,
-        "left": 0
+        "left": 0,
+        "seconds": 90
       }
     ],
     "type": "countdowns"

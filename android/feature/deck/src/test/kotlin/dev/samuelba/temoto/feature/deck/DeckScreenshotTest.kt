@@ -217,6 +217,47 @@ class DeckScreenshotTest {
     @Test
     fun confirm() = shoot("phone_confirm", state(layout(*zoo)).copy(confirming = zoo[8]))
 
+    private val tea = placed(5, Control.Countdown(5_430, usual = 300), Area(1, 5, 2, 2), "Tea", "timer")
+    private val timing get() = state(layout(tea, *(home.toList() - home[4]).toTypedArray())).copy(timing = tea.id)
+
+    @Test
+    fun `another time`() = shoot("phone_time", timing)
+
+    @Test
+    @Config(qualifiers = PHONE_TURNED)
+    fun `another time on a turned phone`() = shoot("phone_time_turned", timing)
+
+    @Test
+    fun `a time is put together from its parts`() {
+        show(timing)
+        fun turn(wheel: String, to: Float) {
+            compose.onNodeWithContentDescription(wheel).performSemanticsAction(SemanticsActions.SetProgress) { it(to) }
+            compose.mainClock.advanceTimeBy(500)
+        }
+        turn("Hours", 0f)
+        turn("Minutes", 0f)
+        turn("Seconds", 0f)
+        compose.onNodeWithText("Set").assertIsNotEnabled()
+        turn("Seconds", 45f)
+        turn("Minutes", 59f)
+        compose.onNodeWithText("Set").performClick()
+        compose.onNodeWithText("As on the computer: 5:00").performClick()
+        val chosen = events.filterIsInstance<DeckEvent.TimeChosen>()
+        assertEquals(listOf(DeckEvent.TimeChosen(59 * 60 + 45), DeckEvent.TimeChosen(300)), chosen)
+    }
+
+    @Test
+    fun `a wheel stops at a number`() {
+        show(timing)
+        compose.onNodeWithContentDescription("Minutes").performTouchInput {
+            swipe(center, center.copy(y = center.y - height * 0.45f), durationMillis = 400)
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText("Set").performClick()
+        val chosen = events.filterIsInstance<DeckEvent.TimeChosen>().single().seconds
+        assertTrue("$chosen", chosen > 5_430 && (chosen - 5_430) % 60 == 0L)
+    }
+
     @Test
     fun `not paired`() = shoot("phone_not_paired", DeckUiState(status = LinkStatus.NotPaired))
 
@@ -273,6 +314,7 @@ class DeckScreenshotTest {
         compose.onNodeWithContentDescription("Next").performClick()
         compose.onNodeWithContentDescription("Countdown").performClick()
         compose.onNodeWithContentDescription("Stopwatch").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithContentDescription("Countdown").performSemanticsAction(SemanticsActions.OnLongClick)
         compose.mainClock.advanceTimeBy(100)
         assertEquals(
             listOf(
@@ -280,9 +322,18 @@ class DeckScreenshotTest {
                 DeckEvent.Touched(home[1], Gesture.Next),
                 DeckEvent.TimerToggled(home[4]),
                 DeckEvent.TimerReset(home[5]),
+                DeckEvent.TimeAsked(home[4]),
             ),
             events.filterNot { it is DeckEvent.PageShown },
         )
+    }
+
+    @Test
+    fun `holding a countdown that was started puts it back`() {
+        show(state(layout(*home)))
+        compose.onNodeWithContentDescription("Countdown").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(DeckEvent.TimerReset(home[4]), events.last())
     }
 
     @Test

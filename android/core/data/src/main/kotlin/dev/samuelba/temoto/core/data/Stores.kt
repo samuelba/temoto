@@ -11,6 +11,7 @@ import dev.samuelba.temoto.core.domain.DesktopRepository
 import dev.samuelba.temoto.core.domain.SettingsRepository
 import dev.samuelba.temoto.core.domain.TimerRepository
 import dev.samuelba.temoto.core.model.Address
+import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Run
@@ -113,6 +114,9 @@ internal class StoredDesktops @Inject constructor(private val store: DataStore<P
 @Serializable
 private data class StoredRun(val startedAt: Long? = null, val collected: Long = 0)
 
+@Serializable
+private data class StoredTime(val seconds: Long, val insteadOf: Long)
+
 internal class StoredTimers @Inject constructor(private val store: DataStore<Preferences>) : TimerRepository {
 
     override val runs: Flow<Map<ComponentId, Run>> = store.read { it.runs() }
@@ -132,7 +136,24 @@ internal class StoredTimers @Inject constructor(private val store: DataStore<Pre
         this[RUNS]?.stored<Map<Long, StoredRun>>().orEmpty()
             .entries.associate { (id, run) -> ComponentId(id) to Run(run.startedAt, run.collected) }
 
+    override val times: Flow<Map<ComponentId, ChosenTime>> = store.read { it.times() }
+
+    override suspend fun choose(component: ComponentId, time: ChosenTime?) {
+        store.edit { preferences ->
+            val before = preferences.times()
+            val now = if (time == null) before - component else before + (component to time)
+            preferences[TIMES] = StoredJson.encodeToString(
+                now.entries.associate { (id, time) -> id.value to StoredTime(time.seconds, time.insteadOf) },
+            )
+        }
+    }
+
+    private fun Preferences.times(): Map<ComponentId, ChosenTime> =
+        this[TIMES]?.stored<Map<Long, StoredTime>>().orEmpty()
+            .entries.associate { (id, time) -> ComponentId(id) to ChosenTime(time.seconds, time.insteadOf) }
+
     private companion object {
         val RUNS = stringPreferencesKey("timers")
+        val TIMES = stringPreferencesKey("countdown_times")
     }
 }

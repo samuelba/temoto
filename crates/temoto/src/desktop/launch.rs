@@ -45,11 +45,6 @@ pub fn replace() -> io::Error {
     }
 }
 
-/// Shows a page in the browser.
-pub async fn browse(page: &str) -> Result<(), LaunchError> {
-    temoto_system::launch::start("browser", ["xdg-open", page], None).await
-}
-
 /// Starts the service so that it outlives whoever starts it.
 pub async fn serve() -> Result<(), LaunchError> {
     temoto_system::launch::start(

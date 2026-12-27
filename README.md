@@ -5,8 +5,8 @@
 </p>
 
 Temoto (手元, at hand) turns an Android phone or tablet into a control deck for your Linux
-desktop: volume, microphone, media, timers, apps, commands and system stats, on pages you arrange
-yourself. It works over Wi-Fi or a USB cable, without an account or a server in between.
+desktop: volume, microphone, media, timers, apps, websites, commands and system stats, on pages you
+arrange yourself. It works over Wi-Fi or a USB cable, without an account or a server in between.
 
 ![Temoto's editor: the components on the left, a page at the phone's proportions in the middle, and the settings of the page on the right](docs/screenshots/editor.webp)
 
@@ -80,9 +80,10 @@ are left alone.
 | **Microphone** | Mutes and unmutes, and shows which it is. |
 | **Media** | Play, pause, previous and next for the player used last, or one you pick. A single row of three cells already has room for title, artist and cover. |
 | **App** | Starts an installed app. |
+| **Website** | Opens an address in the computer's browser. |
 | **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first. |
 | **Go to page** | Turns to another page, without swiping. |
-| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. The stopwatch can show milliseconds. |
+| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
 | **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. |
 
 Drag components onto the page, move them, and pull their edges to resize them. Every component can

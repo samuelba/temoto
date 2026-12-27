@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -110,6 +111,7 @@ internal fun DeckScreen(
     TemotoTheme(isLight = layout.isLight, accent = layout.accent?.toColor()) {
         Deck(state, layout, onEvent, onPair, onGetApp, onSettings)
         state.confirming?.let { ConfirmDialog(it, onEvent) }
+        state.timed?.let { key(it.control) { TimeDialog(it, onEvent) } }
     }
 }
 

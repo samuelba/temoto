@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, sleep, timeout};
 
-use super::countdowns::{self, Alert, Countdowns, since_boot};
+use super::countdowns::{self, Alert, Countdowns, Over, since_boot};
 use super::layout::layout;
 use super::measuring::{Measuring, Readings};
 use super::pace::Pace;
@@ -282,13 +282,13 @@ impl Service {
         }
     }
 
-    fn alert(&mut self, phone: Fingerprint, countdown: ComponentId) {
+    fn alert(&mut self, phone: Fingerprint, countdown: Over) {
         let Some(name) = self.devices.phone(phone).map(|phone| &phone.name) else {
             return;
         };
         let profile = profile(&self.deck, &self.devices, phone);
         if let Some(alert) = countdowns::alert(&self.deck, profile, countdown, name)
-            && self.countdowns.may_tell(phone, countdown, since_boot())
+            && self.countdowns.may_tell(phone, countdown.id, since_boot())
             && self.alerts.try_send(alert).is_err()
         {
             tracing::warn!("too many countdowns end at once");
@@ -316,6 +316,7 @@ impl Service {
                 match &program {
                     Program::App(id) => apps::start(id).await,
                     Program::Command(script, shell) => launch::run(script, *shell).await,
+                    Program::Website(address) => launch::browse(address).await,
                 }
             };
             let status = match timeout(WATCHED, started).await {

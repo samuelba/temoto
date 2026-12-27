@@ -4,7 +4,7 @@ use iced::widget::{Column, Row, button, column, container, row, text};
 use iced::{Alignment, Color, Element, Font, Length};
 use temoto_deck::{
     Component, IconSource, Kind, MAX_TEXT, Metric, MetricView, PageId, Rgb, Shell, Style,
-    VolumeControl,
+    VolumeControl, Website,
 };
 use temoto_ui::color_picker::color_picker;
 use temoto_ui::hsv::Hsv;
@@ -184,6 +184,7 @@ impl App {
                 confirm,
                 shell,
             } => self.command_view(component, script, *confirm, *shell),
+            Kind::Website { url } => self.website_view(component, url),
             Kind::System { metric, view } => self.metric_view(component, metric, *view),
         })
     }
@@ -225,6 +226,22 @@ impl App {
         ]
         .spacing(space::M)
         .into()
+    }
+
+    fn website_view<'a>(&'a self, component: &'a Component, url: &'a str) -> Element<'a, Message> {
+        let palette = self.palette;
+        let is_wrong = !url.is_empty() && Website::read(url).is_none();
+        let input = style::input("example.com", url, is_wrong, palette, |url| {
+            let kind = Kind::Website { url };
+            change(
+                with_kind(component, kind),
+                Some(Field::Website(component.id)),
+            )
+        });
+        let hint = "Opens in this computer's browser, with https:// unless you type http://.";
+        style::field("Address", input, palette)
+            .push(style::note(hint, palette))
+            .into()
     }
 
     fn page_view<'a>(
@@ -329,6 +346,7 @@ impl App {
                 style::note("min", palette)
             ]
             .align_y(Alignment::Center),
+            style::note("Hold it on the phone to set another time there.", palette),
             style::field(
                 "When it ends, this computer",
                 column![

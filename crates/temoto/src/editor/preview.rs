@@ -195,7 +195,7 @@ fn single_rows_and_two_memories_draw() {
         (both(MetricView::Bar), Area::new(1, 5, 1, 1)),
         (Kind::PreciseStopwatch, Area::new(2, 5, 2, 1)),
         (Kind::Page { page: None }, Area::new(0, 6, 1, 1)),
-        (Kind::countdown(300), Area::new(1, 6, 2, 1)),
+        (Kind::countdown(300), Area::new(1, 6, 1, 1)),
         (
             Kind::Command {
                 script: "ll ~".to_owned(),
@@ -203,6 +203,12 @@ fn single_rows_and_two_memories_draw() {
                 shell: Shell::Own,
             },
             Area::new(3, 6, 1, 1),
+        ),
+        (
+            Kind::Website {
+                url: "https://www.example.com/news".to_owned(),
+            },
+            Area::new(2, 6, 1, 1),
         ),
     ];
     for (kind, area) in parts {
@@ -213,6 +219,8 @@ fn single_rows_and_two_memories_draw() {
     render(&app, "countdown");
     select(&mut app, 9);
     render(&app, "page");
+    select(&mut app, 12);
+    render(&app, "website");
     let apps = (0..20).map(|n| temoto_system::apps::App {
         id: n.to_string(),
         name: format!("App {n:02}"),

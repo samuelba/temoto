@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use temoto_deck::Shell;
+use temoto_deck::{Shell, Website};
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
@@ -29,6 +29,8 @@ pub enum LaunchError {
     BadEntry(String),
     #[error("no terminal was found to run it in")]
     NoTerminal,
+    #[error("that is not the address of a website")]
+    NoWebsite,
 }
 
 /// Keeps a terminal open, so that one can read what the command said.
@@ -55,6 +57,16 @@ pub async fn run(script: &str, shell: Shell) -> Result<(), LaunchError> {
     } else {
         Err(LaunchError::Failed(status))
     }
+}
+
+/// Opens a website in the browser.
+pub async fn browse(address: &str) -> Result<(), LaunchError> {
+    start("browser", in_a_browser(address)?, None).await
+}
+
+fn in_a_browser(address: &str) -> Result<[String; 2], LaunchError> {
+    let website = Website::read(address).ok_or(LaunchError::NoWebsite)?;
+    Ok(["xdg-open".to_owned(), website.url])
 }
 
 fn own_shell(named: Option<String>) -> String {
@@ -239,6 +251,16 @@ mod tests {
         let said = String::from_utf8(said).unwrap();
         assert!(said.starts_with("$x\n"), "{said}");
         assert!(said.contains("Ended with 3"), "{said}");
+    }
+
+    #[test]
+    fn only_websites_reach_the_browser() {
+        for address in ["", "file:///etc/passwd", "--help"] {
+            let program = in_a_browser(address);
+            assert!(matches!(program, Err(LaunchError::NoWebsite)), "{address}");
+        }
+        let program = in_a_browser("example.com").unwrap();
+        assert_eq!(program, ["xdg-open", "https://example.com"]);
     }
 
     #[tokio::test]

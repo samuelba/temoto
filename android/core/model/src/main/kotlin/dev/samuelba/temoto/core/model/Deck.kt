@@ -30,7 +30,21 @@ data class Layout(
     val isLight: Boolean,
     val accent: Rgb?,
     val pages: List<Page>,
-)
+) {
+    val components get() = pages.flatMap { it.components }
+
+    /** The same with the times that were chosen on this phone. */
+    fun with(times: Map<ComponentId, ChosenTime>): Layout =
+        if (times.isEmpty()) this else copy(pages = pages.map { it.with(times) })
+
+    private fun Page.with(times: Map<ComponentId, ChosenTime>) = copy(
+        components = components.map { placed ->
+            val control = placed.control as? Control.Countdown
+            val time = times[placed.id]?.takeIf { it.insteadOf == control?.usual }
+            if (control == null || time == null) placed else placed.copy(control = control.copy(seconds = time.seconds))
+        },
+    )
+}
 
 enum class Orientation { PORTRAIT, LANDSCAPE }
 
@@ -56,7 +70,9 @@ sealed interface Control {
     data object Microphone : Control
     data object Media : Control
     data class Clock(val withSeconds: Boolean, val withDate: Boolean) : Control
-    data class Countdown(val seconds: Long) : Control
+
+    /** [usual] is what the desktop says, and [seconds] what the user of this phone made of it. */
+    data class Countdown(val seconds: Long, val usual: Long = seconds) : Control
     data class Stopwatch(val withMillis: Boolean) : Control
 
     /** Turns to a page of the deck, unless that page is gone. */

@@ -21,6 +21,7 @@ pub enum Action {
 pub enum Program {
     App(String),
     Command(String, Shell),
+    Website(String),
 }
 
 /// What to do, if the component is on a page of this profile and takes the gesture.
@@ -65,6 +66,7 @@ fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
         (Kind::Command { script, shell, .. }, Gesture::Tap) => {
             Action::Start(Program::Command(script.clone(), *shell))
         }
+        (Kind::Website { url }, Gesture::Tap) => Action::Start(Program::Website(url.clone())),
         _ => return None,
     };
     Some(action)
@@ -122,6 +124,12 @@ mod tests {
         }
         let program = Program::Command("true".into(), Shell::Own);
         assert_eq!(touch(command(), Gesture::Tap), Some(Action::Start(program)));
+        let url = || "example.com".to_owned();
+        let website = Action::Start(Program::Website(url()));
+        assert_eq!(
+            touch(Kind::Website { url: url() }, Gesture::Tap),
+            Some(website)
+        );
         let media = Kind::Media {
             player: Some("vlc".into()),
         };

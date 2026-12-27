@@ -12,6 +12,7 @@ import dev.samuelba.temoto.core.link.wire.toModel
 import dev.samuelba.temoto.core.link.wire.toWire
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.CountdownEnd
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
@@ -55,8 +56,8 @@ internal class LinkedDeckRepository @Inject constructor(
     private val shown = MutableStateFlow<PageId?>(null)
     private var fingerprint: String? = null
 
-    /** When they end, or nothing as long as nobody has said. */
-    private var countdowns: Map<ComponentId, Long>? = null
+    /** Those that run, or nothing as long as nobody has said. */
+    private var countdowns: Map<ComponentId, CountdownEnd>? = null
     private val countdownsLock = Any()
 
     override suspend fun stayConnected(): Nothing {
@@ -76,7 +77,7 @@ internal class LinkedDeckRepository @Inject constructor(
     override fun touch(component: ComponentId, gesture: Gesture): Boolean =
         talk.value?.say(FromPhone.Touched(component.value, gesture.toWire())) ?: false
 
-    override fun follow(countdowns: Map<ComponentId, Long>) {
+    override fun follow(countdowns: Map<ComponentId, CountdownEnd>) {
         synchronized(countdownsLock) {
             this.countdowns = countdowns
             talk.value?.let(::sayCountdowns)
@@ -86,7 +87,9 @@ internal class LinkedDeckRepository @Inject constructor(
     /** Also said when there are none, as the desktop may still wait for one that was reset meanwhile. */
     private fun sayCountdowns(talk: Talk) = synchronized(countdownsLock) {
         val now = clock.now()
-        val running = countdowns?.map { (id, end) -> WireCountdown(id.value, (end - now).coerceAtLeast(0)) }
+        val running = countdowns?.map { (id, end) ->
+            WireCountdown(id.value, (end.at - now).coerceAtLeast(0), end.seconds)
+        }
         if (running != null) talk.say(FromPhone.Countdowns(running.take(COUNTDOWNS)))
     }
 

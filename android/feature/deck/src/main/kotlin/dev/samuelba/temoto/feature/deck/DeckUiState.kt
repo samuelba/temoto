@@ -30,8 +30,13 @@ data class DeckUiState(
     val settings: Settings = Settings(),
     /** The button that waits for the user to say that they mean it. */
     val confirming: Placed? = null,
+    /** The countdown that is being given another time. */
+    val timing: ComponentId? = null,
 ) {
     val isConnected get() = status is LinkStatus.Connected
+
+    /** What [timing] looks like now. */
+    val timed: Placed? get() = timing?.let { id -> layout?.components?.find { it.id == id } }
 }
 
 sealed interface DeckEvent {
@@ -41,6 +46,10 @@ sealed interface DeckEvent {
     /** Starts or pauses a countdown or stopwatch, or puts a countdown that ended back. */
     data class TimerToggled(val component: Placed) : DeckEvent
     data class TimerReset(val component: Placed) : DeckEvent
+
+    /** Asks for another time for a countdown that does not run. */
+    data class TimeAsked(val component: Placed) : DeckEvent
+    data class TimeChosen(val seconds: Long) : DeckEvent
     data object Confirmed : DeckEvent
     data object Dismissed : DeckEvent
 }

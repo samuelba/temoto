@@ -2,6 +2,7 @@ package dev.samuelba.temoto.core.domain
 
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.CountdownEnd
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
@@ -26,6 +27,6 @@ interface DeckRepository {
     /** Returns whether there is a desktop to hear it. */
     fun touch(component: ComponentId, gesture: Gesture): Boolean
 
-    /** Tells the desktop when the running countdowns end, by the wall clock, so that it can say so as well. */
-    fun follow(countdowns: Map<ComponentId, Long>)
+    /** Tells the desktop when the running countdowns end, so that it can say so as well. */
+    fun follow(countdowns: Map<ComponentId, CountdownEnd>)
 }

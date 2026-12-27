@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.samuelba.temoto.core.model.Address
+import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Run
@@ -60,6 +61,16 @@ class StoresTest {
         )
         timers.update(ComponentId(1)) { null }
         assertEquals(setOf(ComponentId(2)), timers.runs.first().keys)
+    }
+
+    @Test
+    fun `chosen times are kept until the desktop decides again`() = runTest {
+        val timers = StoredTimers(store())
+        assertEquals(emptyMap<ComponentId, ChosenTime>(), timers.times.first())
+        timers.choose(ComponentId(1), ChosenTime(90, insteadOf = 300))
+        timers.choose(ComponentId(2), ChosenTime(60, insteadOf = 300))
+        timers.choose(ComponentId(2), null)
+        assertEquals(mapOf(ComponentId(1) to ChosenTime(90, insteadOf = 300)), timers.times.first())
     }
 
     @Test

@@ -107,9 +107,11 @@ impl Face<'_> {
                 let text = self.label.clone().or_else(|| Some("Live".to_owned()));
                 self.tile(self.picture_and_text(text, None))
             }
-            Kind::Volume(_) | Kind::App { .. } | Kind::Command { .. } | Kind::Page { .. } => {
-                self.tile(self.picture_and_text(self.label.clone(), None))
-            }
+            Kind::Volume(_)
+            | Kind::App { .. }
+            | Kind::Command { .. }
+            | Kind::Website { .. }
+            | Kind::Page { .. } => self.tile(self.picture_and_text(self.label.clone(), None)),
             Kind::Media { .. } => media::media(self),
             Kind::Clock { seconds, date } => self.clock(*seconds, *date),
             Kind::Countdown { seconds, .. } => self.timer(&duration(*seconds)),

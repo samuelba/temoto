@@ -32,6 +32,7 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
         confirm: false,
         shell: Shell::Plain,
     };
+    let website = Kind::Website { url: String::new() };
     let clock = Kind::Clock {
         seconds: false,
         date: true,
@@ -59,6 +60,7 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
             vec![
                 entry(app, "program launch start open"),
                 entry(command, "script shell run terminal bash"),
+                entry(website, "browser web page url link address internet open"),
                 entry(
                     Kind::Page { page: None },
                     "switch jump open turn view swipe profile",
@@ -131,6 +133,7 @@ pub fn name(kind: &Kind) -> &'static str {
         Kind::Page { .. } => "Go to page",
         Kind::App { .. } => "App",
         Kind::Command { .. } => "Command",
+        Kind::Website { .. } => "Website",
         Kind::System { metric, .. } => metric_name(metric),
     }
 }
@@ -151,7 +154,7 @@ pub fn metric_name(metric: &Metric) -> &'static str {
     }
 }
 
-/// What a component is called in lists: its label, its app, or its kind.
+/// What a component is called in lists: its label, its app or website, or its kind.
 pub fn title(
     component: &Component,
     app_name: impl Fn(&str) -> Option<String>,
@@ -166,6 +169,9 @@ pub fn title(
         Kind::App { id } if !id.is_empty() => app_name(id).unwrap_or_else(|| id.clone()),
         kind @ Kind::Page { page: Some(page) } => {
             page_name(*page).map_or_else(|| name(kind).to_owned(), |page| format!("Go to {page}"))
+        }
+        kind @ Kind::Website { .. } => {
+            usual_label(kind, app_name, page_name).unwrap_or_else(|| name(kind).to_owned())
         }
         kind => name(kind).to_owned(),
     })
@@ -219,7 +225,7 @@ mod tests {
 
     #[test]
     fn searching_looks_at_names_and_descriptions() {
-        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 20);
+        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 21);
         let names = |search| -> Vec<&str> {
             let groups = found(search);
             let entries = groups.iter().flat_map(|(_, entries)| entries);
@@ -269,6 +275,9 @@ mod tests {
             title(&component(Kind::Microphone, None), names, |_| None),
             "Microphone"
         );
+        let website = |url: &str| component(Kind::Website { url: url.into() }, None);
+        assert_eq!(title(&website("a.io/b"), names, |_| None), "a.io");
+        assert_eq!(title(&website(""), names, |_| None), "Website");
         let page = || Kind::Page {
             page: Some(PageId(7)),
         };

@@ -111,6 +111,9 @@ pub struct Countdown {
     pub component: u32,
     /// In milliseconds; 0 once it has ended. The two clocks may differ, so no time is named.
     pub left: u64,
+    /// How long it runs in all, as the phone may give it another time than the desktop did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

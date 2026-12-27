@@ -208,7 +208,7 @@ impl App {
             Message::ShowPage(version) => {
                 let page = temoto_update::page(&version);
                 Task::future(async move {
-                    let shown = launch::browse(&page).await;
+                    let shown = temoto_system::launch::browse(&page).await;
                     AppMessage::Done(shown.map_err(|_| format!("Open {page} in your browser.")))
                 })
             }

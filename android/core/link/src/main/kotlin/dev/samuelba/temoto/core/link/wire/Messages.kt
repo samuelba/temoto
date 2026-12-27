@@ -62,9 +62,9 @@ internal sealed interface FromPhone {
     data object Alive : FromPhone
 }
 
-/** [left] is in milliseconds, and 0 for one that ended and was not touched since. */
+/** [left] is in milliseconds, and 0 for one that ended and was not touched since. It runs for [seconds] in all. */
 @Serializable
-internal data class WireCountdown(val component: Long, val left: Long)
+internal data class WireCountdown(val component: Long, val left: Long, val seconds: Long)
 
 @Serializable
 internal sealed interface WireGesture {

@@ -21,6 +21,7 @@ struct Place {
 pub enum Field {
     Label(ComponentId),
     Script(ComponentId),
+    Website(ComponentId),
     Seconds(ComponentId),
     Background(ComponentId),
     Foreground(ComponentId),

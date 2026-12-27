@@ -1,8 +1,8 @@
 //! Turns a profile of the deck into what a phone draws. What a component runs stays here.
 
 use temoto_deck::{
-    Component, Deck, IconSource, Kind, Metric, MetricView, Orientation, PageId, Profile, Rgb,
-    VolumeControl,
+    Component, Deck, IconSource, Kind, MAX_TEXT, Metric, MetricView, Orientation, PageId, Profile,
+    Rgb, VolumeControl, Website,
 };
 use temoto_protocol as protocol;
 
@@ -76,7 +76,7 @@ fn control(kind: &Kind, profile: &Profile) -> protocol::Control {
                 .filter(|page| profile.page(*page).is_some())
                 .map(|page| page.0),
         },
-        Kind::App { .. } => protocol::Control::Button { confirm: false },
+        Kind::App { .. } | Kind::Website { .. } => protocol::Control::Button { confirm: false },
         Kind::Command { confirm, .. } => protocol::Control::Button { confirm: *confirm },
         Kind::System { metric, view } => {
             let view = match view {
@@ -125,6 +125,10 @@ pub fn usual_label(
     let label = match kind {
         Kind::Page { page } => return page_name((*page)?),
         Kind::App { id } => return Some(app_name(id).unwrap_or_else(|| id.clone())),
+        Kind::Website { url } => {
+            let host = Website::read(url)?.host;
+            return Some(host.chars().take(MAX_TEXT).collect());
+        }
         Kind::System { metric, .. } => match metric {
             Metric::Cpu | Metric::CpuTemperature => "CPU",
             Metric::Memory => "RAM",
@@ -154,6 +158,7 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
         Kind::Stopwatch | Kind::PreciseStopwatch => "timer",
         Kind::Page { .. } => "layers",
         Kind::Command { .. } => "terminal",
+        Kind::Website { .. } => "globe",
         Kind::Clock { .. } => return None,
         Kind::System { metric, .. } => match metric {
             Metric::Cpu => "cpu",
@@ -256,6 +261,18 @@ mod tests {
     }
 
     #[test]
+    fn a_website_is_called_by_where_it_is() {
+        let to = |url: &str| shown(Kind::Website { url: url.into() }, Style::default());
+        let placed = to("https://www.example.com/private?token=1");
+        assert_eq!(placed.control, Control::Button { confirm: false });
+        assert_eq!(placed.face.label.as_deref(), Some("example.com"));
+        assert!(!format!("{placed:?}").contains("private"));
+        assert_eq!(to("").face.label, None);
+        let long = to(&"a".repeat(MAX_TEXT + 1)).face.label.unwrap();
+        assert_eq!(long.len(), MAX_TEXT);
+    }
+
+    #[test]
     fn a_page_is_only_turned_to_where_there_is_one() {
         let first = temoto_deck::Deck::new("", Grid::new(1, 1).unwrap(), Orientation::Portrait);
         let first = first.unwrap().0.profiles[0].pages[0].id;
@@ -309,6 +326,7 @@ mod tests {
             Kind::PreciseStopwatch,
             Kind::Page { page: None },
             Kind::App { id: String::new() },
+            Kind::Website { url: String::new() },
         ];
         for kind in system.into_iter().chain(volume).chain(others) {
             let placed = shown(kind.clone(), Style::default());

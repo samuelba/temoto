@@ -117,7 +117,10 @@ internal fun ClockTile(face: TileFace, clock: Control.Clock, modifier: Modifier)
     }
 }
 
-/** A tap starts and pauses it, a long press puts it back. It empties as time runs out. */
+/**
+ * A tap starts and pauses it, a long press puts it back, or gives it another time if it was not started. It empties
+ * as time runs out.
+ */
 @Composable
 internal fun CountdownTile(
     face: TileFace,
@@ -125,6 +128,7 @@ internal fun CountdownTile(
     run: Run?,
     onToggle: () -> Unit,
     onReset: () -> Unit,
+    onSetTime: () -> Unit,
     modifier: Modifier,
 ) {
     val palette = LocalPalette.current
@@ -142,6 +146,7 @@ internal fun CountdownTile(
         onReset = onReset,
         modifier = modifier,
         background = if (hasEnded) lerp(palette.accent, face.background, flash) else face.background,
+        onSetTime = onSetTime,
     ) {
         if (run != null && !hasEnded) {
             val color = palette.accent.copy(alpha = if (run.isRunning) 0.35f else 0.15f)
@@ -205,14 +210,16 @@ private fun TimerTile(
     modifier: Modifier,
     background: Color = face.background,
     shownTime: @Composable () -> String = { time },
+    onSetTime: (() -> Unit)? = null,
     behind: @Composable BoxScope.() -> Unit = {},
 ) {
     val isPaused = run != null && !run.isRunning
+    val setTime = onSetTime.takeIf { run == null }
     val action = TileAction(
         name = name,
         state = time,
-        onLongClick = onReset,
-        longClickName = stringResource(R.string.tile_reset),
+        onLongClick = setTime ?: onReset,
+        longClickName = stringResource(if (setTime == null) R.string.tile_reset else R.string.tile_set_time),
         onClick = onToggle,
     )
     Tile(face, action, modifier, background) {

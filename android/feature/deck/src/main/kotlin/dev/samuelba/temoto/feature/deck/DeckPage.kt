@@ -150,6 +150,7 @@ private fun Component(
             run = state.runs[placed.id],
             onToggle = { onEvent(DeckEvent.TimerToggled(placed)) },
             onReset = { onEvent(DeckEvent.TimerReset(placed)) },
+            onSetTime = { onEvent(DeckEvent.TimeAsked(placed)) },
             modifier,
         )
         is Control.Stopwatch -> StopwatchTile(

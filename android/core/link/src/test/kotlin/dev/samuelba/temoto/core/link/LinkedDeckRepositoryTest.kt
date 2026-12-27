@@ -18,6 +18,7 @@ import dev.samuelba.temoto.core.link.wire.WireState
 import dev.samuelba.temoto.core.model.ActionStatus
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.CountdownEnd
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
@@ -161,8 +162,8 @@ class LinkedDeckRepositoryTest {
             repeat(2) { said.add(hear()) }
         }
         val (_, deck) = desktop.paired().repository()
-        deck.follow(mapOf(ComponentId(5) to NOW + 1_500, ComponentId(6) to NOW - 9))
-        val running = listOf(WireCountdown(5, 1_500), WireCountdown(6, 0))
+        deck.follow(mapOf(ComponentId(5) to CountdownEnd(NOW + 1_500, 300), ComponentId(6) to CountdownEnd(NOW - 9, 90)))
+        val running = listOf(WireCountdown(5, 1_500, 300), WireCountdown(6, 0, 90))
         deck.connected {
             deck.layout.first { it != null }
             assertEquals(FromPhone.Countdowns(running), said.next())

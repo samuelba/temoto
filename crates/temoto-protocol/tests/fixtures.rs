@@ -43,10 +43,12 @@ fn from_phone() -> Vec<FromPhone> {
                 Countdown {
                     component: 8,
                     left: 299_500,
+                    seconds: Some(300),
                 },
                 Countdown {
                     component: 9,
                     left: 0,
+                    seconds: Some(90),
                 },
             ],
         },
@@ -289,6 +291,20 @@ fn secrets_stay_out_of_debug_output() {
 }
 
 /// The limits of `temoto-deck`: 20 pages of 16 by 16 cells, and labels of 64 characters.
+#[test]
+fn a_countdown_need_not_say_how_long_it_runs() {
+    let said = br#"{"type":"countdowns","running":[{"component":8,"left":5}]}"#;
+    let running = vec![Countdown {
+        component: 8,
+        left: 5,
+        seconds: None,
+    }];
+    assert_eq!(
+        FromPhone::from_json(said).unwrap(),
+        FromPhone::Countdowns { running }
+    );
+}
+
 #[test]
 fn the_largest_layout_fits_a_message() {
     let color = Some("#e4572e".to_owned());

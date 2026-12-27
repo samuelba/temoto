@@ -8,8 +8,10 @@ import dev.samuelba.temoto.core.domain.PairingRepository
 import dev.samuelba.temoto.core.domain.SettingsRepository
 import dev.samuelba.temoto.core.domain.TimerRepository
 import dev.samuelba.temoto.core.model.Battery
+import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.CountdownEnd
 import dev.samuelba.temoto.core.model.FoundDesktop
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
@@ -40,7 +42,7 @@ class FakeDeckRepository(layout: Layout? = null) : DeckRepository {
     val connections = MutableStateFlow(0)
     val shown = mutableListOf<PageId>()
     val touches = mutableListOf<Pair<ComponentId, Gesture>>()
-    var countdowns = emptyMap<ComponentId, Long>()
+    var countdowns = emptyMap<ComponentId, CountdownEnd>()
         private set
 
     override suspend fun stayConnected(): Nothing {
@@ -62,7 +64,7 @@ class FakeDeckRepository(layout: Layout? = null) : DeckRepository {
         return true
     }
 
-    override fun follow(countdowns: Map<ComponentId, Long>) {
+    override fun follow(countdowns: Map<ComponentId, CountdownEnd>) {
         this.countdowns = countdowns
     }
 }
@@ -87,6 +89,11 @@ class FakeTimerRepository(runs: Map<ComponentId, Run> = emptyMap()) : TimerRepos
     override val runs = MutableStateFlow(runs)
     override suspend fun update(component: ComponentId, change: (Run?) -> Run?) = runs.update { before ->
         change(before[component])?.let { before + (component to it) } ?: (before - component)
+    }
+
+    override val times = MutableStateFlow<Map<ComponentId, ChosenTime>>(emptyMap())
+    override suspend fun choose(component: ComponentId, time: ChosenTime?) = times.update { before ->
+        if (time == null) before - component else before + (component to time)
     }
 }
 

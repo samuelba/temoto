@@ -1,5 +1,14 @@
 package dev.samuelba.temoto.core.model
 
+/**
+ * How long a countdown runs on this phone, [insteadOf] what the desktop says. Once the desktop says something else,
+ * that counts again.
+ */
+data class ChosenTime(val seconds: Long, val insteadOf: Long)
+
+/** When a countdown that runs for [seconds] in all is over, by the wall clock in milliseconds. */
+data class CountdownEnd(val at: Long, val seconds: Long)
+
 /** A countdown or stopwatch that was started. Times are in milliseconds, [startedAt] by the wall clock. */
 data class Run(val startedAt: Long?, val collected: Long = 0) {
 

@@ -9,9 +9,11 @@ import dev.samuelba.temoto.core.domain.Clock
 import dev.samuelba.temoto.core.domain.DeckRepository
 import dev.samuelba.temoto.core.domain.SettingsRepository
 import dev.samuelba.temoto.core.domain.TimerRepository
+import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.CountdownEnd
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.PageId
@@ -60,12 +62,13 @@ class DeckViewModel @Inject constructor(
     private val _effects = Channel<DeckEffect>(Channel.CONFLATED)
     val effects: Flow<DeckEffect> = _effects.receiveAsFlow()
 
+    private val layout = combine(deck.layout, timers.times) { layout, times -> layout?.with(times) }
     private val decoder = PictureDecoder()
     private var page: PageId? = null
 
     init {
         deck.status.into { copy(status = it) }
-        deck.layout.into { copy(layout = it) }
+        layout.into { copy(layout = it) }
         deck.states.into { copy(states = it) }
         deck.pictures.map(decoder::decode).flowOn(Dispatchers.Default).into { copy(pictures = it) }
         timers.runs.into { copy(runs = it) }
@@ -74,6 +77,7 @@ class DeckViewModel @Inject constructor(
         viewModelScope.launch { whileShown { deck.stayConnected() } }
         viewModelScope.launch { whileShown { keepHistory() } }
         viewModelScope.launch { watchCountdowns() }
+        viewModelScope.launch { forgetLapsedTimes() }
     }
 
     private fun <T> Flow<T>.into(change: DeckUiState.(T) -> DeckUiState) =
@@ -93,7 +97,9 @@ class DeckViewModel @Inject constructor(
                 _state.update { it.copy(confirming = null) }
                 tell(confirmed.id, Gesture.Tap)
             }
-            DeckEvent.Dismissed -> _state.update { it.copy(confirming = null) }
+            is DeckEvent.TimeAsked -> _state.update { it.copy(timing = event.component.id) }
+            is DeckEvent.TimeChosen -> chooseTime(event.seconds)
+            DeckEvent.Dismissed -> _state.update { it.copy(confirming = null, timing = null) }
         }
     }
 
@@ -117,6 +123,24 @@ class DeckViewModel @Inject constructor(
             val hasEnded = run != null && total != null && run.elapsed(now) >= total
             if (hasEnded) null else (run ?: Run(startedAt = null)).toggled(now)
         }
+    }
+
+    private fun chooseTime(seconds: Long) {
+        val placed = _state.value.timed ?: return
+        val usual = (placed.control as? Control.Countdown)?.usual ?: return
+        _state.update { it.copy(timing = null) }
+        val time = ChosenTime(seconds, insteadOf = usual).takeIf { seconds != usual }
+        viewModelScope.launch { timers.choose(placed.id, time) }
+    }
+
+    /** Otherwise one would count again if the desktop ever went back to the time that it replaced. */
+    private suspend fun forgetLapsedTimes() {
+        combine(deck.layout, timers.times) { layout, times ->
+            layout?.components.orEmpty().filter { placed ->
+                val countdown = placed.control as? Control.Countdown
+                times[placed.id]?.let { it.insteadOf != countdown?.usual } ?: false
+            }.map { it.id }
+        }.collect { lapsed -> lapsed.forEach { timers.choose(it, null) } }
     }
 
     /**
@@ -159,17 +183,19 @@ class DeckViewModel @Inject constructor(
 
     /** Rings from the end of a countdown until it is touched, or for a while, and lets the desktop know of it. */
     private suspend fun watchCountdowns() {
-        val countdowns = deck.layout.map { layout ->
+        val countdowns = layout.map { layout ->
             layout?.pages?.flatMap { it.components }?.mapNotNull { placed ->
-                (placed.control as? Control.Countdown)?.let { placed.id to it.millis }
+                (placed.control as? Control.Countdown)?.let { placed.id to it }
             }?.toMap()
         }.distinctUntilChanged()
         val ends = combine(countdowns, timers.runs) { all, runs ->
-            all?.mapNotNull { (id, total) -> runs[id]?.endsAt(total)?.let { id to it } }?.toMap()
+            all?.mapNotNull { (id, countdown) ->
+                runs[id]?.endsAt(countdown.millis)?.let { id to CountdownEnd(it, countdown.seconds) }
+            }?.toMap()
         }.distinctUntilChanged()
         ends.collectLatest { byComponent ->
             byComponent?.let(deck::follow)
-            val at = byComponent.orEmpty().values
+            val at = byComponent.orEmpty().values.map { it.at }
             try {
                 while (true) {
                     val now = clock.now()

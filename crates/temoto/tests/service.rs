@@ -215,6 +215,8 @@ async fn a_phone_pairs_and_runs_what_the_desktop_says() {
         0,
     );
     let (deck, failing) = add(&deck, command("exit 1".into()), 1);
+    let nowhere = Kind::Website { url: String::new() };
+    let (deck, nowhere) = add(&deck, nowhere, 2);
     let mut desktop = Desktop::start(folder.path(), deck).await;
     let (identity, _) = Identity::generate().unwrap();
     let mut phone = pair(&desktop, &identity).await;
@@ -240,9 +242,11 @@ async fn a_phone_pairs_and_runs_what_the_desktop_says() {
         assert_eq!(state(&mut phone, id).await, done(status));
     }
     assert_eq!(std::fs::read_to_string(&proof).unwrap(), "ran\n");
-    phone.say(&tap(failing)).await.unwrap();
-    for status in [ActionStatus::Running, ActionStatus::Failed] {
-        assert_eq!(state(&mut phone, failing).await, done(status));
+    for id in [failing, nowhere] {
+        phone.say(&tap(id)).await.unwrap();
+        for status in [ActionStatus::Running, ActionStatus::Failed] {
+            assert_eq!(state(&mut phone, id).await, done(status));
+        }
     }
 
     desktop
@@ -382,6 +386,7 @@ async fn a_countdown_ends_even_if_the_phone_is_gone() {
     let running = vec![Countdown {
         component: id.0,
         left: 400,
+        seconds: Some(90),
     }];
     phone.say(&FromPhone::Countdowns { running }).await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -392,7 +397,7 @@ async fn a_countdown_ends_even_if_the_phone_is_gone() {
         .expect("in time")
         .unwrap();
     assert!(alert.notify && alert.sound);
-    assert!(alert.text.contains("5:00"), "{alert:?}");
+    assert!(alert.text.contains("1:30"), "{alert:?}");
     desktop.quit().await;
 }
 
