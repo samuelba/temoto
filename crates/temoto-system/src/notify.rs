@@ -10,8 +10,8 @@ const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 const APP: &str = "dev.samuelba.Temoto";
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
-/// Until the user closes it.
-const STAYS: i32 = 0;
+/// In milliseconds. Long enough to look up; the sound is there for those who are away.
+const SHOWN_FOR: i32 = 15_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum NotifyError {
@@ -21,7 +21,7 @@ pub enum NotifyError {
     Silent,
 }
 
-/// Shows a message that stays until the user closes it.
+/// Shows a message that goes away by itself.
 pub async fn show(bus: &Connection, title: &str, text: &str) -> Result<(), NotifyError> {
     let text = plain(text);
     let message = message(title, &text);
@@ -52,7 +52,7 @@ type Message<'a> = (
 
 fn message<'a>(title: &'a str, text: &'a str) -> Message<'a> {
     let hints = HashMap::from([("desktop-entry", Variant::from(APP))]);
-    ("Temoto", 0, APP, title, text, Vec::new(), hints, STAYS)
+    ("Temoto", 0, APP, title, text, Vec::new(), hints, SHOWN_FOR)
 }
 
 /// Desktops read the text, but not the title, as markup.
