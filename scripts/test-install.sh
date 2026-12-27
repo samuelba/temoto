@@ -9,6 +9,7 @@ trap 'rm -rf -- "$work"' EXIT
 releases="$work/releases"
 home="$work/home"
 arch="$(uname -m)"
+tray_icon="scalable/apps/dev.samuelba.Temoto-tray.svg"
 
 fail() {
     printf 'FAILED: %s\n%s\n' "$1" "$(cat "$work/said" 2>/dev/null)" >&2
@@ -20,6 +21,8 @@ release() { # VERSION
     local bundle="temoto-$1-$arch-linux" folder="$releases/v$1"
     mkdir -p "$folder/$bundle"
     cp -R "$root/packaging" "$folder/$bundle/packaging"
+    # Like the releases from before the tray had an icon of its own.
+    [ "$1" != 0.1.0 ] || rm -- "$folder/$bundle/packaging/icons/hicolor/$tray_icon"
     cat >"$folder/$bundle/temoto" <<EOF
 #!/bin/sh
 [ "\$1" = --version ] && echo "temoto $1" && exit 0
@@ -107,6 +110,7 @@ expect "the same version" 0.1.0 "installed already"
 echo 0.2.0 >"$work/latest"
 install || fail "an update"
 expect "an update" 0.2.0 "Updated Temoto to 0.2.0"
+[ -r "$data/icons/hicolor/$tray_icon" ] || fail "the tray has no icon"
 grep -qx "0.2.0 restart --if-running " "$home/asked" || fail "the service is not restarted"
 
 head -c "$(($(wc -c <"$work/install.sh") - 20))" "$work/install.sh" >"$work/half"

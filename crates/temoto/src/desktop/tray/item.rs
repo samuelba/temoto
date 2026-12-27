@@ -71,7 +71,7 @@ impl Item {
 
     #[zbus(property)]
     fn icon_name(&self) -> String {
-        format!("{APP_ID}-symbolic")
+        format!("{APP_ID}-tray")
     }
 
     #[zbus(property)]

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="19 19 90 90">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2e37"/>
+      <stop offset="1" stop-color="#16181d"/>
+    </linearGradient>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="0" y1="25" x2="0" y2="103">
+      <stop offset="0" stop-color="#fbf8f2"/>
+      <stop offset="1" stop-color="#dcd6ca"/>
+    </linearGradient>
+    <linearGradient id="seal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f08a4b"/>
+      <stop offset="1" stop-color="#e4572e"/>
+    </linearGradient>
+  </defs>
+  <rect x="19" y="19" width="90" height="90" rx="14" fill="url(#body)"/>
+  <rect x="26.5" y="26.5" width="49" height="23" rx="6" fill="url(#tile)"/>
+  <rect x="78.5" y="26.5" width="23" height="49" rx="6" fill="url(#tile)"/>
+  <rect x="52.5" y="78.5" width="49" height="23" rx="6" fill="url(#tile)"/>
+  <rect x="26.5" y="52.5" width="23" height="49" rx="6" fill="url(#tile)"/>
+  <rect x="52.5" y="52.5" width="23" height="23" rx="6" fill="url(#seal)"/>
+</svg>
