@@ -15,7 +15,7 @@
 set -eu
 
 repo="samuelba/temoto"
-app_id="dev.samuelba.temoto"
+app_id="dev.samuelba.apps.temoto"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 public_key="$root/packaging/minisign.pub"
 key="${TEMOTO_SIGNING_KEY:-$HOME/.minisign/temoto.key}"

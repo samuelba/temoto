@@ -15,7 +15,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.samuelba.temoto"
+        applicationId = "dev.samuelba.apps.temoto"
         minSdk = 29
         targetSdk = 37
         versionName = appVersion
