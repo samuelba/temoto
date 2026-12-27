@@ -28,7 +28,9 @@ binary="$bin_dir/temoto"
 marker="$data_dir/temoto/install-method"
 autostart="$config_dir/autostart/$app_id.desktop"
 usb_rule="/etc/udev/rules.d/70-temoto.rules"
-icon_files="scalable/apps/$app_id.svg symbolic/apps/$app_id-symbolic.svg"
+# Releases up to 0.3.0 do not have this one.
+tray_icon="scalable/apps/$app_id-tray.svg"
+icon_files="scalable/apps/$app_id.svg symbolic/apps/$app_id-symbolic.svg $tray_icon"
 
 force="${TEMOTO_FORCE:-0}"
 uninstall="${TEMOTO_UNINSTALL:-0}"
@@ -219,7 +221,8 @@ install_folder() {
         [ -r "$from/packaging/$file" ] || die "$from has no packaging/$file. Nothing was installed."
     done
     for icon in $icon_files; do
-        [ -r "$from/packaging/icons/hicolor/$icon" ] || die "$from has no icon $icon. Nothing was installed."
+        [ -r "$from/packaging/icons/hicolor/$icon" ] || [ "$icon" = "$tray_icon" ] ||
+            die "$from has no icon $icon. Nothing was installed."
     done
     exec_path="$(desktop_exec "$binary")"
 
@@ -236,6 +239,7 @@ install_folder() {
     mv -f "$data_dir/applications/.$app_id.new" "$data_dir/applications/$app_id.desktop"
     cp "$from/packaging/$app_id.metainfo.xml" "$data_dir/metainfo/"
     for icon in $icon_files; do
+        [ -r "$from/packaging/icons/hicolor/$icon" ] || continue
         mkdir -p "$data_dir/icons/hicolor/${icon%/*}"
         cp "$from/packaging/icons/hicolor/$icon" "$data_dir/icons/hicolor/$icon"
     done
