@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds what there is to install into dist/: the desktop app as a folder and a tarball, and the
-# Android app. `--desktop` or `--android` builds only one of them.
+# Android app. `--desktop` or `--android` builds only one of them. `--android-unsigned` leaves the
+# app for scripts/sign-release.sh to sign.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -21,9 +22,16 @@ android() {
     cp android/app/build/outputs/apk/release/app-release.apk "dist/temoto-$version.apk"
 }
 
+android_unsigned() {
+    (cd android && ./gradlew --console=plain -q :app:assembleRelease -Punsigned)
+    mkdir -p dist
+    cp android/app/build/outputs/apk/release/app-release-unsigned.apk "dist/temoto-$version-unsigned.apk"
+}
+
 case "${1:-}" in
     --desktop) desktop ;;
     --android) android ;;
+    --android-unsigned) android_unsigned ;;
     "")
         android &
         android=$!
@@ -34,7 +42,7 @@ case "${1:-}" in
         wait $android
         ;;
     *)
-        echo "Usage: package.sh [--desktop | --android]" >&2
+        echo "Usage: package.sh [--desktop | --android | --android-unsigned]" >&2
         exit 2
         ;;
 esac

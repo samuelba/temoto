@@ -1,0 +1,77 @@
+name: Dist
+
+# Builds the release files, so packaging breaks show up before a release. The release workflow
+# calls this one and uploads the results.
+on:
+  pull_request:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/temoto/Cargo.toml
+      - android/**/*.kts
+      - android/gradle/**
+      - android/gradle.properties
+      - android/gradlew
+      - packaging/**
+      - scripts/package.sh
+      - .github/actions/**
+      - .github/workflows/dist.yml
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: The tag to build
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dist-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04 keeps the glibc requirement low, so the binaries run on older distributions.
+          - os: ubuntu-22.04
+            arch: x86_64
+          - os: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
+      - run: ./scripts/package.sh --desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # Unsigned: scripts/sign-release.sh signs it with a key CI never sees.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-android
+      - run: ./scripts/package.sh --android-unsigned
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-android
+          path: dist/*.apk
+          if-no-files-found: error

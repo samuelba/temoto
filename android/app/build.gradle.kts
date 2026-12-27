@@ -24,12 +24,28 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull?.let { path ->
+                storeFile = file(path)
+                storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // For APKs built and installed by hand, until releases have a key of their own.
-            signingConfig = signingConfigs.getByName("debug")
+            // Releases are built unsigned and signed by scripts/sign-release.sh. Without a key, the
+            // APK is for the phones of whoever builds it.
+            signingConfig = when {
+                providers.gradleProperty("unsigned").isPresent -> null
+                signingConfigs.getByName("release").storeFile != null -> signingConfigs.getByName("release")
+                else -> signingConfigs.getByName("debug")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }

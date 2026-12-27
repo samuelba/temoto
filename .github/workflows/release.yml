@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      # Also drops merge commits and rebased copies from the notes of the release pull request.
+      - uses: samuelba/actions/release-please@3bf4492cc31fd283e969b6f2b9d918ba518d7645 # v1.2.0
+        id: release
+        with:
+          # A fine-grained PAT lets CI run on the release pull request. Without it, the release still works.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+
+  dist:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/dist.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag_name }}
+
+  # release-please makes a draft. CI only attaches the files: scripts/sign-release.sh, run by
+  # the maintainer, signs them with keys CI never sees and publishes the release.
+  upload:
+    needs: [release-please, dist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Attach the files to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          is_draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          [ "$is_draft" = true ] || { echo "::error::$TAG is published already"; exit 1; }
+          gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+      - env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: echo "::notice::Run scripts/sign-release.sh $TAG to sign and publish the release."

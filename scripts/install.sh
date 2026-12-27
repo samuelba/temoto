@@ -105,8 +105,11 @@ fi
 [ -x "$from/temoto" ] || die "$from has no temoto binary. Nothing was installed."
 version="$("$from/temoto" --version 2>/dev/null | awk '{ print $2 }')" || true
 [ -n "$version" ] || die "$from/temoto does not run on this system. Nothing was installed."
-for file in "$app_id.desktop" "$app_id.metainfo.xml" $(printf 'icons/hicolor/%s ' $icon_files); do
+for file in "$app_id.desktop" "$app_id.metainfo.xml"; do
     [ -r "$from/packaging/$file" ] || die "$from has no packaging/$file. Nothing was installed."
+done
+for icon in $icon_files; do
+    [ -r "$from/packaging/icons/hicolor/$icon" ] || die "$from has no icon $icon. Nothing was installed."
 done
 exec_path="$(desktop_exec "$binary")"
 is_update=0
