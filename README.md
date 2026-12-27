@@ -216,22 +216,6 @@ messages in `protocol/fixtures` are read and written by the tests of both sides.
 `cargo test --workspace` and `./gradlew test` run the tests. `TEMOTO_PREVIEW=<folder> cargo test
 -p temoto preview` also writes pictures of the editor, drawn without a display, to that folder.
 
-## Play Store listing
-
-The text, icon, feature graphic and screenshots for
-[the store](https://play.google.com/store/apps/details?id=dev.samuelba.apps.temoto) are in
-`android/fastlane/metadata/android/en-US`. The screenshots frame pictures that the tests draw, so
-after a change to the looks run:
-
-```sh
-cd android && ./gradlew testDebugUnitTest && cd ..
-docs/play-store/render.sh    # needs Google Chrome and ImageMagick
-```
-
-The picture of the editor is `docs/screenshots/editor.webp`.
-
-Every release has a signed `temoto-<version>.aab` to upload in the Play Console.
-
 ## License
 
 MIT, see [LICENSE](LICENSE). The icons are from [Lucide](https://lucide.dev) (ISC) and the font of
