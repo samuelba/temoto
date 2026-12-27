@@ -202,10 +202,15 @@ impl App {
         let mut phones = self.status.phones.iter();
         let new = phones.find(|phone| before.pairing && !is_known(&phone.fingerprint));
         let paired = new.map(|phone| format!("{} is paired.", phone.name));
-        if !self.status.pairing
+        if before.pairing
+            && !self.status.pairing
             && let Some(Dialog::Devices(devices)) = &mut self.dialog
         {
-            devices.close_pairing();
+            if paired.is_some() {
+                devices.close_pairing();
+            } else {
+                devices.end_pairing();
+            }
         }
         // The question must not wait behind a closed dialog.
         let asks =
@@ -248,7 +253,27 @@ impl App {
                 devices.show_code(&offer);
                 Task::none()
             }
-            Of::PairingOpened(Err(error)) => self.warn(error),
+            Of::PairingOpened(Err(error)) => {
+                devices.close_pairing();
+                self.warn(error)
+            }
+            Of::PairOverUsb(_) if !matches!(self.link, Link::Running(_)) => {
+                self.warn("Temoto's service is not running.".to_owned())
+            }
+            Of::PairOverUsb(phone) => {
+                devices.cable = Some(phone.clone());
+                let is_on = self.status.usb.iter().any(|usb| usb.serial == phone.serial);
+                let turn_on = if is_on {
+                    Task::none()
+                } else {
+                    self.update_devices(Of::UseUsb(phone, true))
+                };
+                Task::batch([turn_on, self.update_devices(Of::OpenPairing)])
+            }
+            Of::PairByCode => {
+                devices.cable = None;
+                Task::none()
+            }
             Of::ClosePairing => {
                 devices.close_pairing();
                 self.close_pairing()
@@ -280,7 +305,13 @@ impl App {
             }
             Of::RuleInstalled(result) => {
                 devices.is_installing = false;
-                self.report(result)
+                // The password may have taken most of the time there is to pair.
+                let again = if result.is_ok() && devices.cable.is_some() {
+                    self.update_devices(Of::OpenPairing)
+                } else {
+                    Task::none()
+                };
+                Task::batch([self.report(result), again])
             }
             Of::Update(message) => self.update_itself(message),
             Of::Autostart(on) => {

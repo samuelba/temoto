@@ -7,6 +7,7 @@
     <string name="pairing_or">Or without the camera</string>
     <string name="pairing_or_hint">Both screens show six digits to compare.</string>
     <string name="pairing_on_usb">Computer on the USB cable</string>
+    <string name="pairing_usb_hint">With a USB cable: plug it in and press “Pair over USB” on your computer.</string>
     <string name="pairing_searching">Looking for computers on this network</string>
     <string name="pairing_address">Enter an address</string>
     <string name="pairing_address_hint">For example 192.168.1.20</string>

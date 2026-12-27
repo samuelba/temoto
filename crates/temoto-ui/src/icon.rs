@@ -40,6 +40,7 @@ icons! {
     Undo => "undo-2",
     Redo => "redo-2",
     Pair => "qr-code",
+    Usb => "usb",
     Previous => "skip-back",
     Next => "skip-forward",
     Duplicate => "copy-plus",

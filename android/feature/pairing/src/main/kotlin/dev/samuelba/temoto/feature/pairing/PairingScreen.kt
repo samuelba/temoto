@@ -164,6 +164,7 @@ private fun Choice(found: List<FoundDesktop>, onEvent: (PairingEvent) -> Unit) =
             Hint(stringResource(R.string.pairing_searching))
         }
     }
+    if (FoundDesktop.OnUsb !in found) Hint(stringResource(R.string.pairing_usb_hint))
     TextButton({ isTyping = true }) { Text(stringResource(R.string.pairing_address)) }
     if (isTyping) {
         AddressDialog(onDismiss = { isTyping = false }) {

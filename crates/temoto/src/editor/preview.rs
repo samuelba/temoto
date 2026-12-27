@@ -8,20 +8,25 @@ use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{Area, Kind, Metric, MetricView, Orientation, Shell, Style, Theme};
+use temoto_link::hub::UsbPhone;
 use temoto_ui::hsv::Hsv;
 use temoto_ui::{Palette, Scheme};
 
 use super::app::{App, Carried, Dialog, Link, Message, Tab};
 use super::board;
-use super::devices::Devices;
+use super::devices::{self, Devices};
 use super::draft::{Draft, Edit, Field};
 use super::source;
 use super::updates::Step;
 use crate::service::request::{Comparing, PhoneStatus, Status, Way};
 use crate::starter;
+use crate::storage::UsbDevice;
 
 /// The headless renderer is not safe to use from several tests at once.
 static RENDERER: Mutex<()> = Mutex::new(());
+
+const OFFER: &str =
+    "temoto:1?a=192.168.1.20:47810&f=0123456789abcdef0123456789abcdef&s=0123456789abcdef";
 
 fn app() -> App {
     let (mut app, _) = App::new(false, None);
@@ -94,6 +99,106 @@ fn a_new_phone_is_asked_about() {
     render(&app, "compare");
 }
 
+fn plugged_in() -> (App, UsbDevice) {
+    let mut app = app();
+    let phone = UsbDevice {
+        serial: "new".to_owned(),
+        name: "New phone".to_owned(),
+    };
+    let mut devices = Devices::new();
+    devices.plugged = vec![UsbPhone {
+        serial: phone.serial.clone(),
+        name: phone.name.clone(),
+    }];
+    app.dialog = Some(Dialog::Devices(devices));
+    (app, phone)
+}
+
+fn devices(app: &mut App) -> &mut Devices {
+    match &mut app.dialog {
+        Some(Dialog::Devices(devices)) => devices,
+        _ => panic!("the phones are not shown"),
+    }
+}
+
+#[test]
+fn a_plugged_in_phone_is_led_through_pairing() {
+    let (mut app, phone) = plugged_in();
+    render(&app, "usb-offer");
+    devices(&mut app).show_code(OFFER);
+    render(&app, "usb-offer-code");
+    devices(&mut app).cable = Some(phone.clone());
+    app.status.usb = vec![phone.clone()];
+    render(&app, "usb-steps");
+    app.status.usb_blocked = vec![phone.serial];
+    render(&app, "usb-allow");
+    let _ = app.update(Message::Devices(devices::Message::PairByCode));
+    assert!(devices(&mut app).code.is_some());
+    assert_eq!(devices(&mut app).cable, None);
+}
+
+#[test]
+fn turning_usb_on_does_not_end_pairing_before_it_began() {
+    let (mut app, phone) = plugged_in();
+    devices(&mut app).cable = Some(phone.clone());
+    let with = |pairing| Status {
+        usb: vec![phone.clone()],
+        pairing,
+        ..Status::default()
+    };
+    let _ = app.with_status(with(false));
+    assert!(devices(&mut app).cable.is_some());
+    let _ = app.with_status(with(true));
+    assert!(devices(&mut app).cable.is_some());
+    assert!(!devices(&mut app).has_ended);
+}
+
+#[test]
+fn pairing_over_usb_can_be_tried_again_until_a_phone_is_paired() {
+    let (mut app, phone) = plugged_in();
+    let paired = app.status.phones.clone();
+    let with = |pairing, phones| Status {
+        usb: vec![phone.clone()],
+        pairing,
+        phones,
+        ..Status::default()
+    };
+    devices(&mut app).cable = Some(phone.clone());
+    let _ = app.with_status(with(true, vec![]));
+    let _ = app.with_status(with(false, vec![]));
+    assert!(devices(&mut app).cable.is_some());
+    render(&app, "usb-ended");
+
+    devices(&mut app).show_code(OFFER);
+    assert!(!devices(&mut app).has_ended);
+    let _ = app.with_status(with(true, vec![]));
+    let _ = app.with_status(with(false, paired));
+    assert_eq!(devices(&mut app).cable, None);
+    assert!(!devices(&mut app).has_ended);
+}
+
+#[test]
+fn a_phone_in_use_over_usb_is_not_offered_again() {
+    let (mut app, phone) = plugged_in();
+    let offered = |app: &mut App| {
+        let status = app.status.clone();
+        devices(app).pairable(&status).count()
+    };
+    assert_eq!(offered(&mut app), 1);
+    app.status.usb = vec![phone];
+    assert_eq!(offered(&mut app), 0);
+    app.status.phones[0].connected = None;
+    assert_eq!(offered(&mut app), 1);
+}
+
+#[test]
+fn without_the_service_no_pairing_begins() {
+    let (mut app, phone) = plugged_in();
+    app.link = Link::Gone("Temoto's service is not running".to_owned());
+    let _ = app.update(Message::Devices(devices::Message::PairOverUsb(phone)));
+    assert_eq!(devices(&mut app).cable, None);
+}
+
 fn edit(app: &mut App, edit: Edit) {
     let _ = app.update(Message::Edit(Box::new(edit)));
 }
@@ -153,9 +258,7 @@ fn colors_and_dialogs_draw() {
     render(&app, "icons");
     let _ = app.update(Message::CloseDialog);
     let mut devices = Devices::new();
-    devices.show_code(
-        "temoto:1?a=192.168.1.20:47810&f=0123456789abcdef0123456789abcdef&s=0123456789abcdef",
-    );
+    devices.show_code(OFFER);
     app.dialog = Some(Dialog::Devices(devices));
     render(&app, "pairing");
     app.dialog = None;

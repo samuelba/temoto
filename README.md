@@ -64,10 +64,13 @@ UDP port 5353 for the phone to find the computer by itself.
 
 ### USB
 
-Plug the phone in, open **Phones** and switch it on under **USB cable**. The first time, press
-**Allow** and enter the administrator's password: this installs a udev rule that lets your user talk
-to this phone. `temoto usb-setup --show` prints it. Android then asks whether to open Temoto for the
-cable. USB debugging is not needed.
+To pair a phone over the cable, plug it in, press **Pair a phone** and then **Pair over USB**. The
+steps to follow are shown there. For a phone that is paired already, open **Phones** and switch it on
+under **USB cable**.
+
+The first time, press **Allow** and enter this computer's administrator password: this installs a
+udev rule that lets your user talk to this phone. `temoto usb-setup --show` prints it. Android then
+asks whether to open Temoto for the cable. USB debugging is not needed.
 
 While Temoto uses the cable, file transfer to that phone is off. Phones that you did not switch on
 are left alone.

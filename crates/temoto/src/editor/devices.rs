@@ -1,10 +1,12 @@
 //! The phones: pairing, their profiles, and USB.
 
+mod pair;
+
 use std::time::Duration;
 
 use iced::futures::SinkExt as _;
 use iced::widget::{Column, column, container, row, text};
-use iced::{Alignment, Element, Font, Length, Subscription, Task};
+use iced::{Alignment, Element, Length, Subscription, Task};
 use temoto_deck::{Profile, ProfileId};
 use temoto_link::hub::{UsbPhone, usb_phones};
 use temoto_ui::icon::Icon;
@@ -15,15 +17,18 @@ use super::pairing::Code;
 use super::style;
 use super::updates::{self, Updates};
 use crate::desktop::{autostart, usb_rule};
-use crate::service::request::{Comparing, PhoneStatus, Status, Way};
+use crate::service::request::{PhoneStatus, Status, Way};
 use crate::storage::UsbDevice;
 
 const LOOK_EVERY: Duration = Duration::from_secs(2);
-const CODE: f32 = 236.0;
 
 #[derive(Debug, Clone)]
 pub struct Devices {
     pub code: Option<Code>,
+    /// The phone that is being paired over USB.
+    pub cable: Option<UsbDevice>,
+    /// The time to pair ran out, or somebody declined.
+    pub has_ended: bool,
     pub plugged: Vec<UsbPhone>,
     /// The phone that is removed if the user says so once more.
     pub forgetting: Option<String>,
@@ -34,9 +39,15 @@ pub struct Devices {
 #[derive(Debug, Clone)]
 pub enum Message {
     OpenPairing,
+    /// Turns USB on for this phone and leads through pairing it.
+    PairOverUsb(UsbDevice),
+    PairByCode,
     PairingOpened(Result<String, String>),
     ClosePairing,
-    Answer { digits: String, same: bool },
+    Answer {
+        digits: String,
+        same: bool,
+    },
     AskToForget(Option<String>),
     Forget(String),
     SetProfile(String, ProfileId),
@@ -93,6 +104,8 @@ impl Devices {
     pub fn new() -> Self {
         Self {
             code: None,
+            cable: None,
+            has_ended: false,
             plugged: Vec::new(),
             forgetting: None,
             is_installing: false,
@@ -102,10 +115,19 @@ impl Devices {
 
     pub fn show_code(&mut self, offer: &str) {
         self.code = Code::new(offer);
+        self.has_ended = false;
     }
 
     pub fn close_pairing(&mut self) {
         self.code = None;
+        self.cable = None;
+        self.has_ended = false;
+    }
+
+    /// Pairing ended without a new phone. The way over USB stays open to try again.
+    pub fn end_pairing(&mut self) {
+        self.code = None;
+        self.has_ended = true;
     }
 
     pub fn set_autostart(&mut self, on: bool) -> Result<(), String> {
@@ -121,10 +143,7 @@ impl Devices {
         profiles: &'a [Profile],
         palette: Palette,
     ) -> Element<'a, Message> {
-        let pairing = match &status.comparing {
-            Some(comparing) => compare(comparing, palette),
-            None => self.pairing(palette),
-        };
+        let pairing = self.pairing(status, palette);
         let phones = status
             .phones
             .iter()
@@ -144,55 +163,6 @@ impl Devices {
             .push(section("This computer", computer, palette))
             .spacing(space::XL);
         style::scroll(content, palette).into()
-    }
-
-    fn pairing(&self, palette: Palette) -> Element<'_, Message> {
-        let steps = |lines: [&'static str; 3]| {
-            Column::from_iter(lines.into_iter().enumerate().map(|(index, line)| {
-                row![
-                    text(format!("{}", index + 1))
-                        .size(style::TEXT)
-                        .font(style::BOLD)
-                        .color(palette.accent),
-                    text(line).size(style::TEXT)
-                ]
-                .spacing(space::S)
-                .into()
-            }))
-            .spacing(space::S)
-        };
-        let Some(code) = &self.code else {
-            return row![
-                column![
-                    style::heading("Pair a phone or tablet"),
-                    style::note(
-                        "It needs the Temoto app, and to be on the same network.",
-                        palette
-                    )
-                ]
-                .spacing(space::XS)
-                .width(Length::Fill),
-                primary_button(Icon::Pair, "Show the code", palette, Message::OpenPairing)
-            ]
-            .align_y(Alignment::Center)
-            .into();
-        };
-        let guide = column![
-            style::heading("Pair a phone or tablet"),
-            steps([
-                "Open Temoto on the phone.",
-                "Tap “Scan the code” and point it at this one.",
-                "Done. The code works once, for two minutes.",
-            ]),
-            style::note(
-                "No camera? Choose this computer in the app instead, and compare six digits.",
-                palette
-            ),
-            secondary_button("Cancel", palette, Message::ClosePairing)
-        ]
-        .spacing(space::M)
-        .width(Length::Fill);
-        row![code.show(CODE), guide].spacing(space::XL).into()
     }
 
     fn phone<'a>(
@@ -285,16 +255,11 @@ impl Devices {
             "While it is on, this phone's files cannot be reached over the cable.",
             palette,
         ));
-        if !status.usb_blocked.is_empty() {
-            let ask =
-                "Linux does not let Temoto use this phone yet. That takes your password once.";
-            let button: Element<'_, Message> = if self.is_installing {
-                style::note("Waiting for your password…", palette)
-            } else {
-                primary_button(Icon::Secure, "Allow", palette, Message::InstallRule)
-            };
-            let note = text(ask).size(style::TEXT).width(Length::Fill);
-            content = content.push(card(row![note, button].spacing(space::M), palette));
+        // While the phone is paired over USB, that is asked for there.
+        let mut plugged = self.plugged.iter();
+        let is_blocked = plugged.any(|phone| status.usb_blocked.contains(&phone.serial));
+        if is_blocked && self.cable.is_none() {
+            content = content.push(self.allow(palette));
         }
         content.into()
     }
@@ -306,33 +271,6 @@ pub fn profile_name(profile: &Profile) -> String {
     } else {
         profile.name.clone()
     }
-}
-
-fn compare(comparing: &Comparing, palette: Palette) -> Element<'_, Message> {
-    let answer = |same| Message::Answer {
-        digits: comparing.digits.clone(),
-        same,
-    };
-    let (left, right) = comparing.digits.split_at_checked(3).unwrap_or(("", ""));
-    let question = format!("Does “{}” show these digits?", comparing.name);
-    let digits = text(format!("{left} {right}"))
-        .size(40)
-        .font(Font::MONOSPACE)
-        .color(palette.accent);
-    column![
-        text(question).size(15).font(style::BOLD),
-        digits,
-        style::note("If not, someone else may be trying to connect.", palette),
-        row![
-            secondary_button("No", palette, answer(false)),
-            primary_button(Icon::Done, "Yes, pair it", palette, answer(true)),
-        ]
-        .spacing(space::S)
-    ]
-    .spacing(space::M)
-    .align_x(Alignment::Center)
-    .width(Length::Fill)
-    .into()
 }
 
 fn section<'a>(

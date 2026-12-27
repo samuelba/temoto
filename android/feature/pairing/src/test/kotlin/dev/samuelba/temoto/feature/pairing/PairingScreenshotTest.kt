@@ -1,6 +1,9 @@
 package dev.samuelba.temoto.feature.pairing
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -47,6 +50,15 @@ class PairingScreenshotTest {
         shoot("choice", PairingUiState(found = listOf(FoundDesktop.OnUsb, workshop)))
         compose.onNodeWithText("Workshop").performClick()
         assertEquals(PairingEvent.Chosen(workshop), events.last())
+    }
+
+    @Test
+    fun theCableIsExplainedUntilItIsThere() {
+        var found by mutableStateOf(listOf<FoundDesktop>(workshop))
+        compose.setContent { PairingScreen(PairingUiState(found = found), events::add, {}) }
+        compose.onNodeWithText("Pair over USB", substring = true).assertExists()
+        found = listOf(FoundDesktop.OnUsb, workshop)
+        compose.onNodeWithText("Pair over USB", substring = true).assertDoesNotExist()
     }
 
     @Test
