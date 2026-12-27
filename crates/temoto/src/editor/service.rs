@@ -6,12 +6,11 @@ use std::time::Duration;
 use futures_util::{SinkExt as _, Stream, StreamExt as _};
 use iced::futures::channel::mpsc::Sender;
 use temoto_deck::Deck;
-use temoto_system::launch;
 use tokio::time::sleep;
 use zbus::Connection;
 
 use crate::desktop::ipc::{Client, ClientError};
-use crate::desktop::launch::program;
+use crate::desktop::launch;
 use crate::service::request::Status;
 
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
@@ -55,8 +54,8 @@ pub fn follow() -> impl Stream<Item = Event> {
             let error = talked.await.err().unwrap_or(ClientError::NotRunning);
             if may_start && matches!(error, ClientError::NotRunning) {
                 may_start = false;
-                if let Err(error) = start().await {
-                    tracing::warn!(error, "cannot start the service");
+                if let Err(error) = launch::serve().await {
+                    tracing::warn!(%error, "cannot start the service");
                 }
                 continue;
             }
@@ -89,12 +88,4 @@ async fn talk(
         let _ = events.send(Event::Status(client.status().await?)).await;
     }
     Ok(())
-}
-
-/// Starts the service so that it outlives the editor.
-pub async fn start() -> Result<(), String> {
-    let program = program().map_err(|error| error.to_string())?;
-    launch::start("service", [program.into_os_string(), "serve".into()], None)
-        .await
-        .map_err(|error| error.to_string())
 }

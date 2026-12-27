@@ -4,14 +4,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use temoto_system::launch::LaunchError;
+
 /// Lets the window that a click opens come to the front.
 pub const ACTIVATION_TOKEN: &str = "XDG_ACTIVATION_TOKEN";
 
 /// This program's file, also after an update replaced it.
 pub fn program() -> io::Result<PathBuf> {
-    if let Some(image) = std::env::var_os("APPIMAGE") {
-        return Ok(image.into());
-    }
     std::env::current_exe().map(|path| without_deleted(&path))
 }
 
@@ -35,6 +34,16 @@ pub fn open(options: &[&str], token: Option<String>) -> io::Result<()> {
     let mut child = command.spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// Starts the service so that it outlives whoever starts it.
+pub async fn serve() -> Result<(), LaunchError> {
+    temoto_system::launch::start(
+        "service",
+        [program()?.into_os_string(), "serve".into()],
+        None,
+    )
+    .await
 }
 
 #[cfg(test)]

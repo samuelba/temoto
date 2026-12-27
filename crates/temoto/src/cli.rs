@@ -1,6 +1,7 @@
 //! The command line. Without a command, Temoto opens its editor.
 
 use std::io::{self, BufRead as _, IsTerminal as _, Write as _};
+use std::time::Duration;
 
 use anyhow::{Context as _, bail};
 use clap::{Parser, Subcommand};
@@ -10,12 +11,14 @@ use qrcode::render::unicode::Dense1x2;
 use temoto_link::hub::usb_phones;
 use zbus::Connection;
 
-use crate::desktop::ipc::Client;
-use crate::desktop::{autostart, usb_rule};
+use crate::desktop::ipc::{Client, ClientError};
+use crate::desktop::{autostart, launch, usb_rule};
 use crate::editor;
 use crate::service;
 use crate::service::request::{Status, Way};
 use crate::storage::UsbDevice;
+
+const STOPS_WITHIN: Duration = Duration::from_secs(10);
 
 /// Turns an Android phone into a control deck for this computer.
 #[derive(Debug, Parser)]
@@ -56,6 +59,12 @@ enum Command {
     },
     /// Stop the background service.
     Quit,
+    /// Start the background service, or start it anew if it runs.
+    Restart {
+        /// Do nothing when it does not run.
+        #[arg(long)]
+        if_running: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -81,6 +90,7 @@ async fn execute(command: Command) -> anyhow::Result<()> {
         Command::UsbSetup { show } => usb_setup(show).await,
         Command::Autostart { state } => Ok(autostart::set(state == Switch::On)?),
         Command::Quit => Ok(client().await?.quit().await?),
+        Command::Restart { if_running } => restart(if_running).await,
     }
 }
 
@@ -89,6 +99,24 @@ async fn client() -> anyhow::Result<Client> {
         .await
         .context("Temoto needs a desktop session")?;
     Ok(Client::new(&bus).await?)
+}
+
+async fn restart(only_running: bool) -> anyhow::Result<()> {
+    let client = client().await?;
+    let mut changes = client.changes().await?;
+    match client.quit().await {
+        Err(ClientError::NotRunning) if only_running => return Ok(()),
+        Err(ClientError::NotRunning) => {}
+        // The service may be gone before its answer is out, so only its end counts.
+        _ => {
+            let stopped = async { while changes.next().await.is_some() {} };
+            tokio::time::timeout(STOPS_WITHIN, stopped)
+                .await
+                .context("the running service does not stop")?;
+        }
+    }
+    launch::serve().await?;
+    Ok(())
 }
 
 async fn status() -> anyhow::Result<()> {

@@ -1,0 +1,147 @@
+<h1 align="center">Temoto</h1>
+
+<p align="center">
+  <img src="docs/temoto-logo.svg" width="96" alt="Temoto logo">
+</p>
+
+Temoto (手元, at hand) turns an Android phone or tablet into a control deck for your Linux
+desktop: volume, microphone, media, timers, apps, commands and system stats, on pages you arrange
+yourself. It works over Wi-Fi or a USB cable, without an account or a server in between.
+
+![Temoto's editor: the components on the left, a page at the phone's proportions in the middle, and the settings of the page on the right](docs/screenshots/editor.webp)
+
+<p align="center">
+  <img src="docs/screenshots/home.webp" width="260" alt="The deck on a phone: clock, the song that plays, volume, microphone, a countdown and a stopwatch">
+  <img src="docs/screenshots/system.webp" width="260" alt="A second page on the phone: load, memory and temperatures of the computer, and the phone's battery">
+</p>
+
+## Install
+
+There are no releases yet, so build Temoto first. See [Build from source](#build-from-source) for
+what that needs.
+
+```sh
+scripts/package.sh
+scripts/install.sh --from dist/temoto-0.1.0-x86_64-linux
+adb install -r dist/temoto-0.1.0.apk
+```
+
+The script installs Temoto for your user, without sudo, to `~/.local/bin/temoto`, with its desktop
+entry and icons. Run it again to update: a running Temoto restarts, and the phone reconnects by
+itself. If Temoto's window is open, close it and open it again. Without `adb`, copy the `.apk` to
+the phone and open it there. The app needs Android 10 or newer.
+
+`scripts/install.sh --uninstall` removes Temoto. Your deck and paired phones stay in
+`~/.config/temoto`, and the key that phones know this computer by in `~/.local/share/temoto`.
+
+## Pair a phone
+
+1. Open Temoto on the computer and press **Pair a phone**.
+2. Open Temoto on the phone and scan the code.
+
+Without a camera, pick the computer from the list on the phone, or enter its address. Both screens
+then show six digits. Confirm on the computer if they are the same.
+
+Wi-Fi needs both on the same network. If a firewall runs on the computer, open TCP port 47810, and
+UDP port 5353 for the phone to find the computer by itself.
+
+### USB
+
+Plug the phone in, open **Phones** and switch it on under **USB cable**. The first time, press
+**Allow** and enter the administrator's password: this installs a udev rule that lets your user talk
+to this phone. `temoto usb-setup --show` prints it. Android then asks whether to open Temoto for the
+cable. USB debugging is not needed.
+
+While Temoto uses the cable, file transfer to that phone is off. Phones that you did not switch on
+are left alone.
+
+## What goes on a page
+
+| | |
+|---|---|
+| **Volume** | A slider, upright or lying, that mutes with a tap. Or buttons for up, down and mute. |
+| **Microphone** | Mutes and unmutes, and shows which it is. |
+| **Media** | Play, pause, previous and next for the player used last, or one you pick. Larger sizes show title, artist and cover. |
+| **App** | Starts an installed app. |
+| **Command** | Runs a shell command and shows whether it runs, worked or failed. It can ask first. |
+| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away. |
+| **System** | Load, memory and temperature of CPU and GPU, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. |
+
+Drag components onto the page, move them, and pull their edges to resize them. Every component can
+have its own label, icon and colours. Icons come from the app, from [Lucide](https://lucide.dev),
+or from your own SVG or PNG. What you take off a page stays under **Yours**.
+
+A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
+one profile, so a tablet can have its own. Connected phones follow every change at once.
+
+### Keys
+
+| Key | Does |
+|---|---|
+| Arrows | Move the selected component |
+| Shift + arrows | Resize it |
+| Delete | Take it off the page |
+| Ctrl+D | Duplicate it |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| Ctrl+F | Search the components |
+| Esc | Close a dialog, or select nothing |
+
+## The background service
+
+Temoto serves phones from the background, with an icon in the panel. Closing the window does not
+disconnect them. The window starts the service when it does not run yet. To start it with your
+session, turn that on under **Phones**, or run `temoto autostart on`.
+
+```sh
+temoto status              # paired phones, and phones on USB
+temoto pair                # pair from the terminal
+temoto usb SERIAL          # use a phone over USB; --off to stop
+temoto usb-setup --show    # the udev rule, without installing it
+temoto restart
+temoto quit
+```
+
+## Security
+
+- Phone and computer talk over TLS 1.3. Each has its own key, and both remember the other's from
+  pairing. A phone that was not paired gets nothing.
+- The code to scan holds a secret that works once and for two minutes.
+- The phone never sends a command. It says which component was pressed, and the computer looks up
+  what that means. Someone with your phone can press your buttons, but not run anything else.
+  Remove a lost phone under **Phones**.
+
+## Build from source
+
+The desktop app needs Rust (the stable toolchain):
+
+```sh
+cargo run --release
+```
+
+The Android app needs a JDK and the Android SDK:
+
+```sh
+cd android && ./gradlew :app:installDebug
+```
+
+`scripts/package.sh` builds both for installing, `--desktop` or `--android` only one of them.
+
+| Crate | What it holds |
+|---|---|
+| `temoto` | The editor (iced), the background service, the command line and desktop integration |
+| `temoto-deck` | Components, pages, profiles and the rules of the grid |
+| `temoto-protocol` | The messages between phone and computer |
+| `temoto-link` | TLS, pairing, and the connections over the network and USB |
+| `temoto-system` | Sound, media, apps, commands, icons and system stats |
+| `temoto-ui` | Design tokens and controls |
+
+The Android app is in `android/`: `app`, `core/*` and one module per screen in `feature/*`. The
+messages in `protocol/fixtures` are read and written by the tests of both sides.
+
+`cargo test --workspace` and `./gradlew test` run the tests. `TEMOTO_PREVIEW=<folder> cargo test
+-p temoto preview` also writes pictures of the editor, drawn without a display, to that folder.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The icons are from [Lucide](https://lucide.dev) (ISC) and the font of
+the Android app is [Manrope](https://github.com/googlefonts/manrope) (SIL Open Font License).

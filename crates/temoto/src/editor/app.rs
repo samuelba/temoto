@@ -21,7 +21,7 @@ use super::pictures::{self, Drawn, Pictures};
 use super::{board, service, source, style};
 use crate::desktop::ipc::{Client, ClientError};
 use crate::desktop::window::Present;
-use crate::desktop::{activation, appearance, portal};
+use crate::desktop::{activation, appearance, launch, portal};
 use crate::service::request::Status;
 use crate::storage::{Geometry, Storage};
 
@@ -216,7 +216,9 @@ impl App {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Service(event) => self.hear(event),
-            Message::StartService => Task::perform(service::start(), Message::Done),
+            Message::StartService => Task::perform(launch::serve(), |started| {
+                Message::Done(started.map_err(|error| error.to_string()))
+            }),
             Message::Saved(deck, result) => self.saved(*deck, result),
             Message::Done(result) => self.report(result),
             Message::Edit(edit) => {

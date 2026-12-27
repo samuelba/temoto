@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.samuelba.Temoto</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Temoto</name>
+  <summary>Control this computer from your phone</summary>
+  <description>
+    <p>
+      Temoto turns an old Android phone or tablet into a control deck for your Linux desktop. Arrange
+      buttons, sliders and gauges on pages in the editor; the phone shows them at once and controls
+      your computer over Wi-Fi or a USB cable.
+    </p>
+    <ul>
+      <li>Volume, microphone and media control</li>
+      <li>Start apps and run your own commands</li>
+      <li>Clock, countdown and stopwatch</li>
+      <li>Processor, graphics card, memory, temperatures and batteries</li>
+      <li>Several pages, resizable components, your own colors and icons</li>
+      <li>Pairing by QR code, and an encrypted connection</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">dev.samuelba.Temoto.desktop</launchable>
+  <url type="homepage">https://github.com/samuelba/temoto</url>
+  <developer id="dev.samuelba">
+    <name>Samuel Bachmann</name>
+  </developer>
+  <provides>
+    <binary>temoto</binary>
+  </provides>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <branding>
+    <color type="primary" scheme_preference="light">#f4efe6</color>
+    <color type="primary" scheme_preference="dark">#16181d</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+</component>

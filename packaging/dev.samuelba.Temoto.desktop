@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Temoto
+GenericName=Control Deck
+Comment=Control this computer from your phone
+Exec=temoto
+Icon=dev.samuelba.Temoto
+Terminal=false
+Categories=Utility;
+Keywords=deck;stream deck;phone;tablet;android;remote;volume;media;shortcut;macro;
+StartupNotify=true
+StartupWMClass=dev.samuelba.Temoto
+SingleMainWindow=true
+Actions=pair;
+
+[Desktop Action pair]
+Name=Pair a Phone
+Exec=temoto --pair

@@ -28,6 +28,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // For APKs built and installed by hand, until releases have a key of their own.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
