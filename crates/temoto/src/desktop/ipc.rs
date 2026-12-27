@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use temoto_deck::{Deck, ProfileId};
 use temoto_link::identity::Fingerprint;
+use temoto_update::Version;
 use tokio::sync::{mpsc, oneshot, watch};
 use zbus::fdo::{self, RequestNameFlags, RequestNameReply};
 use zbus::object_server::SignalEmitter;
@@ -98,6 +99,21 @@ impl Service {
             .await
     }
 
+    /// Returns the version of a newer release, or nothing.
+    async fn look_for_update(&self) -> fdo::Result<String> {
+        json(&self.ask(Request::LookForUpdate).await?)
+    }
+
+    async fn skip_update(&self, version: &str) -> fdo::Result<()> {
+        let version = version.parse().map_err(invalid)?;
+        self.ask(|answer| Request::SkipUpdate(version, answer))
+            .await
+    }
+
+    async fn look_daily(&self, on: bool) -> fdo::Result<()> {
+        self.ask(|answer| Request::LookDaily(on, answer)).await
+    }
+
     async fn quit(&self) -> fdo::Result<()> {
         self.send(Request::Quit).await
     }
@@ -144,6 +160,9 @@ trait Running {
     fn forget(&self, fingerprint: &str) -> zbus::Result<()>;
     fn set_profile(&self, fingerprint: &str, profile: u32) -> zbus::Result<()>;
     fn use_usb(&self, serial: &str, name: &str, on: bool) -> zbus::Result<()>;
+    fn look_for_update(&self) -> zbus::Result<String>;
+    fn skip_update(&self, version: &str) -> zbus::Result<()>;
+    fn look_daily(&self, on: bool) -> zbus::Result<()>;
     fn quit(&self) -> zbus::Result<()>;
     #[zbus(signal)]
     fn changed(&self) -> zbus::Result<()>;
@@ -225,6 +244,18 @@ impl Client {
 
     pub async fn use_usb(&self, phone: &UsbDevice, on: bool) -> Result<(), ClientError> {
         Ok(self.0.use_usb(&phone.serial, &phone.name, on).await?)
+    }
+
+    pub async fn look_for_update(&self) -> Result<Option<Version>, ClientError> {
+        value(&self.0.look_for_update().await?)
+    }
+
+    pub async fn skip_update(&self, version: &Version) -> Result<(), ClientError> {
+        Ok(self.0.skip_update(&version.to_string()).await?)
+    }
+
+    pub async fn look_daily(&self, on: bool) -> Result<(), ClientError> {
+        Ok(self.0.look_daily(on).await?)
     }
 
     pub async fn quit(&self) -> Result<(), ClientError> {

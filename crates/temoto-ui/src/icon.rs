@@ -45,6 +45,7 @@ icons! {
     Duplicate => "copy-plus",
     Remove => "minus",
     Reset => "rotate-ccw",
+    Download => "download",
 }
 
 impl Icon {

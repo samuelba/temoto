@@ -1,6 +1,7 @@
 //! Starting Temoto itself.
 
 use std::io;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -34,6 +35,19 @@ pub fn open(options: &[&str], token: Option<String>) -> io::Result<()> {
     let mut child = command.spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// Goes on as the installed program, without ever returning unless that fails.
+pub fn replace() -> io::Error {
+    match program() {
+        Ok(program) => Command::new(program).env_remove(ACTIVATION_TOKEN).exec(),
+        Err(error) => error,
+    }
+}
+
+/// Shows a page in the browser.
+pub async fn browse(page: &str) -> Result<(), LaunchError> {
+    temoto_system::launch::start("browser", ["xdg-open", page], None).await
 }
 
 /// Starts the service so that it outlives whoever starts it.

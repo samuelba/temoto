@@ -57,6 +57,8 @@ enum Command {
         #[arg(value_enum)]
         state: Switch,
     },
+    /// Install the latest release, if `install.sh` installed Temoto.
+    SelfUpdate,
     /// Stop the background service.
     Quit,
     /// Start the background service, or start it anew if it runs.
@@ -89,6 +91,7 @@ async fn execute(command: Command) -> anyhow::Result<()> {
         Command::Usb { serial, off } => use_usb(serial, !off).await,
         Command::UsbSetup { show } => usb_setup(show).await,
         Command::Autostart { state } => Ok(autostart::set(state == Switch::On)?),
+        Command::SelfUpdate => self_update().await,
         Command::Quit => Ok(client().await?.quit().await?),
         Command::Restart { if_running } => restart(if_running).await,
     }
@@ -117,6 +120,19 @@ async fn restart(only_running: bool) -> anyhow::Result<()> {
     }
     launch::serve().await?;
     Ok(())
+}
+
+async fn self_update() -> anyhow::Result<()> {
+    if !temoto_update::is_by_script(&launch::program()?) {
+        bail!("Temoto was not installed by install.sh. Update it the way you installed it.");
+    }
+    let current = temoto_update::current();
+    let Some(latest) = temoto_update::look().await? else {
+        println!("Temoto {current} is the latest version.");
+        return Ok(());
+    };
+    println!("Updating Temoto {current} to {latest}");
+    Ok(temoto_update::install(latest, true).await?)
 }
 
 async fn status() -> anyhow::Result<()> {

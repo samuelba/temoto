@@ -4,9 +4,10 @@
 #   scripts/sign-release.sh v0.1.0
 #
 # CI builds the files and attaches them to the draft. This script downloads them, checks that the
-# tag is on main and that every file is there, and signs the Android app. It then writes
-# SHA256SUMS over all files, signs it as SHA256SUMS.minisig (trusted comment "temoto <version>"),
-# uploads them and publishes the release.
+# tag is on main, that every file is there and that install.sh is the one of the tag, and signs the
+# Android app. It then writes SHA256SUMS over all files, signs it as SHA256SUMS.minisig (trusted
+# comment "temoto <version>"), uploads them and publishes the release. Temoto only updates itself
+# to releases signed this way.
 #
 # Needs gh (logged in), git, sha256sum, minisign and the Android build tools. The keys are read
 # from $TEMOTO_SIGNING_KEY, or else ~/.minisign/temoto.key, and from $TEMOTO_KEYSTORE, or else
@@ -62,11 +63,13 @@ if [ -f "$work/$unsigned" ]; then
     rm -f -- "$work/$apk"
     app="$unsigned"
 fi
-expected="$(printf '%s\n' "$app" "temoto-$version-aarch64-linux.tar.gz" "temoto-$version-x86_64-linux.tar.gz" | sort)"
+expected="$(printf '%s\n' "$app" install.sh "temoto-$version-aarch64-linux.tar.gz" "temoto-$version-x86_64-linux.tar.gz" | sort)"
 found="$(find "$work" -mindepth 1 -printf '%P\n' | sort)"
 [ "$found" = "$expected" ] ||
-    die "the draft must hold the two tarballs and the app, but has: $(echo "$found" | tr '\n' ' '). Has the release workflow finished?"
+    die "the draft must hold the installer, the two tarballs and the app, but has: $(echo "$found" | tr '\n' ' '). Has the release workflow finished?"
 
+git -C "$root" show "$tag:scripts/install.sh" | cmp -s - "$work/install.sh" ||
+    die "install.sh is not the one of $tag"
 "$tools/aapt2" dump badging "$work/$app" | head -n 1 |
     grep -q "^package: name='$app_id' .*versionName='$version'" ||
     die "$app is not $app_id $version"

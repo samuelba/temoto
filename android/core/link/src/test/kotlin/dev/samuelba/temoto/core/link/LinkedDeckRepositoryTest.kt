@@ -109,6 +109,7 @@ class LinkedDeckRepositoryTest {
             assertEquals(FromPhone.PageShown(7), heard.next())
             assertEquals(FromPhone.Touched(1, WireGesture.Set(1f)), heard.next())
             assertEquals("desk", desktops.desktop.value?.name)
+            assertEquals("0", desktops.desktop.value?.version)
         }
         desktop.close()
     }

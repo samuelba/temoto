@@ -36,7 +36,7 @@ class StoresTest {
     @Test
     fun `a desktop is kept and forgotten`() = runTest {
         val desktops = StoredDesktops(store())
-        val desktop = PairedDesktop("ab".repeat(32), "Workshop", listOf(Address("192.168.1.20", 47810)))
+        val desktop = PairedDesktop("ab".repeat(32), "Workshop", listOf(Address("192.168.1.20", 47810)), "0.2.0")
         assertNull(desktops.desktop.first())
         desktops.save(desktop)
         assertEquals(desktop, desktops.desktop.first())

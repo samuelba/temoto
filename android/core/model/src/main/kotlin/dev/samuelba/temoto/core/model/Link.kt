@@ -2,8 +2,23 @@ package dev.samuelba.temoto.core.model
 
 data class Address(val host: String, val port: Int)
 
-/** The desktop this phone trusts, known by its certificate's [fingerprint]. */
-data class PairedDesktop(val fingerprint: String, val name: String, val addresses: List<Address>)
+/** The desktop this phone trusts, known by its certificate's [fingerprint]. [version] is that of its Temoto. */
+data class PairedDesktop(
+    val fingerprint: String,
+    val name: String,
+    val addresses: List<Address>,
+    val version: String? = null,
+)
+
+/** Whether this is a version such as 0.2.0, and newer than [other]. */
+fun String.isNewerVersionThan(other: String): Boolean {
+    val (mine, its) = versionNumbers() to other.versionNumbers()
+    if (mine == null || its == null) return false
+    return mine.zip(its).firstOrNull { (a, b) -> a != b }?.let { (a, b) -> a > b } ?: false
+}
+
+private fun String.versionNumbers(): List<Int>? =
+    substringBefore('-').split('.').mapNotNull(String::toIntOrNull).takeIf { it.size == 3 }
 
 enum class Way { USB, NETWORK }
 

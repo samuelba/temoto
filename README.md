@@ -17,23 +17,39 @@ yourself. It works over Wi-Fi or a USB cable, without an account or a server in 
 
 ## Install
 
-There are no releases yet, so build Temoto first. See [Build from source](#build-from-source) for
-what that needs.
+On the computer:
 
 ```sh
-scripts/package.sh
-scripts/install.sh --from dist/temoto-0.1.0-x86_64-linux
-adb install -r dist/temoto-0.1.0.apk
+curl -fsSL https://github.com/samuelba/temoto/releases/latest/download/install.sh | sh
 ```
 
-The script installs Temoto for your user, without sudo, to `~/.local/bin/temoto`, with its desktop
-entry and icons. Run it again to update: a running Temoto restarts, and the phone reconnects by
-itself. If Temoto's window is open, close it and open it again. Update the phone and the computer
-together, as a new version of one may not understand an old version of the other. Without `adb`,
-copy the `.apk` to the phone and open it there. The app needs Android 10 or newer.
+This installs Temoto for your user, without sudo, to `~/.local/bin/temoto`, with its desktop entry
+and icons. It runs on x86_64 and aarch64. With [minisign](https://jedisct1.github.io/minisign/) or
+rsign installed, the script also checks the release's signature.
 
-`scripts/install.sh --uninstall` removes Temoto. Your deck and paired phones stay in
-`~/.config/temoto`, and the key that phones know this computer by in `~/.local/share/temoto`.
+On the phone, download `temoto-<version>.apk` from the
+[latest release](https://github.com/samuelba/temoto/releases/latest) and open it. The app needs
+Android 10 or newer.
+
+### Updates
+
+Once a day, Temoto asks GitHub whether there is a new release, and tells you once. Open its window
+and press **Update**, or run `temoto self-update`. Temoto only installs releases that are signed
+with its key. Phones reconnect by themselves. To look only when you want to, turn the daily look off
+under **Phones**.
+
+The app on the phone does not look for updates itself. When the computer has a newer Temoto, the
+app's settings offer the download. Update both together, as a new version of one may not understand
+an old version of the other.
+
+### Uninstall
+
+```sh
+curl -fsSL https://github.com/samuelba/temoto/releases/latest/download/install.sh | sh -s -- --uninstall
+```
+
+Your deck and paired phones stay in `~/.config/temoto`, and the key that phones know this computer
+by in `~/.local/share/temoto`.
 
 ## Pair a phone
 
@@ -110,6 +126,7 @@ temoto status              # paired phones, and phones on USB
 temoto pair                # pair from the terminal
 temoto usb SERIAL          # use a phone over USB; --off to stop
 temoto usb-setup --show    # the udev rule, without installing it
+temoto self-update         # install the latest release
 temoto restart
 temoto quit
 ```
@@ -137,7 +154,12 @@ The Android app needs a JDK and the Android SDK:
 cd android && ./gradlew :app:installDebug
 ```
 
-`scripts/package.sh` builds both for installing, `--desktop` or `--android` only one of them.
+`scripts/package.sh` builds both for installing, `--desktop` or `--android` only one of them. Then:
+
+```sh
+scripts/install.sh --from dist/temoto-<version>-x86_64-linux
+adb install -r dist/temoto-<version>.apk
+```
 
 | Crate | What it holds |
 |---|---|
@@ -147,6 +169,7 @@ cd android && ./gradlew :app:installDebug
 | `temoto-link` | TLS, pairing, and the connections over the network and USB |
 | `temoto-system` | Sound, media, apps, commands, icons and system stats |
 | `temoto-ui` | Design tokens and controls |
+| `temoto-update` | Looking for releases, checking their signature and installing them |
 
 The Android app is in `android/`: `app`, `core/*` and one module per screen in `feature/*`. The
 messages in `protocol/fixtures` are read and written by the tests of both sides.

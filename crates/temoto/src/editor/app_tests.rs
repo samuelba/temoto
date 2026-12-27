@@ -40,7 +40,7 @@ fn closing_without_the_service_warns_before_changes_are_lost() {
     let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(id))));
     let _ = app.update(Message::CloseRequested(window));
     assert!(app.may_discard);
-    assert!(app.toast.as_ref().unwrap().text.contains("Close again"));
+    assert!(app.toast.as_ref().unwrap().text.contains("Try again"));
     let deck = Box::new(draft(&app).deck().clone());
     let _ = app.update(Message::Saved(deck, Ok(())));
     assert_eq!((app.may_discard, &app.toast), (false, &None));
@@ -49,6 +49,17 @@ fn closing_without_the_service_warns_before_changes_are_lost() {
     assert!(app.may_discard);
     let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
     assert!(!app.may_discard, "a new change needs a new warning");
+}
+
+#[test]
+fn reopening_after_an_update_also_saves_first() {
+    let mut app = app();
+    app.link = Link::Gone("it stopped".to_owned());
+    let reopen = || Message::Update(updates::Message::Reopen);
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let _ = app.update(reopen());
+    assert!(app.may_discard);
+    assert!(app.toast.as_ref().unwrap().text.contains("not saved"));
 }
 
 #[test]

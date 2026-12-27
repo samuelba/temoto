@@ -26,17 +26,27 @@ class SettingsScreenshotTest {
     val compose = createComposeRule()
 
     private val events = mutableListOf<SettingsEvent>()
+    private var gets = 0
 
-    private fun shoot(name: String, desktop: String? = "Workshop") {
-        compose.setContent { SettingsScreen(SettingsUiState(desktop = desktop), "0.1.0", events::add, {}, {}) }
+    private fun shoot(name: String, desktop: String? = "Workshop", version: String? = "0.1.0") {
+        val state = SettingsUiState(desktop = desktop, desktopVersion = version)
+        compose.setContent { SettingsScreen(state, "0.1.0", events::add, {}, {}, { gets++ }) }
         val directory = File("build/screenshots").apply { mkdirs() }
         val picture = compose.onRoot().captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test
+    fun `a newer computer`() {
+        shoot("settings_update", version = "0.2.0")
+        compose.onNodeWithText("Get Temoto 0.2.0").performClick()
+        assertEquals(1, gets)
+    }
+
+    @Test
     fun dark() {
         shoot("settings_dark")
+        compose.onNodeWithText("Update").assertDoesNotExist()
         compose.onNodeWithText("Vibrate on touch").performClick()
         compose.onNodeWithText("Forget this computer").performClick()
         assertEquals(listOf(SettingsEvent.HapticsChanged(false), SettingsEvent.ForgetAsked), events)

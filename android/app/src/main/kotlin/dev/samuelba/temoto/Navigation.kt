@@ -2,6 +2,7 @@ package dev.samuelba.temoto
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -25,11 +26,14 @@ private data object Settings
 @Composable
 internal fun Navigation(onDeckShown: (Orientation?, keepScreenOn: Boolean) -> Unit, onDeckLeft: () -> Unit) {
     val controller = rememberNavController()
+    val context = LocalContext.current
+    val getApp = { context.openAppPage() }
     NavHost(controller, startDestination = Deck) {
         composable<Deck> {
             DisposableEffect(Unit) { onDispose(onDeckLeft) }
             DeckRoute(
                 onPair = dropUnlessResumed { controller.navigate(Pairing) },
+                onGetApp = getApp,
                 onSettings = dropUnlessResumed { controller.navigate(Settings) },
                 onShown = onDeckShown,
             )
@@ -45,6 +49,7 @@ internal fun Navigation(onDeckShown: (Orientation?, keepScreenOn: Boolean) -> Un
                 version = BuildConfig.VERSION_NAME,
                 onClose = dropUnlessResumed { controller.popBackStack() },
                 onPair = dropUnlessResumed { controller.navigate(Pairing) },
+                onGetApp = getApp,
             )
         }
     }

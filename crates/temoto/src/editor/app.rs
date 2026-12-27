@@ -18,6 +18,7 @@ use zbus::Connection;
 use super::devices::{self, Devices};
 use super::draft::{Draft, Edit, Field};
 use super::pictures::{self, Drawn, Pictures};
+use super::updates::{self, Updates};
 use super::{board, service, source, style};
 use crate::desktop::ipc::{Client, ClientError};
 use crate::desktop::window::Present;
@@ -112,6 +113,7 @@ pub enum Message {
     OpenDevices {
         pair: bool,
     },
+    Update(updates::Message),
     Devices(devices::Message),
     CloseDialog,
     AppsFound(Vec<DesktopApp>),
@@ -151,6 +153,7 @@ pub struct App {
     pub drag: Option<(ComponentId, Area)>,
     pub carry: Option<Carry>,
     pub dialog: Option<Dialog>,
+    pub updates: Updates,
     pub toast: Option<Toast>,
     toasts: u32,
     /// Whether to get ready to pair as soon as the service answers.
@@ -183,6 +186,7 @@ impl App {
             drag: None,
             carry: None,
             dialog: None,
+            updates: Updates::new(),
             toast: None,
             toasts: 0,
             wants_pairing,
@@ -281,6 +285,7 @@ impl App {
                 self.toast = None;
                 Task::none()
             }
+            Message::Update(message) => self.update_itself(message),
             Message::ChooseApp(_)
             | Message::ChooseIcon(_)
             | Message::SearchDialog(_)
@@ -334,6 +339,15 @@ impl App {
 
     /// Closes once the last change is with the service. If it cannot be, only when asked again.
     fn close(&mut self, id: window::Id) -> Task<Message> {
+        self.leave(move || window::close(id))
+    }
+
+    /// Like closing the window, but goes on as the installed version.
+    pub fn reopen(&mut self) -> Task<Message> {
+        self.leave(|| Task::done(Message::Update(updates::Message::Replace)))
+    }
+
+    fn leave(&mut self, go: impl Fn() -> Task<Message> + Send + 'static) -> Task<Message> {
         if let Some(storage) = &self.storage
             && let Err(error) = storage.save_window(&self.geometry)
         {
@@ -343,7 +357,7 @@ impl App {
         let unsaved = deck.filter(|_| self.is_saving || self.unsaved().is_some());
         let Link::Running(client) = &self.link else {
             return if unsaved.is_none() || self.may_discard {
-                window::close(id)
+                go()
             } else {
                 self.keep_open("Temoto's service is not running")
             };
@@ -364,14 +378,14 @@ impl App {
         Task::future(tokio::time::timeout(LAST_SAVE, last)).then(move |done| match done {
             Ok(Err(error)) if !may_discard => Task::done(Message::KeptOpen(error.to_string())),
             Err(_) if !may_discard => Task::done(Message::KeptOpen("no answer".to_owned())),
-            _ => window::close(id),
+            _ => go(),
         })
     }
 
     fn keep_open(&mut self, reason: &str) -> Task<Message> {
         self.may_discard = true;
         self.warn(format!(
-            "Your last changes are not saved: {reason}. Close again to lose them."
+            "Your last changes are not saved: {reason}. Try again to lose them."
         ))
     }
 

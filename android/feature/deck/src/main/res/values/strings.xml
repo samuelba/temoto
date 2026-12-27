@@ -9,6 +9,7 @@
     <string name="deck_pair_again">Pair again</string>
     <string name="deck_refused_unknown">Your computer no longer knows this phone.</string>
     <string name="deck_refused_version">Temoto on this phone and on your computer do not fit together. Update both.</string>
+    <string name="deck_get_app">Get the latest app</string>
     <string name="deck_refused_busy">Your computer is busy with another phone. Trying again.</string>
     <string name="deck_empty_page">This page is empty. Fill it in Temoto on your computer.</string>
     <string name="deck_settings">Settings</string>

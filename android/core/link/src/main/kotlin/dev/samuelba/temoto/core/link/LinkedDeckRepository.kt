@@ -167,7 +167,8 @@ internal class LinkedDeckRepository @Inject constructor(
     private suspend fun remember(fingerprint: String, connection: Connection): PairedDesktop =
         desktops.update(fingerprint) { desktop ->
             val addresses = (listOfNotNull(connection.address) + desktop.addresses).distinct().take(ADDRESSES)
-            desktop.copy(name = connection.welcome.desktop, addresses = addresses)
+            val welcome = connection.welcome
+            desktop.copy(name = welcome.desktop, addresses = addresses, version = welcome.app)
         } ?: awaitCancellation()
 
     /** Only one thread hears at a time. */

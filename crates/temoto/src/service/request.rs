@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use temoto_deck::{Deck, ProfileId};
 use temoto_link::identity::Fingerprint;
+use temoto_update::Version;
 use tokio::sync::oneshot;
 
 use crate::storage::UsbDevice;
@@ -25,6 +26,10 @@ pub enum Request {
     Forget(Fingerprint, Answer<()>),
     SetProfile(Fingerprint, ProfileId, Answer<()>),
     UseUsb(UsbDevice, bool, Answer<()>),
+    /// Looks for a newer release right now.
+    LookForUpdate(Answer<Option<Version>>),
+    SkipUpdate(Version, Answer<()>),
+    LookDaily(bool, Answer<()>),
     Quit,
 }
 
@@ -38,6 +43,19 @@ pub struct Status {
     /// Whether a new phone can pair right now.
     pub pairing: bool,
     pub comparing: Option<Comparing>,
+    /// Of the service, which the editor may lag behind.
+    #[serde(default)]
+    pub version: Option<Version>,
+    #[serde(default)]
+    pub updates: UpdateStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct UpdateStatus {
+    /// Whether to look for a new release once a day.
+    pub looks_daily: bool,
+    /// A newer release that the user did not skip.
+    pub found: Option<Version>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

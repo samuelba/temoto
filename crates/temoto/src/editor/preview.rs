@@ -16,6 +16,7 @@ use super::board;
 use super::devices::Devices;
 use super::draft::{Draft, Edit, Field};
 use super::source;
+use super::updates::Step;
 use crate::service::request::{Comparing, PhoneStatus, Status, Way};
 use crate::starter;
 
@@ -158,6 +159,13 @@ fn colors_and_dialogs_draw() {
     app.dialog = Some(Dialog::Devices(devices));
     render(&app, "pairing");
     app.dialog = None;
+    app.updates.is_by_script = true;
+    app.status.updates.found = Some(temoto_update::Version::new(9, 1, 0));
+    render(&app, "update");
+    app.updates.step = Step::Installed(temoto_update::Version::new(9, 1, 0));
+    render(&app, "updated");
+    app.updates.step = Step::Idle;
+    app.status.updates.found = None;
     app.link = Link::Gone("Temoto's service is not running".to_owned());
     let _ = app.warn("That does not work: another component is already there.".to_owned());
     render(&app, "gone");

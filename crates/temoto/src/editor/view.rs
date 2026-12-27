@@ -20,6 +20,7 @@ use super::catalog;
 use super::devices::profile_name;
 use super::draft::{Draft, Edit};
 use super::style;
+use super::updates::Step;
 
 const LIBRARY: f32 = 248.0;
 const INSPECTOR: f32 = 296.0;
@@ -77,10 +78,13 @@ impl App {
         .spacing(space::M)
         .height(Length::Fill);
         let lost = match &self.link {
+            // The installer restarts it.
+            Link::Gone(_) if matches!(self.updates.step, Step::Installing(_)) => None,
             Link::Gone(reason) => Some(self.lost_view(reason)),
             _ => None,
         };
         column![self.header(draft)]
+            .push(self.news_view())
             .push(lost)
             .push(panels)
             .spacing(space::M)
@@ -169,26 +173,24 @@ impl App {
     fn lost_view<'a>(&'a self, reason: &'a str) -> Element<'a, Message> {
         let palette = self.palette;
         let note = "Changes are kept here until it runs again.";
-        container(
-            row![
-                style::icon(Icon::Warning, 18.0, palette.warning),
-                column![
-                    text(reason).size(style::TEXT).font(style::BOLD),
-                    style::note(note, palette)
-                ]
-                .width(Length::Fill),
-                secondary_button("Start it", palette, Message::StartService),
+        let content = row![
+            style::icon(Icon::Warning, 18.0, palette.warning),
+            column![
+                text(reason).size(style::TEXT).font(style::BOLD),
+                style::note(note, palette)
             ]
-            .spacing(space::M)
-            .align_y(Alignment::Center),
-        )
-        .padding(space::M)
-        .style(style::boxed(
-            temoto_ui::widget::mix(palette.surface[0], palette.warning, 0.12),
-            palette.warning.scale_alpha(0.4),
-            radius::CARD,
-        ))
-        .into()
+            .width(Length::Fill),
+            secondary_button("Start it", palette, Message::StartService),
+        ]
+        .spacing(space::M)
+        .align_y(Alignment::Center);
+        style::banner(content, palette.warning, palette)
+    }
+
+    fn news_view(&self) -> Option<Element<'_, Message>> {
+        let news = self.updates.news(&self.status)?;
+        let view = news.view(self.updates.is_by_script, self.palette);
+        Some(view.map(Message::Update))
     }
 
     fn waiting(&self) -> Element<'_, Message> {
@@ -240,7 +242,7 @@ impl App {
                     .draft
                     .as_ref()
                     .map_or(&[][..], |draft| &draft.deck().profiles);
-                let view = devices.view(&self.status, profiles, palette);
+                let view = devices.view(&self.status, &self.updates, profiles, palette);
                 ("Phones", 620.0, view.map(Message::Devices))
             }
             Dialog::Apps(chooser) => ("Choose an app", 520.0, self.apps_view(chooser)),

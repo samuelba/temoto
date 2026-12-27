@@ -17,6 +17,7 @@ mod sheet;
 mod source;
 mod style;
 mod tile;
+mod updates;
 mod view;
 
 use anyhow::Context as _;

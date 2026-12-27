@@ -12,6 +12,7 @@ use zbus::Connection;
 use super::countdowns;
 use super::request::Status;
 use super::running::{Parts, run};
+use super::updates::Updates;
 use crate::desktop::{ipc, tray};
 use crate::starter;
 use crate::storage::Storage;
@@ -63,6 +64,7 @@ pub async fn serve() -> anyhow::Result<()> {
         signal(SignalKind::terminate())?,
         signal(SignalKind::interrupt())?,
     );
+    let updates = Updates::start(storage.clone(), alerts.clone(), temoto_update::look);
     let parts = Parts {
         storage,
         deck,
@@ -74,6 +76,7 @@ pub async fn serve() -> anyhow::Result<()> {
         requests: asked,
         changes,
         alerts,
+        updates,
     };
     run(parts, async move {
         tokio::select! {

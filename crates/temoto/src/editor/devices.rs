@@ -13,6 +13,7 @@ use temoto_ui::{Palette, space};
 
 use super::pairing::Code;
 use super::style;
+use super::updates::{self, Updates};
 use crate::desktop::{autostart, usb_rule};
 use crate::service::request::{Comparing, PhoneStatus, Status, Way};
 use crate::storage::UsbDevice;
@@ -44,6 +45,7 @@ pub enum Message {
     InstallRule,
     RuleInstalled(Result<(), String>),
     Autostart(bool),
+    Update(updates::Message),
 }
 
 /// The phones on USB, looked at again and again.
@@ -115,6 +117,7 @@ impl Devices {
     pub fn view<'a>(
         &'a self,
         status: &'a Status,
+        updates: &'a Updates,
         profiles: &'a [Profile],
         palette: Palette,
     ) -> Element<'a, Message> {
@@ -133,10 +136,12 @@ impl Devices {
             palette,
             Message::Autostart,
         );
+        let version = updates.section(&status.updates, palette);
+        let computer = column![autostart, version.map(Message::Update)].spacing(space::M);
         let content = column![pairing]
             .push((!status.phones.is_empty()).then(|| section("Your phones", phones, palette)))
             .push(section("USB cable", self.usb(status, palette), palette))
-            .push(section("This computer", autostart, palette))
+            .push(section("This computer", computer, palette))
             .spacing(space::XL);
         style::scroll(content, palette).into()
     }

@@ -24,6 +24,7 @@ use super::pictures::{Covers, Pictures};
 use super::request::{Answer, Comparing, PhoneStatus, Request, Status, Way};
 use super::state::{self, Told, World};
 use super::touch::{self, Action, Program};
+use super::updates::Updates;
 use crate::storage::{Devices, PairedPhone, Storage, UsbDevice};
 
 /// How long a phone shows how a program went.
@@ -46,6 +47,7 @@ pub struct Parts {
     pub changes: watch::Sender<Status>,
     /// Hears what to tell the user.
     pub alerts: mpsc::Sender<Alert>,
+    pub updates: Updates,
 }
 
 struct Service {
@@ -70,6 +72,7 @@ struct Service {
     usb_blocked: BTreeSet<String>,
     countdowns: Countdowns,
     alerts: mpsc::Sender<Alert>,
+    updates: Updates,
     work: JoinSet<Done>,
 }
 
@@ -132,11 +135,13 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         usb_blocked: BTreeSet::new(),
         countdowns: Countdowns::default(),
         alerts: parts.alerts,
+        updates: parts.updates,
         work: JoinSet::new(),
     };
     let mut sound = service.audio.sound();
     let mut players = service.media.players();
     let mut measuring = Measuring::start();
+    let mut updates = service.updates.status();
     service.draw();
     tokio::pin!(stop);
     loop {
@@ -163,6 +168,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             }
             Ok(()) = sound.changed() => {}
             Ok(()) = players.changed() => {}
+            Ok(()) = updates.changed() => {}
             Some(readings) = measuring.next() => service.measure(readings),
             Some(done) = service.work.join_next() => match done {
                 Ok(done) => service.finish(done),
@@ -405,6 +411,9 @@ impl Service {
                 reply(answer, self.set_profile(phone, profile));
             }
             Request::UseUsb(phone, on, answer) => reply(answer, self.use_usb(phone, on)),
+            Request::LookForUpdate(answer) => self.updates.look(answer),
+            Request::SkipUpdate(version, answer) => self.updates.skip(version, answer),
+            Request::LookDaily(on, answer) => self.updates.look_daily(on, answer),
             Request::Quit => return true,
         }
         false
@@ -604,6 +613,8 @@ impl Service {
                 name: name.clone(),
                 digits: digits.to_string(),
             }),
+            version: Some(temoto_update::current()),
+            updates: self.updates.status().borrow().clone(),
         }
     }
 

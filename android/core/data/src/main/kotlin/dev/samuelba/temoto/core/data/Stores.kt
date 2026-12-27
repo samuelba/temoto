@@ -68,7 +68,12 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
 }
 
 @Serializable
-private data class StoredDesktop(val fingerprint: String, val name: String, val addresses: List<StoredAddress>)
+private data class StoredDesktop(
+    val fingerprint: String,
+    val name: String,
+    val addresses: List<StoredAddress>,
+    val version: String? = null,
+)
 
 @Serializable
 private data class StoredAddress(val host: String, val port: Int)
@@ -87,7 +92,7 @@ internal class StoredDesktops @Inject constructor(private val store: DataStore<P
         }.desktop()?.takeIf { it.fingerprint == fingerprint }
 
     private fun Preferences.desktop(): PairedDesktop? = this[DESKTOP]?.stored<StoredDesktop>()?.run {
-        PairedDesktop(fingerprint, name, addresses.map { Address(it.host, it.port) })
+        PairedDesktop(fingerprint, name, addresses.map { Address(it.host, it.port) }, version)
     }
 
     private fun MutablePreferences.put(desktop: PairedDesktop?) {
@@ -95,7 +100,8 @@ internal class StoredDesktops @Inject constructor(private val store: DataStore<P
             this -= DESKTOP
         } else {
             val addresses = desktop.addresses.map { StoredAddress(it.host, it.port) }
-            this[DESKTOP] = StoredJson.encodeToString(StoredDesktop(desktop.fingerprint, desktop.name, addresses))
+            val stored = StoredDesktop(desktop.fingerprint, desktop.name, addresses, desktop.version)
+            this[DESKTOP] = StoredJson.encodeToString(stored)
         }
     }
 

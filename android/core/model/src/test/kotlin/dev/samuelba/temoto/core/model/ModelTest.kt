@@ -9,6 +9,15 @@ import org.junit.Test
 class ModelTest {
 
     @Test
+    fun `versions are compared by their numbers`() {
+        assertTrue("0.10.0".isNewerVersionThan("0.9.3"))
+        assertTrue("1.0.0".isNewerVersionThan("0.9.3-debug"))
+        assertFalse("0.9.3".isNewerVersionThan("0.9.3"))
+        assertFalse("0.9.3".isNewerVersionThan("0.10.0"))
+        assertFalse("later".isNewerVersionThan("0.1.0"))
+    }
+
+    @Test
     fun `a run goes on where it was paused`() {
         val started = Run(startedAt = null).toggled(now = 1_000)
         assertTrue(started.isRunning)

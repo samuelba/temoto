@@ -97,7 +97,7 @@ internal class LinkPairingRepository @Inject constructor(
     }
 
     private suspend fun trust(wire: DesktopWire, welcome: FromDesktop.Welcome, addresses: List<Address>): PairingStep {
-        desktops.save(PairedDesktop(wire.desktop, welcome.desktop, addresses))
+        desktops.save(PairedDesktop(wire.desktop, welcome.desktop, addresses, welcome.app))
         return PairingStep.Paired(welcome.desktop)
     }
 

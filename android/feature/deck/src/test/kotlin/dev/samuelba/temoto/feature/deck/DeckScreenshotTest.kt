@@ -77,6 +77,7 @@ class DeckScreenshotTest {
 
     private val now = 1_766_779_800_000L
     private val events = mutableListOf<DeckEvent>()
+    private var gets = 0
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
     private fun icon(drawable: Int): ImageBitmap =
@@ -182,7 +183,7 @@ class DeckScreenshotTest {
     private fun show(state: DeckUiState) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, events::add, {}, {}) }
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, events::add, {}, { gets++ }, {}) }
         }
         compose.mainClock.advanceTimeBy(1_000)
     }
@@ -218,6 +219,13 @@ class DeckScreenshotTest {
 
     @Test
     fun `not paired`() = shoot("phone_not_paired", DeckUiState(status = LinkStatus.NotPaired))
+
+    @Test
+    fun `another version`() {
+        shoot("phone_version", DeckUiState(status = LinkStatus.Refused(Refusal.VERSION)))
+        compose.onNodeWithText("Get the latest app").performClick()
+        assertEquals(1, gets)
+    }
 
     @Test
     fun refused() = shoot("phone_refused", DeckUiState(status = LinkStatus.Refused(Refusal.NOT_PAIRED)))
@@ -299,7 +307,7 @@ class DeckScreenshotTest {
         val running = state(layout(*rows)).copy(runs = mapOf(ComponentId(6) to Run(startedAt = now)))
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            CompositionLocalProvider(LocalNow provides { time }) { DeckScreen(running, events::add, {}, {}) }
+            CompositionLocalProvider(LocalNow provides { time }) { DeckScreen(running, events::add, {}, {}, {}) }
         }
         time = now + 61_234
         compose.mainClock.advanceTimeBy(100)

@@ -22,7 +22,7 @@ class SettingsViewModelTest {
     private val settings = FakeSettingsRepository()
     private val pairing = FakePairingRepository()
     private val model by lazy {
-        val desktops = FakeDesktopRepository(PairedDesktop("ab", "Workshop", emptyList()))
+        val desktops = FakeDesktopRepository(PairedDesktop("ab", "Workshop", emptyList(), "0.2.0"))
         SettingsViewModel(settings, pairing, desktops)
     }
 
@@ -37,7 +37,8 @@ class SettingsViewModelTest {
     @Test
     fun `the computer is forgotten only after asking`() = runTest {
         model.state.test {
-            assertEquals("Workshop", expectMostRecentItem().desktop)
+            val first = expectMostRecentItem()
+            assertEquals("Workshop" to "0.2.0", first.desktop to first.desktopVersion)
             model.onEvent(SettingsEvent.ForgetAsked)
             assertTrue(awaitItem().isForgetting)
             model.onEvent(SettingsEvent.ForgetCancelled)

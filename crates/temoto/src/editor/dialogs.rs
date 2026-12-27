@@ -276,6 +276,7 @@ impl App {
                 devices.is_installing = false;
                 self.report(result)
             }
+            Of::Update(message) => self.update_itself(message),
             Of::Autostart(on) => {
                 let result = devices.set_autostart(on);
                 self.report(result)

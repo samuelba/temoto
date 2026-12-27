@@ -41,6 +41,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.TemotoTheme
+import dev.samuelba.temoto.core.model.isNewerVersionThan
 import dev.samuelba.temoto.core.designsystem.R as Design
 
 @Composable
@@ -48,10 +49,11 @@ fun SettingsRoute(
     version: String,
     onClose: () -> Unit,
     onPair: () -> Unit,
+    onGetApp: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    SettingsScreen(state, version, viewModel::onEvent, onClose, onPair)
+    SettingsScreen(state, version, viewModel::onEvent, onClose, onPair, onGetApp)
 }
 
 @Composable
@@ -61,6 +63,7 @@ internal fun SettingsScreen(
     onEvent: (SettingsEvent) -> Unit,
     onClose: () -> Unit,
     onPair: () -> Unit,
+    onGetApp: () -> Unit,
 ) = TemotoTheme {
     val palette = LocalPalette.current
     Box(Modifier.fillMaxSize().background(palette.background).safeDrawingPadding(), Alignment.TopCenter) {
@@ -82,6 +85,16 @@ internal fun SettingsScreen(
                     color = palette.text,
                     style = MaterialTheme.typography.headlineSmall,
                 )
+            }
+            state.desktopVersion?.takeIf { it.isNewerVersionThan(version) }?.let { newer ->
+                Group(stringResource(R.string.settings_update)) {
+                    Line(
+                        stringResource(R.string.settings_get_app, newer),
+                        Modifier.clickable(onClick = onGetApp),
+                        stringResource(R.string.settings_get_app_hint, version),
+                        Design.drawable.ic_download,
+                    )
+                }
             }
             Group(stringResource(R.string.settings_computer)) {
                 Line(state.desktop ?: stringResource(R.string.settings_not_paired), icon = Design.drawable.ic_monitor)

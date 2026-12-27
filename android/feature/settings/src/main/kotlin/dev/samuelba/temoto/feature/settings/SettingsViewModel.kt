@@ -18,6 +18,8 @@ import javax.inject.Inject
 data class SettingsUiState(
     val settings: Settings = Settings(),
     val desktop: String? = null,
+    /** Of Temoto on the desktop. */
+    val desktopVersion: String? = null,
     /** Whether to ask if the desktop shall really be forgotten. */
     val isForgetting: Boolean = false,
 )
@@ -42,7 +44,7 @@ class SettingsViewModel @Inject constructor(
 
     val state: StateFlow<SettingsUiState> =
         combine(settings.settings, desktops.desktop, isForgetting) { settings, desktop, isForgetting ->
-            SettingsUiState(settings, desktop?.name, isForgetting)
+            SettingsUiState(settings, desktop?.name, desktop?.version, isForgetting)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun onEvent(event: SettingsEvent) {

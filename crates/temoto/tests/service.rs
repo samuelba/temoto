@@ -7,6 +7,7 @@ use std::time::Duration;
 use temoto::service::countdowns::Alert;
 use temoto::service::request::{Request, Status, Way};
 use temoto::service::running::{Parts, run};
+use temoto::service::updates::Updates;
 use temoto::storage::Storage;
 use temoto_deck::{
     Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Orientation, PageId, Shell,
@@ -68,6 +69,7 @@ impl Desktop {
         let (requests, asked) = mpsc::channel(8);
         let (changes, status) = watch::channel(Status::default());
         let (alert, alerts) = mpsc::channel(8);
+        let updates = Updates::start(storage.clone(), alert.clone(), || async { Ok(None) });
         let parts = Parts {
             storage,
             deck,
@@ -79,6 +81,7 @@ impl Desktop {
             requests: asked,
             changes,
             alerts: alert,
+            updates,
         };
         let served = tokio::spawn(run(parts, std::future::pending()));
         Self {

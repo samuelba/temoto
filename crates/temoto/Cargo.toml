@@ -26,6 +26,7 @@ temoto-link.workspace = true
 temoto-protocol.workspace = true
 temoto-system.workspace = true
 temoto-ui.workspace = true
+temoto-update.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }

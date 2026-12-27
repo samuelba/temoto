@@ -12,7 +12,7 @@ desktop() {
     cargo build --release --locked -p temoto
     mkdir -p "dist/$bundle/packaging"
     cp "${CARGO_TARGET_DIR:-target}/release/temoto" README.md LICENSE "dist/$bundle/"
-    cp -r packaging/. "dist/$bundle/packaging/"
+    cp -R packaging/. "dist/$bundle/packaging/"
     tar -C dist -czf "dist/$bundle.tar.gz" "$bundle"
 }
 

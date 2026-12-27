@@ -6,11 +6,14 @@ mod store;
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::Context as _;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use temoto_deck::{Deck, ProfileId};
 use temoto_link::identity::{Fingerprint, Identity, IdentityPem};
+use temoto_update::Version;
 
 pub use geometry::Geometry;
 
@@ -45,6 +48,19 @@ pub struct PairedPhone {
 pub struct UsbDevice {
     pub serial: String,
     pub name: String,
+}
+
+/// What is known about newer releases.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeptUpdates {
+    /// Only look when asked to.
+    pub is_off: bool,
+    pub looked: Option<SystemTime>,
+    pub found: Option<Version>,
+    pub skipped: Option<Version>,
+    /// The user got a message about this one.
+    pub told: Option<Version>,
 }
 
 impl Devices {
@@ -125,17 +141,19 @@ impl Storage {
 
     /// How large the editor's window was last.
     pub fn window(&self) -> Geometry {
-        store::read(&self.window_file(), |_| Ok(()))
-            .inspect_err(
-                |error| tracing::warn!(%error, "the window opens as if for the first time"),
-            )
-            .ok()
-            .flatten()
-            .unwrap_or_default()
+        or_default(&self.window_file())
     }
 
     pub fn save_window(&self, geometry: &Geometry) -> io::Result<()> {
         store::save(&self.window_file(), geometry)
+    }
+
+    pub fn updates(&self) -> KeptUpdates {
+        or_default(&self.updates_file())
+    }
+
+    pub fn save_updates(&self, updates: &KeptUpdates) -> io::Result<()> {
+        store::save(&self.updates_file(), updates)
     }
 
     /// The certificate phones know this desktop by. A new one means that all must pair again.
@@ -165,9 +183,22 @@ impl Storage {
         self.data.join("window.ron")
     }
 
+    fn updates_file(&self) -> PathBuf {
+        self.data.join("updates.ron")
+    }
+
     fn devices_file(&self) -> PathBuf {
         self.settings.join("devices.ron")
     }
+}
+
+/// For what Temoto can do without.
+fn or_default<T: Default + DeserializeOwned>(file: &Path) -> T {
+    store::read(file, |_| Ok(()))
+        .inspect_err(|error| tracing::warn!(%error, ?file, "starts anew"))
+        .ok()
+        .flatten()
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

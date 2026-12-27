@@ -70,6 +70,7 @@ private val BAR = 40.dp
 @Composable
 fun DeckRoute(
     onPair: () -> Unit,
+    onGetApp: () -> Unit,
     onSettings: () -> Unit,
     onShown: (Orientation?, keepScreenOn: Boolean) -> Unit,
     viewModel: DeckViewModel = hiltViewModel(),
@@ -89,7 +90,7 @@ fun DeckRoute(
     // The cable needs no permission, so there is a moment for it to be found first.
     if (state.status == LinkStatus.Connecting) AskForNetwork(after = 4.seconds)
     CompositionLocalProvider(LocalFeel provides feel) {
-        DeckScreen(state, viewModel::onEvent, onPair, onSettings)
+        DeckScreen(state, viewModel::onEvent, onPair, onGetApp, onSettings)
     }
 }
 
@@ -98,15 +99,16 @@ internal fun DeckScreen(
     state: DeckUiState,
     onEvent: (DeckEvent) -> Unit,
     onPair: () -> Unit,
+    onGetApp: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val layout = state.layout
     if (layout == null || state.status == LinkStatus.NotPaired) {
-        TemotoTheme { NoDeck(state.status, onPair, onSettings) }
+        TemotoTheme { NoDeck(state.status, onPair, onGetApp, onSettings) }
         return
     }
     TemotoTheme(isLight = layout.isLight, accent = layout.accent?.toColor()) {
-        Deck(state, layout, onEvent, onPair, onSettings)
+        Deck(state, layout, onEvent, onPair, onGetApp, onSettings)
         state.confirming?.let { ConfirmDialog(it, onEvent) }
     }
 }
@@ -119,6 +121,7 @@ private fun Deck(
     layout: Layout,
     onEvent: (DeckEvent) -> Unit,
     onPair: () -> Unit,
+    onGetApp: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val pager = rememberPagerState { layout.pages.size }
@@ -172,7 +175,7 @@ private fun Deck(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
             enter = fadeIn(),
             exit = fadeOut(),
-        ) { StatusPill(state.status, onPair) }
+        ) { StatusPill(state.status, onPair, onGetApp) }
     }
 }
 
@@ -213,7 +216,7 @@ private fun SettingsButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun StatusPill(status: LinkStatus, onPair: () -> Unit) {
+private fun StatusPill(status: LinkStatus, onPair: () -> Unit, onGetApp: () -> Unit) {
     val palette = LocalPalette.current
     val isUnknown = status.isUnknown()
     Row(
@@ -231,11 +234,12 @@ private fun StatusPill(status: LinkStatus, onPair: () -> Unit) {
             style = MaterialTheme.typography.labelLarge,
         )
         if (isUnknown) TextButton(onPair) { Text(stringResource(R.string.deck_pair_again)) }
+        if (status.isOtherVersion()) TextButton(onGetApp) { Text(stringResource(R.string.deck_get_app)) }
     }
 }
 
 @Composable
-private fun NoDeck(status: LinkStatus, onPair: () -> Unit, onSettings: () -> Unit) {
+private fun NoDeck(status: LinkStatus, onPair: () -> Unit, onGetApp: () -> Unit, onSettings: () -> Unit) {
     val palette = LocalPalette.current
     val isNotPaired = status == LinkStatus.NotPaired
     Box(Modifier.fillMaxSize().background(palette.background).safeDrawingPadding()) {
@@ -273,10 +277,15 @@ private fun NoDeck(status: LinkStatus, onPair: () -> Unit, onSettings: () -> Uni
                     Text(stringResource(if (isNotPaired) R.string.deck_pair else R.string.deck_pair_again))
                 }
             }
+            if (status.isOtherVersion()) {
+                Button(onGetApp, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.deck_get_app)) }
+            }
         }
         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { SettingsButton(onSettings) }
     }
 }
+
+private fun LinkStatus.isOtherVersion() = this == LinkStatus.Refused(Refusal.VERSION)
 
 private fun LinkStatus.isUnknown() =
     this is LinkStatus.Refused && reason !in setOf(

@@ -8,3 +8,4 @@ pub mod running;
 pub mod start;
 pub mod state;
 pub mod touch;
+pub mod updates;

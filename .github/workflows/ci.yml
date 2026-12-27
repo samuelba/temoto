@@ -65,7 +65,7 @@ jobs:
           cargo llvm-cov nextest --locked --fail-under-lines 80
           --ignore-filename-regex '(aoa|hub/usb|audio/pulse)\.rs$'
           --package temoto-deck --package temoto-link --package temoto-protocol
-          --package temoto-system --package temoto-ui
+          --package temoto-system --package temoto-ui --package temoto-update
 
   deny:
     runs-on: ubuntu-latest
@@ -96,9 +96,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y desktop-file-utils appstream
+      - run: sudo apt-get update && sudo apt-get install -y desktop-file-utils appstream minisign
       - run: desktop-file-validate packaging/dev.samuelba.Temoto.desktop
       - run: appstreamcli validate --no-net packaging/dev.samuelba.Temoto.metainfo.xml
       - run: shellcheck scripts/*.sh docs/play-store/*.sh
+      - run: ./scripts/test-install.sh
       - name: Older minisign and rsign can check the release key
         run: sed -n 2p packaging/minisign.pub | grep '^RW'
+      - name: The installer trusts the release key
+        run: grep -qxF "public_key=\"$(sed -n 2p packaging/minisign.pub)\"" scripts/install.sh

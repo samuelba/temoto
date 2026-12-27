@@ -36,11 +36,15 @@ jobs:
     needs: [release-please, dist]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
       - uses: actions/download-artifact@v7
         with:
           pattern: dist-*
           path: dist
           merge-multiple: true
+      - run: cp scripts/install.sh dist/
       - name: Attach the files to the draft release
         env:
           GH_TOKEN: ${{ github.token }}

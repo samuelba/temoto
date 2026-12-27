@@ -1,0 +1,27 @@
+[package]
+name = "temoto-update"
+description = "Looks up Temoto's releases and updates an install made by install.sh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+directories = "6"
+minisign-verify = "0.3"
+semver = { version = "1", features = ["serde"] }
+serde.workspace = true
+sha2 = "0.11"
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

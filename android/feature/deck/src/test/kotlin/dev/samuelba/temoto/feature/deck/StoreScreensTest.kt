@@ -146,7 +146,7 @@ class StoreScreensTest {
     private fun shoot(name: String, layout: Layout) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state(layout), {}, {}, {}) }
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state(layout), {}, {}, {}, {}) }
         }
         compose.mainClock.advanceTimeBy(1_000)
         val drawn = compose.onRoot().captureToImage().asAndroidBitmap()

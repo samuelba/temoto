@@ -2,6 +2,9 @@
 <resources>
     <string name="settings_title">Settings</string>
     <string name="settings_back">Back</string>
+    <string name="settings_update">Update</string>
+    <string name="settings_get_app">Get Temoto %1$s</string>
+    <string name="settings_get_app_hint">Your computer has it already. This phone has %1$s.</string>
     <string name="settings_computer">Computer</string>
     <string name="settings_not_paired">Not paired</string>
     <string name="settings_pair">Pair a computer</string>

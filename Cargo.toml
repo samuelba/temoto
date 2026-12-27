@@ -16,6 +16,7 @@ temoto-link = { path = "crates/temoto-link" }
 temoto-protocol = { path = "crates/temoto-protocol" }
 temoto-system = { path = "crates/temoto-system" }
 temoto-ui = { path = "crates/temoto-ui" }
+temoto-update = { path = "crates/temoto-update" }
 anyhow = "1"
 iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "tokio", "canvas", "svg", "image-without-codecs", "advanced", "wayland", "x11", "web-colors"] }
 serde = { version = "1", features = ["derive"] }
