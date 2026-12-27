@@ -25,7 +25,9 @@ impl TryFrom<Sides> for Grid {
 }
 
 impl Grid {
-    pub const MAX_SIDE: u8 = 16;
+    pub const MAX_SIDE: u8 = 64;
+    /// Up to this many cells each way, a new component gets its default size.
+    const COARSE_SIDE: u8 = 16;
 
     pub fn new(columns: u8, rows: u8) -> Result<Self, GridError> {
         let sides = 1..=Self::MAX_SIDE;
@@ -42,6 +44,21 @@ impl Grid {
 
     pub const fn rows(self) -> u8 {
         self.rows
+    }
+
+    /// A default size in the cells of this grid: more of them on a fine grid, so that a new
+    /// component starts about as large as on a coarse one.
+    #[must_use]
+    pub fn scaled(self, size: Size) -> Size {
+        let cells = |length: u8, side: u8| {
+            length
+                .saturating_mul(side.div_ceil(Self::COARSE_SIDE))
+                .min(side)
+        };
+        Size {
+            width: cells(size.width, self.columns),
+            height: cells(size.height, self.rows),
+        }
     }
 
     pub fn holds(self, area: Area) -> bool {
@@ -117,7 +134,7 @@ impl Area {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum GridError {
-    #[error("a page has between 1 and 16 columns and rows")]
+    #[error("a page has between 1 and {} columns and rows", Grid::MAX_SIDE)]
     BadGrid,
     #[error("that is outside the page")]
     Outside,
@@ -132,11 +149,25 @@ mod tests {
     #[test]
     fn grids_have_sensible_sides() {
         assert!(Grid::new(4, 6).is_ok());
-        for (columns, rows) in [(0, 4), (4, 0), (17, 4), (4, 17)] {
+        assert!(Grid::new(64, 64).is_ok());
+        for (columns, rows) in [(0, 4), (4, 0), (65, 4), (4, 65)] {
             assert_eq!(Grid::new(columns, rows), Err(GridError::BadGrid));
             let saved = format!("(columns: {columns}, rows: {rows})");
             assert!(ron::from_str::<Grid>(&saved).is_err(), "{saved}");
         }
+    }
+
+    #[test]
+    fn a_default_size_grows_with_a_fine_grid() {
+        let size = Size {
+            width: 2,
+            height: 1,
+        };
+        assert_eq!(Grid::new(16, 7).unwrap().scaled(size), size);
+        let fine = Grid::new(64, 17).unwrap().scaled(size);
+        assert_eq!((fine.width, fine.height), (8, 2));
+        let narrow = Grid::new(1, 33).unwrap().scaled(size);
+        assert_eq!((narrow.width, narrow.height), (1, 3));
     }
 
     #[test]

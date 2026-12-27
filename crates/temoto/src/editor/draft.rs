@@ -349,9 +349,11 @@ impl Draft {
             width: 1,
             height: 1,
         };
-        let spot = area
-            .or_else(|| self.page().free_spot(grid, size))
-            .or_else(|| self.page().free_spot(grid, one));
+        let spot = area.or_else(|| {
+            [grid.scaled(size), grid.scaled(one), one]
+                .into_iter()
+                .find_map(|size| self.page().free_spot(grid, size))
+        });
         let Some(area) = spot else {
             return Ok((deck.clone(), place, Some(Note::PageFull)));
         };

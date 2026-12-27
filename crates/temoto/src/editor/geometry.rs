@@ -5,10 +5,10 @@ use iced::{Point, Rectangle, Size, Vector};
 use temoto_deck::{Area, Grid, Orientation};
 
 const EDGE: f32 = 12.0;
+/// Between cells, unless a fine grid leaves less room: a gap is never wider than a cell.
 const GAP: f32 = 10.0;
 /// The bar with the page dots.
 pub const BAR: f32 = 40.0;
-const MAX_RATIO: f32 = 1.8;
 const LARGEST_SCALE: f32 = 1.4;
 
 /// The screen of a phone in density-independent pixels.
@@ -50,8 +50,8 @@ impl Screen {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cells {
     grid: Grid,
-    origin: Point,
     cell: Size,
+    gap: f32,
     pub scale: f32,
 }
 
@@ -59,26 +59,24 @@ impl Cells {
     pub fn new(screen: Screen, grid: Grid, scale: f32) -> Self {
         let page = screen.page();
         let (columns, rows) = (f32::from(grid.columns()), f32::from(grid.rows()));
-        let width = (page.width - 2.0 * EDGE + GAP) / columns - GAP;
-        let height = (page.height - 2.0 * EDGE + GAP) / rows - GAP;
-        let (width, height) = (width.max(1.0), height.max(1.0));
-        // Cells are not stretched further on a screen of another shape.
-        let cell = Size::new(width.min(height * MAX_RATIO), height.min(width * MAX_RATIO));
-        let origin = Point::new(
-            EDGE + (width - cell.width) * columns / 2.0,
-            EDGE + (height - cell.height) * rows / 2.0,
-        );
+        let room = Size::new(page.width - 2.0 * EDGE, page.height - 2.0 * EDGE);
+        let gap = GAP
+            .min(room.width / (2.0 * columns - 1.0))
+            .min(room.height / (2.0 * rows - 1.0))
+            .max(0.0);
+        let width = (room.width + gap) / columns - gap;
+        let height = (room.height + gap) / rows - gap;
         Self {
             grid,
-            origin,
-            cell,
+            cell: Size::new(width.max(1.0), height.max(1.0)),
+            gap,
             scale,
         }
     }
 
     /// The size of an area on the phone.
     pub fn size(&self, area: Area) -> Size {
-        let side = |cell: f32, count: u8| (cell + GAP) * f32::from(count) - GAP;
+        let side = |cell: f32, count: u8| (cell + self.gap) * f32::from(count) - self.gap;
         Size::new(
             side(self.cell.width, area.width),
             side(self.cell.height, area.height),
@@ -88,8 +86,8 @@ impl Cells {
     /// Where an area is on the picture.
     pub fn bounds(&self, area: Area) -> Rectangle {
         let corner = Point::new(
-            self.origin.x + (self.cell.width + GAP) * f32::from(area.column),
-            self.origin.y + (self.cell.height + GAP) * f32::from(area.row),
+            EDGE + (self.cell.width + self.gap) * f32::from(area.column),
+            EDGE + (self.cell.height + self.gap) * f32::from(area.row),
         );
         Rectangle::new(corner, self.size(area)) * self.scale
     }
@@ -97,15 +95,15 @@ impl Cells {
     /// The cell at, or nearest to, a point inside the grid.
     pub fn cell_at(&self, point: Point) -> Option<(u8, u8)> {
         let step = self.step();
-        let start = Point::new(self.origin.x * self.scale, self.origin.y * self.scale);
-        let half_gap = GAP * self.scale / 2.0;
+        let start = EDGE * self.scale;
+        let half_gap = self.gap * self.scale / 2.0;
         let index = |offset: f32, step: f32, count: u8| {
             let index = ((offset + half_gap) / step).floor();
             (0..count).find(|&cell| (f32::from(cell) - index).abs() < 0.5)
         };
         Some((
-            index(point.x - start.x, step.width, self.grid.columns())?,
-            index(point.y - start.y, step.height, self.grid.rows())?,
+            index(point.x - start, step.width, self.grid.columns())?,
+            index(point.y - start, step.height, self.grid.rows())?,
         ))
     }
 
@@ -120,7 +118,7 @@ impl Cells {
     }
 
     fn step(&self) -> Size {
-        Size::new(self.cell.width + GAP, self.cell.height + GAP) * self.scale
+        Size::new(self.cell.width + self.gap, self.cell.height + self.gap) * self.scale
     }
 
     pub fn grid(&self) -> Grid {
@@ -236,15 +234,32 @@ mod tests {
     }
 
     #[test]
-    fn cells_fill_the_page_and_keep_their_shape() {
-        let all = cells(1.0).bounds(Area::new(0, 0, 4, 7));
-        assert!((all.x - EDGE).abs() < 0.01 && (all.width - 376.0).abs() < 0.01);
-        assert!((all.height - 776.0).abs() < 0.01);
+    fn cells_fill_the_page_whatever_their_shape() {
         let screen = Screen::new(400, 840, Orientation::Portrait);
-        let one = Cells::new(screen, Grid::new(1, 1).unwrap(), 1.0);
-        let bounds = one.bounds(Area::new(0, 0, 1, 1));
-        assert!((bounds.height / bounds.width - MAX_RATIO).abs() < 0.01);
-        assert!(bounds.y > EDGE, "it is centered");
+        for (columns, rows) in [(4, 7), (1, 1), (12, 2), (2, 40)] {
+            let cells = Cells::new(screen, Grid::new(columns, rows).unwrap(), 1.0);
+            let all = cells.bounds(Area::new(0, 0, columns, rows));
+            let edges = Point::new(EDGE, EDGE);
+            assert!(all.position().distance(edges) < 0.01, "{all:?}");
+            assert!((all.width - 376.0).abs() < 0.01, "{all:?}");
+            assert!((all.height - 776.0).abs() < 0.01, "{all:?}");
+        }
+    }
+
+    #[test]
+    fn a_fine_grid_narrows_its_gaps_to_fit_the_page() {
+        let screen = Screen::new(400, 840, Orientation::Portrait);
+        let grid = Grid::new(64, 64).unwrap();
+        let fine = Cells::new(screen, grid, 1.0);
+        let all = fine.bounds(Area::new(0, 0, 64, 64));
+        assert!((all.width - 376.0).abs() < 0.01, "{all:?}");
+        assert!((all.height - 776.0).abs() < 0.01, "{all:?}");
+        let one = fine.bounds(Area::new(0, 0, 1, 1));
+        let next = fine.bounds(Area::new(1, 0, 1, 1));
+        let gap = next.x - one.x - one.width;
+        assert!(gap > 0.0 && (one.width - gap).abs() < 0.01, "{one:?} {gap}");
+        let last = Area::new(63, 63, 1, 1);
+        assert_eq!(fine.cell_at(fine.bounds(last).center()), Some((63, 63)));
     }
 
     #[test]

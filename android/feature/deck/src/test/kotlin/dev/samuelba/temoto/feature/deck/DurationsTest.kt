@@ -21,14 +21,23 @@ class DurationsTest {
     }
 
     @Test
-    fun `cells fill the screen and are not stretched too far`() {
+    fun `cells fill the screen whatever their shape`() {
         val phone = CellGrid(390.dp, 690.dp, columns = 4, rows = 7)
         assertEquals(390f, phone.size(Area(0, 0, 4, 7)).width.value, 0.01f)
         assertEquals(690f, phone.size(Area(0, 0, 4, 7)).height.value, 0.01f)
         val wide = CellGrid(1_990.dp, 690.dp, columns = 4, rows = 7)
-        val cell = wide.size(Area(0, 0, 1, 1))
-        assertEquals(1.8f, cell.width / cell.height, 0.01f)
-        val left = wide.x(Area(0, 0, 4, 1))
-        assertEquals(1_990f, (left * 2 + wide.size(Area(0, 0, 4, 1)).width).value, 0.1f)
+        assertEquals(0f, wide.x(Area(0, 0, 4, 1)).value, 0.01f)
+        assertEquals(1_990f, wide.size(Area(0, 0, 4, 1)).width.value, 0.1f)
+        assertEquals(490f, wide.size(Area(0, 0, 1, 1)).width.value, 0.1f)
+    }
+
+    @Test
+    fun `a fine grid narrows its gaps to fit the screen`() {
+        val fine = CellGrid(376.dp, 776.dp, columns = 64, rows = 64)
+        assertEquals(376f, fine.size(Area(0, 0, 64, 64)).width.value, 0.01f)
+        assertEquals(776f, fine.size(Area(0, 0, 64, 64)).height.value, 0.01f)
+        val cell = fine.size(Area(0, 0, 1, 1))
+        val gap = fine.x(Area(1, 0, 1, 1)) - fine.x(Area(0, 0, 1, 1)) - cell.width
+        assertEquals(cell.width.value, gap.value, 0.01f)
     }
 }

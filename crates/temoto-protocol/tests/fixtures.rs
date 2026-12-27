@@ -299,7 +299,6 @@ fn secrets_stay_out_of_debug_output() {
     assert!(!format!("{message:?}").contains("ab"));
 }
 
-/// The limits of `temoto-deck`: 20 pages of 16 by 16 cells, and labels of 64 characters.
 #[test]
 fn a_countdown_need_not_say_how_long_it_runs() {
     let said = br#"{"type":"countdowns","running":[{"component":8,"left":5}]}"#;
@@ -314,6 +313,8 @@ fn a_countdown_need_not_say_how_long_it_runs() {
     );
 }
 
+/// The limits of `temoto-deck`: 20 pages of 256 components on 64 by 64 cells, and labels of 64
+/// characters.
 #[test]
 fn the_largest_layout_fits_a_message() {
     let color = Some("#e4572e".to_owned());
@@ -321,10 +322,10 @@ fn the_largest_layout_fits_a_message() {
     let placed = Placed {
         id: u32::MAX,
         area: Area {
-            column: 15,
-            row: 15,
-            width: 16,
-            height: 16,
+            column: 63,
+            row: 63,
+            width: 64,
+            height: 64,
         },
         control: Control::Volume {
             control: VolumeControl::Slider,
@@ -342,11 +343,11 @@ fn the_largest_layout_fits_a_message() {
     let page = Page {
         id: u32::MAX,
         name: text,
-        components: vec![placed; 16 * 16],
+        components: vec![placed; 256],
     };
     let layout = FromDesktop::Layout(Layout {
-        columns: 16,
-        rows: 16,
+        columns: 64,
+        rows: 64,
         orientation: Orientation::Landscape,
         light: false,
         accent: "#e4572e".into(),

@@ -231,6 +231,43 @@ fn pages_and_text_are_limited() {
 }
 
 #[test]
+fn a_fine_grid_shows_no_more_components_than_a_page_can() {
+    let grid = Grid::new(Grid::MAX_SIDE, Grid::MAX_SIDE).unwrap();
+    let (mut deck, profile) = Deck::new("Tablet", grid, Orientation::Landscape).unwrap();
+    let page = deck.profiles[0].pages[0].id;
+    let one = Size {
+        width: 1,
+        height: 1,
+    };
+    for _ in 0..MAX_SHOWN {
+        let (added, id) = deck
+            .add_component(Kind::Stopwatch, Style::default())
+            .unwrap();
+        let spot = added.profiles[0].pages[0].free_spot(grid, one).unwrap();
+        deck = added.place(profile, page, id, spot).unwrap();
+    }
+    assert_eq!(deck.validate(), Ok(()));
+    let (deck, id) = deck
+        .add_component(Kind::Stopwatch, Style::default())
+        .unwrap();
+    let shown = &deck.profiles[0].pages[0];
+    assert_eq!(shown.free_spot(grid, one), None);
+    assert_eq!(shown.spot_around(grid, 63, 63, one), None);
+    let free = Area::new(63, 63, 1, 1);
+    assert_eq!(
+        deck.place(profile, page, id, free),
+        Err(DeckError::PageFull)
+    );
+
+    let mut crowded = deck.clone();
+    crowded.profiles[0].pages[0].placements.push(Placement {
+        component: id,
+        area: free,
+    });
+    assert_eq!(crowded.validate(), Err(DeckError::PageFull));
+}
+
+#[test]
 fn ids_are_not_given_out_again() {
     let Fixture { deck, mic, .. } = fixture();
     let (deck, new) = deck

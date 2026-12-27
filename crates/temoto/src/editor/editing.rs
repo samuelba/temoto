@@ -206,9 +206,9 @@ impl App {
             Carried::Yours(id) => &draft.deck().component(*id)?.kind,
         };
         let is_shown = matches!(carry.what, Carried::Yours(id) if self.shows(id));
-        let spot = draft
-            .page()
-            .spot_around(draft.profile().grid, column, row, kind.default_size());
+        let grid = draft.profile().grid;
+        let size = grid.scaled(kind.default_size());
+        let spot = draft.page().spot_around(grid, column, row, size);
         Some(match spot {
             Some(area) if !is_shown => Target { area, fits: true },
             _ => Target {

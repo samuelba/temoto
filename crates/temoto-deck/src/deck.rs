@@ -18,8 +18,10 @@ pub struct ProfileId(pub u32);
 #[serde(transparent)]
 pub struct PageId(pub u32);
 
-/// Together with [`MAX_TEXT`] and the largest grid, keeps every layout small enough to send.
+/// Together with [`MAX_SHOWN`] and [`MAX_TEXT`], keeps every layout small enough to send.
 pub const MAX_PAGES: usize = 20;
+/// The most components a page shows, however fine its grid is.
+pub const MAX_SHOWN: usize = 256;
 /// The longest name or label, in characters.
 pub const MAX_TEXT: usize = 64;
 
@@ -93,6 +95,8 @@ pub enum DeckError {
     LastProfile,
     #[error("a profile has at most {MAX_PAGES} pages")]
     TooManyPages,
+    #[error("a page shows at most {MAX_SHOWN} components")]
+    PageFull,
     #[error("names and labels have at most {MAX_TEXT} characters, on one line")]
     BadText,
     #[error("the parts of the deck are numbered wrongly")]
@@ -132,8 +136,16 @@ impl Page {
             .any(|placement| placement.component == id)
     }
 
-    /// The first free spot of this size, row by row.
+    /// Whether it shows as many components as a page can.
+    pub fn is_full(&self) -> bool {
+        self.placements.len() >= MAX_SHOWN
+    }
+
+    /// The first free spot of this size, row by row. A full page has none.
     pub fn free_spot(&self, grid: Grid, size: Size) -> Option<Area> {
+        if self.is_full() {
+            return None;
+        }
         (0..grid.rows())
             .flat_map(|row| (0..grid.columns()).map(move |column| (column, row)))
             .map(|(column, row)| Area::new(column, row, size.width, size.height))
@@ -151,8 +163,12 @@ impl Page {
         Ok(())
     }
 
-    /// The largest free area of at most this size that covers a cell, for a new component.
+    /// The largest free area of at most this size that covers a cell, for a new component. A full
+    /// page has none.
     pub fn spot_around(&self, grid: Grid, column: u8, row: u8, size: Size) -> Option<Area> {
+        if self.is_full() {
+            return None;
+        }
         let starts = |cell: u8, length: u8| cell.saturating_sub(length - 1)..=cell;
         let sizes = (1..=size.height)
             .rev()
@@ -482,6 +498,9 @@ impl Deck {
             if page.shows(component) {
                 return Err(DeckError::AlreadyShown);
             }
+            if page.is_full() {
+                return Err(DeckError::PageFull);
+            }
             page.accepts(grid, component, area)?;
             page.placements.push(Placement { component, area });
             Ok(())
@@ -554,6 +573,9 @@ impl Deck {
         }
         for page in &profile.pages {
             check_text(&page.name)?;
+            if page.placements.len() > MAX_SHOWN {
+                return Err(DeckError::PageFull);
+            }
             let mut checked = Page::empty(page.id, "");
             for placement in &page.placements {
                 self.component(placement.component)

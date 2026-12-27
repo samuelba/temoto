@@ -8,7 +8,7 @@ use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
-    Area, Component, Heat, Kind, Metric, MetricView, Orientation, Rgb, Shell, Style,
+    Area, Component, Grid, Heat, Kind, Metric, MetricView, Orientation, Rgb, Shell, Style,
     TemperatureUnit, Theme,
 };
 use temoto_link::hub::UsbPhone;
@@ -307,6 +307,28 @@ fn colors_and_dialogs_draw() {
     app.link = Link::Gone("Temoto's service is not running".to_owned());
     let _ = app.warn("That does not work: another component is already there.".to_owned());
     render(&app, "gone");
+}
+
+#[test]
+fn a_fine_grid_draws() {
+    let mut app = app();
+    let _ = app.update(Message::OpenTab(Tab::Yours));
+    for placement in app.draft.as_ref().unwrap().page().placements.clone() {
+        edit(&mut app, Edit::TakeOff(placement.component));
+    }
+    edit(&mut app, Edit::SetGrid(Grid::new(36, 64).unwrap()));
+    let parts = [
+        (Kind::Media { player: None }, Some(Area::new(0, 0, 36, 12))),
+        (Kind::Stopwatch, Some(Area::new(0, 12, 9, 9))),
+        (Kind::Microphone, None),
+        (Kind::Stopwatch, Some(Area::new(35, 63, 1, 1))),
+    ];
+    for (kind, area) in parts {
+        edit(&mut app, Edit::Create(kind, area));
+    }
+    let placed = app.draft.as_ref().unwrap().page().placements[2].area;
+    assert_eq!(placed, Area::new(9, 12, 3, 4));
+    render(&app, "fine");
 }
 
 #[test]

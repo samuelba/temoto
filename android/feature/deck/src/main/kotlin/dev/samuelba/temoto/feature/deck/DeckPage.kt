@@ -42,29 +42,20 @@ import dev.samuelba.temoto.feature.deck.tile.TileFace
 import dev.samuelba.temoto.feature.deck.tile.tileFace
 
 private val EDGE = 12.dp
+
+/** Between cells, unless a fine grid leaves less room: a gap is never wider than a cell. */
 private val GAP = 10.dp
 
-/** Cells are not stretched further than this when a deck is shown on a screen of another shape. */
-private const val MAX_RATIO = 1.8f
-
-/** Where the cells of a page are. */
+/** Where the cells of a page are. They fill it, whatever shape that gives them. */
 internal class CellGrid(width: Dp, height: Dp, columns: Int, rows: Int) {
-    private val cell: DpSize
-    private val left: Dp
-    private val top: Dp
+    private val gap = minOf(GAP, width / (2 * columns - 1), height / (2 * rows - 1)).coerceAtLeast(0.dp)
+    private val cell = DpSize((width + gap) / columns - gap, (height + gap) / rows - gap)
 
-    init {
-        val full = DpSize((width + GAP) / columns - GAP, (height + GAP) / rows - GAP)
-        cell = DpSize(minOf(full.width, full.height * MAX_RATIO), minOf(full.height, full.width * MAX_RATIO))
-        left = (full.width - cell.width) * columns / 2
-        top = (full.height - cell.height) * rows / 2
-    }
-
-    fun x(area: Area): Dp = left + (cell.width + GAP) * area.column
-    fun y(area: Area): Dp = top + (cell.height + GAP) * area.row
+    fun x(area: Area): Dp = (cell.width + gap) * area.column
+    fun y(area: Area): Dp = (cell.height + gap) * area.row
     fun size(area: Area) = DpSize(
-        (cell.width + GAP) * area.width - GAP,
-        (cell.height + GAP) * area.height - GAP,
+        (cell.width + gap) * area.width - gap,
+        (cell.height + gap) * area.height - gap,
     )
 }
 
