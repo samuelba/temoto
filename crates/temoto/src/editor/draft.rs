@@ -50,6 +50,8 @@ pub enum Edit {
     MovePage(usize),
     DeletePage,
     AddProfile,
+    /// Adds the profile of a file, which is the only one in this deck.
+    Import(Box<Deck>),
     RenameProfile(String),
     DeleteProfile,
     SetGrid(Grid),
@@ -65,6 +67,8 @@ pub enum Note {
     PageFull,
     /// Something is gone that the user may want back.
     Lost(String),
+    /// Something came from a file.
+    Imported(String),
 }
 
 /// Another version of the deck, and where to look at it.
@@ -275,6 +279,11 @@ impl Draft {
                 let deck = deck.set_temperature(id, like.temperature)?;
                 Self::opening(deck, id, None)?
             }
+            Edit::Import(from) => {
+                let (deck, id) = deck.with_profiles_of(&from)?;
+                let note = Note::Imported(imported(&from));
+                Self::opening(deck, id, Some(note))?
+            }
             Edit::RenameProfile(name) => stay(deck.rename_profile(profile, name)?),
             Edit::DeleteProfile => {
                 let deck = deck.delete_profile(profile)?;
@@ -364,6 +373,16 @@ impl Draft {
 
 fn lost(text: impl Into<String>) -> Note {
     Note::Lost(text.into())
+}
+
+/// Whoever made the file also chose what its commands do.
+fn imported(deck: &Deck) -> String {
+    let is_command = |component: &&Component| matches!(component.kind, Kind::Command { .. });
+    match deck.library.iter().filter(is_command).count() {
+        0 => "Profile imported.".to_owned(),
+        1 => "Profile imported. Check its command before you use it.".to_owned(),
+        count => format!("Profile imported. Check its {count} commands before you use them."),
+    }
 }
 
 fn displaced_note(count: usize) -> Option<Note> {

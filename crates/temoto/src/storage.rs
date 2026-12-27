@@ -11,8 +11,10 @@ use std::time::SystemTime;
 use anyhow::Context as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use temoto_deck::{Deck, ProfileId};
 use temoto_link::identity::{Fingerprint, Identity, IdentityPem};
+use temoto_protocol::Hex;
 use temoto_update::Version;
 
 pub use geometry::Geometry;
@@ -156,6 +158,16 @@ impl Storage {
 
     pub fn website_icons(&self) -> WebsiteIcons {
         WebsiteIcons::at(self.cache.join("websites"))
+    }
+
+    /// Keeps a picture that came with a profile, once however often it comes.
+    pub fn keep_picture(&self, png: &[u8]) -> io::Result<PathBuf> {
+        let name = Hex(Sha256::digest(png).into());
+        let path = self.data.join("pictures").join(format!("{name}.png"));
+        if !path.exists() {
+            store::write(&path, png)?;
+        }
+        Ok(path)
     }
 
     pub fn updates(&self) -> KeptUpdates {

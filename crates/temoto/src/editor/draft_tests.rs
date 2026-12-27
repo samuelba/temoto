@@ -139,3 +139,28 @@ fn a_reloaded_deck_shows_the_same_page() {
         .unwrap();
     assert_ne!(draft.reloaded(without).unwrap().page().id, second);
 }
+
+#[test]
+fn an_imported_profile_opens_and_can_be_undone() {
+    let mut draft = draft();
+    let before = draft.deck().clone();
+    let file = before.only(draft.profile().id).unwrap();
+    let note = draft.edit(Edit::Import(Box::new(file.clone()))).unwrap();
+    assert_eq!(note, Some(Note::Imported("Profile imported.".to_owned())));
+    assert_eq!(draft.deck().profiles.len(), 2);
+    assert_eq!(draft.profile().id, draft.deck().profiles[1].id);
+    assert_eq!(draft.deck().profiles[0], before.profiles[0]);
+    draft.undo();
+    assert_eq!(*draft.deck(), before);
+
+    let command = Kind::Command {
+        script: "true".to_owned(),
+        confirm: false,
+        shell: temoto_deck::Shell::Plain,
+    };
+    let (file, _) = file.add_component(command, Style::default()).unwrap();
+    let Some(Note::Imported(text)) = draft.edit(Edit::Import(Box::new(file))).unwrap() else {
+        panic!("nothing is told");
+    };
+    assert!(text.contains("Check its command"));
+}

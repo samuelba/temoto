@@ -47,6 +47,8 @@ icons! {
     Remove => "minus",
     Reset => "rotate-ccw",
     Download => "download",
+    Import => "file-input",
+    Export => "file-output",
 }
 
 impl Icon {

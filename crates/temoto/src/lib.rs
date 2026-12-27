@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod desktop;
 pub mod editor;
+pub mod profile_file;
 pub mod service;
 pub mod starter;
 pub mod storage;

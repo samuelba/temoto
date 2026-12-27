@@ -106,6 +106,18 @@ have its own label, icon and colours. Icons come from the app or the website, fr
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
 
+### Export and import
+
+With no component selected, **Export** under **Profile** saves the profile as a `.temoto` file, with
+the components it shows and your own icons. **Import** adds the profile of such a file next to
+those you have, on this or another computer. If the name is taken, it gets a number, such as
+`Phone (1)`. Apps, players and devices are found by name, so they work where the same ones exist. An
+app's own icon comes from the computer too, unless you chose another.
+
+The file holds your commands as you typed them. Look for passwords in them before you give it to
+others, and look at the commands of a file you got before you use them. Nothing in it runs by
+itself, but its websites are asked for [their icons](#icons-of-websites).
+
 ### Icons of websites
 
 The computer gets the icon from the website itself, without an icon service in between: it opens

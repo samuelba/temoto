@@ -166,7 +166,9 @@ pub fn title(
         .clone()
         .filter(|label| !label.is_empty());
     label.unwrap_or_else(|| match &component.kind {
-        Kind::App { id } if !id.is_empty() => app_name(id).unwrap_or_else(|| id.clone()),
+        kind @ Kind::App { id } if !id.is_empty() => {
+            usual_label(kind, app_name, page_name).unwrap_or_else(|| name(kind).to_owned())
+        }
         kind @ Kind::Page { page: Some(page) } => {
             page_name(*page).map_or_else(|| name(kind).to_owned(), |page| format!("Go to {page}"))
         }

@@ -125,7 +125,10 @@ pub fn usual_label(
 ) -> Option<String> {
     let label = match kind {
         Kind::Page { page } => return page_name((*page)?),
-        Kind::App { id } => return Some(app_name(id).unwrap_or_else(|| id.clone())),
+        Kind::App { id } => {
+            let name = app_name(id).unwrap_or_else(|| id.clone());
+            return Some(name.chars().take(MAX_TEXT).collect());
+        }
         Kind::Website { url } => {
             let host = Website::read(url)?.host;
             return Some(host.chars().take(MAX_TEXT).collect());
@@ -221,6 +224,13 @@ mod tests {
         assert_eq!(layout.orientation, protocol::Orientation::Landscape);
         assert_eq!(layout.accent, "#e4572e");
         layout.pages[0].components[0].clone()
+    }
+
+    #[test]
+    fn an_app_that_is_not_installed_has_a_short_label() {
+        let id = "x".repeat(10_000);
+        let label = shown(Kind::App { id }, Style::default()).face.label;
+        assert_eq!(label.unwrap().len(), MAX_TEXT);
     }
 
     #[test]

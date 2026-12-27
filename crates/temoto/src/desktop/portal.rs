@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use futures_util::StreamExt as _;
 use zbus::{Connection, OwnedVariant, Proxy, Variant};
 
+use crate::profile_file::ENDING;
+
 const DESTINATION: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const CHOSEN: u32 = 0;
@@ -18,14 +20,55 @@ const PICTURES: [&str; 6] = ["*.svg", "*.svgz", "*.png", "*.jpg", "*.jpeg", "*.w
 
 static REQUESTS: AtomicU32 = AtomicU32::new(0);
 
+type Options<'a> = HashMap<&'a str, Variant<'a>>;
+
 /// Asks for a picture; `None` when the dialog was canceled.
 pub async fn open_picture() -> Result<Option<PathBuf>, String> {
-    choose()
+    let filters = vec![filter("Pictures", &PICTURES)];
+    let options = HashMap::from([("filters", Variant::from(filters))]);
+    choose("OpenFile", "Choose an icon", options).await
+}
+
+/// Asks for the file of a profile; `None` when the dialog was canceled.
+pub async fn open_profile() -> Result<Option<PathBuf>, String> {
+    let options = HashMap::from([("filters", profiles())]);
+    choose("OpenFile", "Import a profile", options).await
+}
+
+/// Asks where to save a profile; `None` when the dialog was canceled.
+pub async fn save_profile(name: &str) -> Result<Option<PathBuf>, String> {
+    let options = HashMap::from([
+        ("current_name", Variant::from(name)),
+        ("filters", profiles()),
+    ]);
+    choose("SaveFile", "Export the profile", options).await
+}
+
+/// The user may have saved a file under any name.
+fn profiles() -> Variant<'static> {
+    let own = format!("*.{ENDING}");
+    Variant::from(vec![
+        filter("Temoto profiles", &[&own]),
+        filter("All files", &["*"]),
+    ])
+}
+
+fn filter(name: &str, globs: &[&str]) -> (String, Vec<(u32, String)>) {
+    let globs = globs.iter().map(|glob| (BY_GLOB, (*glob).to_owned()));
+    (name.to_owned(), globs.collect())
+}
+
+async fn choose(
+    method: &str,
+    title: &str,
+    options: Options<'_>,
+) -> Result<Option<PathBuf>, String> {
+    ask(method, title, options)
         .await
         .map_err(|error| format!("The file dialog did not open: {error}"))
 }
 
-async fn choose() -> zbus::Result<Option<PathBuf>> {
+async fn ask(method: &str, title: &str, mut options: Options<'_>) -> zbus::Result<Option<PathBuf>> {
     let bus = Connection::session().await?;
     let sender = bus
         .unique_name()
@@ -41,12 +84,8 @@ async fn choose() -> zbus::Result<Option<PathBuf>> {
     )
     .await?;
     let mut responses = request.receive_signal("Response").await?;
-    let patterns: Vec<(u32, &str)> = PICTURES.iter().map(|glob| (BY_GLOB, *glob)).collect();
-    let options: HashMap<&str, Variant<'_>> = HashMap::from([
-        ("handle_token", Variant::from(token)),
-        ("modal", Variant::from(true)),
-        ("filters", Variant::from(vec![("Pictures", patterns)])),
-    ]);
+    options.insert("handle_token", Variant::from(token));
+    options.insert("modal", Variant::from(true));
     Proxy::new(
         &bus,
         DESTINATION,
@@ -54,7 +93,7 @@ async fn choose() -> zbus::Result<Option<PathBuf>> {
         "org.freedesktop.portal.FileChooser",
     )
     .await?
-    .call_method("OpenFile", &("", "Choose an icon", options))
+    .call_method(method, &("", title, options))
     .await?;
     let answer = responses
         .next()

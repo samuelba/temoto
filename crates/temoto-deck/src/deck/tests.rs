@@ -439,3 +439,115 @@ fn components_saved_before_they_had_options_still_load() {
     };
     assert_eq!(read(r#"Command(script: "true", confirm: true)"#), command);
 }
+
+fn page_button(page: PageId) -> Kind {
+    Kind::Page { page: Some(page) }
+}
+
+#[test]
+fn a_profile_alone_keeps_only_what_it_shows() {
+    let Fixture {
+        deck,
+        profile,
+        volume,
+        ..
+    } = fixture();
+    let grid = Grid::new(2, 2).unwrap();
+    let (deck, other) = deck
+        .add_profile("Tablet", grid, Orientation::Landscape)
+        .unwrap();
+    let alone = deck.only(profile).unwrap();
+    alone.validate().unwrap();
+    assert_eq!(alone.profiles, [deck.profile(profile).unwrap().clone()]);
+    let ids: Vec<_> = alone.library.iter().map(|component| component.id).collect();
+    assert_eq!(ids, [volume], "the microphone is on no page");
+    assert!(deck.only(other).unwrap().library.is_empty());
+    assert_eq!(deck.only(ProfileId(999)), Err(DeckError::NoProfile));
+}
+
+#[test]
+fn a_profile_added_from_another_deck_gets_ids_of_its_own() {
+    let Fixture {
+        deck,
+        profile,
+        page,
+        ..
+    } = fixture();
+    let (deck, second) = deck.add_page(profile, "Second").unwrap();
+    let (deck, button) = deck
+        .add_component(page_button(second), Style::default())
+        .unwrap();
+    let area = Area::new(2, 2, 1, 1);
+    let deck = deck.place(profile, page, button, area).unwrap();
+
+    let file = deck.only(profile).unwrap();
+    let (both, added) = deck.with_profiles_of(&file).unwrap();
+    both.validate().unwrap();
+    assert_eq!(both.profiles.len(), 2);
+    assert_eq!(both.profile(profile), deck.profile(profile));
+    let (old, new) = (deck.profile(profile).unwrap(), both.profile(added).unwrap());
+    assert_ne!(added, profile);
+    assert_eq!((&*new.name, new.grid), ("Phone (1)", old.grid));
+    assert_eq!(new.pages[1].name, "Second");
+    let copy = new.pages[0].placements[1];
+    assert_eq!(copy.area, area);
+    assert_eq!(
+        both.component(copy.component).unwrap().kind,
+        page_button(new.pages[1].id),
+        "it goes to the page that came with it"
+    );
+}
+
+#[test]
+fn a_button_to_a_page_that_did_not_come_along_goes_nowhere() {
+    let Fixture {
+        deck,
+        profile,
+        page,
+        ..
+    } = fixture();
+    let grid = Grid::new(2, 2).unwrap();
+    let (deck, other) = deck
+        .add_profile("Tablet", grid, Orientation::Portrait)
+        .unwrap();
+    let elsewhere = deck.profile(other).unwrap().pages[0].id;
+    let (deck, button) = deck
+        .add_component(page_button(elsewhere), Style::default())
+        .unwrap();
+    let deck = deck
+        .place(profile, page, button, Area::new(2, 2, 1, 1))
+        .unwrap();
+    let (both, added) = deck.with_profiles_of(&deck.only(profile).unwrap()).unwrap();
+    let copy = both.profile(added).unwrap().pages[0].placements[1].component;
+    assert_eq!(
+        both.component(copy).unwrap().kind,
+        Kind::Page { page: None }
+    );
+}
+
+#[test]
+fn an_added_profile_gets_a_number_if_its_name_is_taken() {
+    let Fixture { deck, profile, .. } = fixture();
+    let add = |deck: &Deck, name: &str| {
+        let file = deck.only(profile).unwrap();
+        let file = file.rename_profile(profile, name).unwrap();
+        let (deck, added) = deck.with_profiles_of(&file).unwrap();
+        deck.validate().unwrap();
+        let name = deck.profile(added).unwrap().name.clone();
+        (deck, name)
+    };
+    let (deck, first) = add(&deck, "Phone");
+    assert_eq!(first, "Phone (1)");
+    let (deck, second) = add(&deck, "Phone");
+    assert_eq!(second, "Phone (2)");
+    let (deck, third) = add(&deck, "Phone (1)");
+    assert_eq!(third, "Phone (3)", "numbers do not pile up");
+    assert_eq!(add(&deck, "Tablet (1)").1, "Tablet (1)");
+    assert_eq!(add(&deck, "").1, "");
+
+    let long = "é".repeat(MAX_TEXT);
+    let (deck, _) = add(&deck, &long);
+    let (_, cut) = add(&deck, &long);
+    assert_eq!(cut.chars().count(), MAX_TEXT);
+    assert!(cut.ends_with("é (1)"));
+}

@@ -23,7 +23,7 @@ impl App {
                 self.toast = None;
                 Task::none()
             }
-            Ok(Some(Note::Lost(text))) => self.toast(text, false, true),
+            Ok(Some(Note::Lost(text) | Note::Imported(text))) => self.toast(text, false, true),
             Ok(Some(Note::PageFull)) => {
                 let text = "This page is full. The new component is under “Yours”.";
                 self.toast(text.to_owned(), false, false)

@@ -19,7 +19,7 @@ use super::devices::{self, Devices};
 use super::draft::{Draft, Edit, Field};
 use super::pictures::{self, Drawn, Pictures};
 use super::updates::{self, Updates};
-use super::{board, service, source, style};
+use super::{board, service, source, style, transfer};
 use crate::desktop::ipc::{Client, ClientError};
 use crate::desktop::window::Present;
 use crate::desktop::{activation, appearance, launch, portal};
@@ -114,6 +114,7 @@ pub enum Message {
         pair: bool,
     },
     Update(updates::Message),
+    Transfer(transfer::Message),
     Devices(devices::Message),
     CloseDialog,
     AppsFound(Vec<DesktopApp>),
@@ -159,7 +160,7 @@ pub struct App {
     /// Whether to get ready to pair as soon as the service answers.
     pub wants_pairing: bool,
     pub geometry: Geometry,
-    storage: Option<Storage>,
+    pub storage: Option<Storage>,
     /// Whether the user was told that closing loses changes.
     pub may_discard: bool,
 }
@@ -287,6 +288,7 @@ impl App {
                 Task::none()
             }
             Message::Update(message) => self.update_itself(message),
+            Message::Transfer(message) => self.transfer(message),
             Message::ChooseApp(_)
             | Message::ChooseIcon(_)
             | Message::SearchDialog(_)

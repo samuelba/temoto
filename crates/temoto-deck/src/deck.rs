@@ -1,7 +1,7 @@
 //! The whole deck, and every change the editor can make to it.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -108,6 +108,16 @@ fn check_text(text: &str) -> Result<(), DeckError> {
         return Err(DeckError::BadText);
     }
     Ok(())
+}
+
+/// `Phone` for `Phone (1)`.
+fn without_number(name: &str) -> &str {
+    name.strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" ("))
+        .filter(|(base, number)| {
+            !base.is_empty() && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+        })
+        .map_or(name, |(base, _)| base)
 }
 
 fn check_style(style: &Style) -> Result<(), DeckError> {
@@ -345,6 +355,67 @@ impl Deck {
         Ok(deck)
     }
 
+    /// A deck with nothing but this profile and the components it shows.
+    pub fn only(&self, id: ProfileId) -> Result<Self, DeckError> {
+        let profile = self.profile(id).ok_or(DeckError::NoProfile)?;
+        let shown: HashSet<ComponentId> = profile
+            .pages
+            .iter()
+            .flat_map(|page| &page.placements)
+            .map(|placement| placement.component)
+            .collect();
+        Ok(Self {
+            next_id: self.next_id,
+            library: self
+                .library
+                .iter()
+                .filter(|component| shown.contains(&component.id))
+                .cloned()
+                .collect(),
+            profiles: vec![profile.clone()],
+        })
+    }
+
+    /// Adds everything of another valid deck under new IDs, and tells the first profile that came
+    /// with it. Buttons to pages that did not come along go nowhere, and a name that is taken gets a
+    /// number.
+    pub fn with_profiles_of(&self, other: &Self) -> Result<(Self, ProfileId), DeckError> {
+        let mut deck = self.clone();
+        let ids: HashMap<u32, u32> = other
+            .ids()
+            .map(|id| Ok((id, deck.take_id()?)))
+            .collect::<Result<_, DeckError>>()?;
+        let new = |id: u32| ids.get(&id).copied().ok_or(DeckError::BadId);
+        for component in &other.library {
+            let kind = match &component.kind {
+                Kind::Page { page } => Kind::Page {
+                    page: page.and_then(|page| new(page.0).ok()).map(PageId),
+                },
+                kind => kind.clone(),
+            };
+            deck.library.push(Component {
+                id: ComponentId(new(component.id.0)?),
+                kind,
+                style: component.style.clone(),
+            });
+        }
+        for profile in &other.profiles {
+            let mut profile = profile.clone();
+            profile.id = ProfileId(new(profile.id.0)?);
+            profile.name = deck.free_name(&profile.name);
+            for page in &mut profile.pages {
+                page.id = PageId(new(page.id.0)?);
+                for placement in &mut page.placements {
+                    placement.component = ComponentId(new(placement.component.0)?);
+                }
+            }
+            deck.profiles.push(profile);
+        }
+        let first = other.profiles.first().ok_or(DeckError::LastProfile)?;
+        let first = ProfileId(new(first.id.0)?);
+        Ok((deck, first))
+    }
+
     pub fn rename_profile(
         &self,
         id: ProfileId,
@@ -542,12 +613,7 @@ impl Deck {
     /// Whether a deck read from a file keeps every rule the changes above keep.
     pub fn validate(&self) -> Result<(), DeckError> {
         let mut ids = HashSet::new();
-        let all = self.library.iter().map(|component| component.id.0).chain(
-            self.profiles.iter().flat_map(|profile| {
-                std::iter::once(profile.id.0).chain(profile.pages.iter().map(|page| page.id.0))
-            }),
-        );
-        for id in all {
+        for id in self.ids() {
             if id >= self.next_id || !ids.insert(id) {
                 return Err(DeckError::BadId);
             }
@@ -588,6 +654,30 @@ impl Deck {
             }
         }
         Ok(())
+    }
+
+    /// The name, with a number such as in `Phone (1)` if a profile has it already.
+    fn free_name(&self, name: &str) -> String {
+        let is_taken = |name: &str| self.profiles.iter().any(|profile| profile.name == name);
+        if name.is_empty() || !is_taken(name) {
+            return name.to_owned();
+        }
+        let base = without_number(name);
+        (1..=self.profiles.len())
+            .map(|number| {
+                let ending = format!(" ({number})");
+                let room = MAX_TEXT - ending.len();
+                base.chars().take(room).collect::<String>() + &ending
+            })
+            .find(|name| !is_taken(name))
+            .unwrap_or_else(|| name.to_owned())
+    }
+
+    fn ids(&self) -> impl Iterator<Item = u32> {
+        let components = self.library.iter().map(|component| component.id.0);
+        components.chain(self.profiles.iter().flat_map(|profile| {
+            std::iter::once(profile.id.0).chain(profile.pages.iter().map(|page| page.id.0))
+        }))
     }
 
     fn take_id(&mut self) -> Result<u32, DeckError> {

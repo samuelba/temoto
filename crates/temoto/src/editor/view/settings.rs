@@ -5,12 +5,12 @@ use iced::{Alignment, Element, Length};
 use temoto_deck::{Grid, MAX_PAGES, Orientation, TemperatureUnit, Theme};
 use temoto_ui::icon::Icon;
 use temoto_ui::widget::{pill, small_icon_button};
-use temoto_ui::{SHU, space};
+use temoto_ui::{Palette, SHU, space};
 
 use super::inspector::cut;
 use crate::editor::app::{App, Message};
 use crate::editor::draft::{Draft, Edit, Field};
-use crate::editor::style;
+use crate::editor::{style, transfer};
 
 fn edit(edit: Edit) -> Message {
     Message::Edit(Box::new(edit))
@@ -153,6 +153,7 @@ impl App {
                 ],
                 palette
             ),
+            file_field(palette),
             style::action(
                 Icon::Delete,
                 "Delete this profile",
@@ -189,6 +190,34 @@ impl App {
         .align_y(Alignment::Center)
         .into()
     }
+}
+
+fn file_field<'a>(palette: Palette) -> Element<'a, Message> {
+    style::field(
+        "File",
+        row![
+            style::action(
+                Icon::Export,
+                "Export",
+                palette.text,
+                palette,
+                Some(Message::Transfer(transfer::Message::Export))
+            ),
+            style::action(
+                Icon::Import,
+                "Import",
+                palette.text,
+                palette,
+                Some(Message::Transfer(transfer::Message::Import))
+            ),
+        ],
+        palette,
+    )
+    .push(style::note(
+        "The file holds this profile with its commands. Importing one adds a profile.",
+        palette,
+    ))
+    .into()
 }
 
 fn page_name_hint(index: usize) -> String {

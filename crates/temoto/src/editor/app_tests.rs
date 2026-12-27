@@ -322,3 +322,32 @@ fn a_background_of_a_temperature_is_set_in_the_unit_of_the_profile() {
     let _ = app.update(Message::Undo);
     assert_eq!(heat(&app), [warm, hot], "typing is one step");
 }
+
+#[test]
+fn a_profile_is_added_from_a_file_unless_that_was_canceled() {
+    let mut app = app();
+    let read = |deck| Message::Transfer(transfer::Message::Read(deck));
+    let before = draft(&app).deck().clone();
+    let _ = app.update(read(Ok(None)));
+    assert_eq!((draft(&app).deck(), &app.toast), (&before, &None));
+    let _ = app.update(read(Err("Not imported: it is damaged.".to_owned())));
+    assert!(app.toast.as_ref().unwrap().is_error);
+    let file = before.only(before.profiles[0].id).unwrap();
+    let _ = app.update(read(Ok(Some(Box::new(file)))));
+    assert_eq!(draft(&app).deck().profiles.len(), 2);
+    assert!(app.toast.as_ref().unwrap().can_undo);
+}
+
+#[test]
+fn an_export_without_all_icons_is_told() {
+    let mut app = app();
+    let done = |left_out| {
+        let path = "/tmp/Phone.temoto".into();
+        Message::Transfer(transfer::Message::Exported(Ok(Some((path, left_out)))))
+    };
+    let _ = app.update(done(0));
+    assert!(!app.toast.as_ref().unwrap().is_error);
+    let _ = app.update(done(2));
+    let toast = app.toast.as_ref().unwrap();
+    assert!(toast.is_error && toast.text.contains("missing: 2"));
+}
