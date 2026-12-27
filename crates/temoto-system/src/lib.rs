@@ -12,5 +12,6 @@ pub mod media;
 pub mod metrics;
 pub mod notify;
 mod picture;
+pub mod screen_lock;
 
 pub use picture::{MAX_FILE, read_file};

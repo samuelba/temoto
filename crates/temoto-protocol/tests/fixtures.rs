@@ -106,9 +106,8 @@ fn states() -> Vec<State> {
     ]
 }
 
-fn from_desktop() -> Vec<FromDesktop> {
-    let refused = |reason| FromDesktop::Refused { reason };
-    let controls = [
+fn controls() -> Vec<Control> {
+    vec![
         Control::Volume {
             control: VolumeControl::Slider,
         },
@@ -137,7 +136,11 @@ fn from_desktop() -> Vec<FromDesktop> {
         Control::Gauge { view: View::Bar },
         Control::Gauge { view: View::Graph },
         Control::PhoneBattery { view: View::Bar },
-    ];
+    ]
+}
+
+fn from_desktop() -> Vec<FromDesktop> {
+    let refused = |reason| FromDesktop::Refused { reason };
     let faces = [
         Face {
             label: Some("Grüezi".into()),
@@ -151,7 +154,7 @@ fn from_desktop() -> Vec<FromDesktop> {
         Face::default(),
     ];
     let components = (0_u8..)
-        .zip(controls)
+        .zip(controls())
         .map(|(index, control)| Placed {
             id: u32::from(index) + 1,
             area: Area {
@@ -203,6 +206,11 @@ fn from_desktop() -> Vec<FromDesktop> {
                 .zip(states())
                 .map(|(component, state)| ComponentState { component, state })
                 .collect(),
+            locked: None,
+        },
+        FromDesktop::States {
+            states: vec![],
+            locked: Some(true),
         },
         FromDesktop::Alive,
     ]

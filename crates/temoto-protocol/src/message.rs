@@ -154,6 +154,10 @@ pub enum FromDesktop {
     /// What changed since the last one.
     States {
         states: Vec<ComponentState>,
+        /// Whether the computer's screen is locked, if that is new. Until then, nothing that needs
+        /// an unlocked computer works: buttons and the microphone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locked: Option<bool>,
     },
     /// As [`FromPhone::Alive`].
     Alive,

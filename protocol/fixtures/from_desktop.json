@@ -394,6 +394,11 @@
     "type": "states"
   },
   {
+    "locked": true,
+    "states": [],
+    "type": "states"
+  },
+  {
     "type": "alive"
   }
 ]

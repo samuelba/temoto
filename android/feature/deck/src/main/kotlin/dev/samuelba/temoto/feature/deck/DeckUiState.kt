@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import dev.samuelba.temoto.core.model.Battery
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
@@ -23,6 +24,8 @@ data class DeckUiState(
     val layout: Layout? = null,
     val states: Map<ComponentId, ComponentState> = emptyMap(),
     val pictures: Map<PictureId, ImageBitmap> = emptyMap(),
+    /** Whether the computer's screen is locked. */
+    val isLocked: Boolean = false,
     val runs: Map<ComponentId, Run> = emptyMap(),
     /** What the graphs showed lately, the latest last. */
     val history: Map<ComponentId, List<GraphPoint>> = emptyMap(),
@@ -34,6 +37,10 @@ data class DeckUiState(
     val timing: ComponentId? = null,
 ) {
     val isConnected get() = status is LinkStatus.Connected
+
+    /** Whether the computer does what this control asks for right now. */
+    fun takes(control: Control) =
+        isConnected && !(isLocked && (control is Control.Button || control == Control.Microphone))
 
     /** What [timing] looks like now. */
     val timed: Placed? get() = timing?.let { id -> layout?.components?.find { it.id == id } }

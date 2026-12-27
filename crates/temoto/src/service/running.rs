@@ -9,7 +9,7 @@ use temoto_link::hub::{ConnectionId, Event, Hub, Link, PAIRING_OPEN, Phone, Tran
 use temoto_link::identity::Fingerprint;
 use temoto_link::pairing::Digits;
 use temoto_protocol::{ActionStatus, FromDesktop, FromPhone};
-use temoto_system::audio::Audio;
+use temoto_system::audio::{Audio, Change};
 use temoto_system::media::Media;
 use temoto_system::{apps, art, launch};
 use tokio::sync::{mpsc, watch};
@@ -44,6 +44,8 @@ pub struct Parts {
     pub events: mpsc::Receiver<Event>,
     pub audio: Audio,
     pub media: Media,
+    /// Whether the screen is locked.
+    pub locked: watch::Receiver<bool>,
     pub requests: mpsc::Receiver<Request>,
     pub changes: watch::Sender<Status>,
     /// Hears what to tell the user.
@@ -59,6 +61,7 @@ struct Service {
     hub: Hub,
     audio: Audio,
     media: Media,
+    locked: watch::Receiver<bool>,
     changes: watch::Sender<Status>,
     phones: HashMap<ConnectionId, Connected>,
     world: World,
@@ -124,6 +127,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         hub: parts.hub,
         audio: parts.audio,
         media: parts.media,
+        locked: parts.locked.clone(),
         changes: parts.changes,
         phones: HashMap::new(),
         world: World::default(),
@@ -144,6 +148,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
     };
     let mut sound = service.audio.sound();
     let mut players = service.media.players();
+    let mut locked = parts.locked;
     let mut measuring = Measuring::start();
     let mut updates = service.updates.status();
     let mut website_icons = service.websites.changes();
@@ -153,6 +158,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
     loop {
         service.world.sound = *sound.borrow_and_update();
         service.world.players = players.borrow_and_update().clone();
+        service.world.locked = *locked.borrow_and_update();
         service.load_covers();
         let measured = service.measured();
         service
@@ -174,6 +180,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             }
             Ok(()) = sound.changed() => {}
             Ok(()) = players.changed() => {}
+            Ok(()) = locked.changed() => {}
             Ok(()) = updates.changed() => {}
             Ok(()) = website_icons.changed() => service.draw(),
             Some(readings) = measuring.next() => service.measure(readings),
@@ -303,20 +310,42 @@ impl Service {
     }
 
     fn act(&mut self, component: ComponentId, action: Action) {
+        let is_locked = *self.locked.borrow();
         match action {
+            Action::Start(_) if is_locked => self.refuse(component),
+            Action::Sound(Change::ToggleMicrophone) if is_locked => {}
             Action::Sound(change) => self.audio.change(change),
             Action::Media { player, button } => self.media.press(player, button),
             Action::Start(program) => self.start(component, program),
         }
     }
 
-    fn start(&mut self, component: ComponentId, program: Program) {
+    /// Nothing while the component still runs.
+    fn new_run(&mut self, component: ComponentId) -> Option<u64> {
         if self.world.actions.get(&component) == Some(&ActionStatus::Running) {
-            return;
+            return None;
         }
         self.run += 1;
-        let run = self.run;
-        self.runs.insert(component, run);
+        self.runs.insert(component, self.run);
+        Some(self.run)
+    }
+
+    /// Shows as failed, also on a phone whose app does not know about locked computers.
+    fn refuse(&mut self, component: ComponentId) {
+        tracing::info!(?component, "not while the screen is locked");
+        if let Some(run) = self.new_run(component) {
+            self.finish(Done::Ended {
+                component,
+                run,
+                status: ActionStatus::Failed,
+            });
+        }
+    }
+
+    fn start(&mut self, component: ComponentId, program: Program) {
+        let Some(run) = self.new_run(component) else {
+            return;
+        };
         self.world.actions.insert(component, ActionStatus::Running);
         self.work.spawn(async move {
             let started = async {
@@ -546,8 +575,9 @@ impl Service {
             };
             let profile = profile(&self.deck, &self.devices, connected.phone.fingerprint);
             let states = told.news(&self.deck, profile, &self.world);
-            if !states.is_empty() {
-                let _ = connected.link.say(&FromDesktop::States { states });
+            let locked = told.lock_news(&self.world);
+            if !states.is_empty() || locked.is_some() {
+                let _ = connected.link.say(&FromDesktop::States { states, locked });
             }
         }
     }

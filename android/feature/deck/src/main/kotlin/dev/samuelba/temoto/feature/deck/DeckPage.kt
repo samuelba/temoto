@@ -108,7 +108,7 @@ private fun Component(
     val face: TileFace = tileFace(placed.face, state.pictures, size, (now as? ComponentState.Gauge)?.background)
     val onGesture = { gesture: Gesture -> onEvent(DeckEvent.Touched(placed, gesture)) }
     val onTap = { onGesture(Gesture.Tap) }
-    val online = modifier.alpha(if (state.isConnected) 1f else 0.45f)
+    val online = modifier.alpha(if (state.takes(placed.control)) 1f else 0.45f)
     when (val control = placed.control) {
         is Control.Volume -> {
             val audio = now as? ComponentState.Audio

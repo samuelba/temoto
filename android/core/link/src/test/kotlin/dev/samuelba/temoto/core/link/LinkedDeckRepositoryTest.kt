@@ -135,6 +135,27 @@ class LinkedDeckRepositoryTest {
     }
 
     @Test
+    fun `knows whether the computer is locked`() {
+        val steps = Heard<Boolean>()
+        val desktop = FakeDesktop(folder.identity("desktop")) {
+            hear()
+            welcome()
+            while (true) {
+                say(FromDesktop.States(emptyList(), locked = steps.next()))
+                say(FromDesktop.States(emptyList()))
+            }
+        }
+        val (_, deck) = desktop.paired().repository()
+        deck.connected {
+            for (isLocked in listOf(true, false)) {
+                steps.add(isLocked)
+                deck.isLocked.first { it == isLocked }
+            }
+        }
+        desktop.close()
+    }
+
+    @Test
     fun `comes back after the connection broke and says again which page is shown`() {
         val pages = Heard<FromPhone>()
         val desktop = FakeDesktop(folder.identity("desktop")) {

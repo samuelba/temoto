@@ -173,6 +173,11 @@ temoto quit
 - The phone never sends a command. It says which component was pressed, and the computer looks up
   what that means. Someone with your phone can press your buttons, but not run anything else.
   Remove a lost phone under **Phones**.
+- While the computer's screen is locked, it starts no apps, websites or commands for a phone, and
+  leaves the microphone as it is. The phone says that the computer is locked. Volume and media still
+  work, and the phone still shows what plays and the system stats. This works on GNOME, KDE Plasma,
+  COSMIC and other desktops that tell systemd-logind about their lock screen (`LockedHint`). Some
+  lock screens, such as swaylock, do not by themselves, and then nothing is held back.
 
 ## Build from source
 

@@ -122,9 +122,10 @@ internal sealed interface FromDesktop {
         val pages: List<WirePage>,
     ) : FromDesktop
 
+    /** [locked] is whether the computer's screen is locked, if that is new. */
     @Serializable
     @SerialName("states")
-    data class States(val states: List<WireComponentState>) : FromDesktop
+    data class States(val states: List<WireComponentState>, val locked: Boolean? = null) : FromDesktop
 
     @Serializable
     @SerialName("alive")

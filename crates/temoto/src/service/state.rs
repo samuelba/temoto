@@ -20,6 +20,8 @@ pub struct World {
     /// Nothing for what this computer cannot measure.
     pub readings: HashMap<Metric, Option<Reading>>,
     pub actions: HashMap<ComponentId, ActionStatus>,
+    /// Whether the screen is locked.
+    pub locked: bool,
 }
 
 impl World {
@@ -94,7 +96,10 @@ fn audio(level: Option<Level>) -> State {
 
 /// What a phone was told, to tell it only what is new.
 #[derive(Debug, Default)]
-pub struct Told(HashMap<ComponentId, State>);
+pub struct Told {
+    states: HashMap<ComponentId, State>,
+    locked: Option<bool>,
+}
 
 impl Told {
     pub fn news(&mut self, deck: &Deck, profile: &Profile, world: &World) -> Vec<ComponentState> {
@@ -109,16 +114,22 @@ impl Told {
             .filter(|component| shown.contains(&component.id))
             .filter_map(|component| {
                 let state = world.state(component, profile.temperature)?;
-                if self.0.get(&component.id) == Some(&state) {
+                if self.states.get(&component.id) == Some(&state) {
                     return None;
                 }
-                self.0.insert(component.id, state.clone());
+                self.states.insert(component.id, state.clone());
                 Some(ComponentState {
                     component: component.id.0,
                     state,
                 })
             })
             .collect()
+    }
+
+    /// Whether the screen is locked, if the phone does not know that yet.
+    pub fn lock_news(&mut self, world: &World) -> Option<bool> {
+        let is_new = self.locked.replace(world.locked) != Some(world.locked);
+        is_new.then_some(world.locked)
     }
 }
 

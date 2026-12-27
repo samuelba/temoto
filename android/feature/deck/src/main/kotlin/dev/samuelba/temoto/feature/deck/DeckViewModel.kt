@@ -71,6 +71,7 @@ class DeckViewModel @Inject constructor(
         layout.into { copy(layout = it) }
         deck.states.into { copy(states = it) }
         deck.pictures.map(decoder::decode).flowOn(Dispatchers.Default).into { copy(pictures = it) }
+        deck.isLocked.into { copy(isLocked = it) }
         timers.runs.into { copy(runs = it) }
         settings.settings.into { copy(settings = it) }
         battery.battery.into { copy(battery = it) }
@@ -95,7 +96,7 @@ class DeckViewModel @Inject constructor(
             DeckEvent.Confirmed -> {
                 val confirmed = _state.value.confirming ?: return
                 _state.update { it.copy(confirming = null) }
-                tell(confirmed.id, Gesture.Tap)
+                tell(confirmed, Gesture.Tap)
             }
             is DeckEvent.TimeAsked -> _state.update { it.copy(timing = event.component.id) }
             is DeckEvent.TimeChosen -> chooseTime(event.seconds)
@@ -105,15 +106,16 @@ class DeckViewModel @Inject constructor(
 
     private fun touch(component: Placed, gesture: Gesture) {
         val mustConfirm = (component.control as? Control.Button)?.mustConfirm == true
-        if (mustConfirm && _state.value.isConnected) {
+        if (mustConfirm && _state.value.takes(component.control)) {
             _state.update { it.copy(confirming = component) }
         } else {
-            tell(component.id, gesture)
+            tell(component, gesture)
         }
     }
 
-    private fun tell(component: ComponentId, gesture: Gesture) {
-        if (!deck.touch(component, gesture)) _effects.trySend(DeckEffect.Unheard)
+    private fun tell(component: Placed, gesture: Gesture) {
+        val isHeard = _state.value.takes(component.control) && deck.touch(component.id, gesture)
+        if (!isHeard) _effects.trySend(DeckEffect.Unheard)
     }
 
     private suspend fun toggle(component: Placed) {

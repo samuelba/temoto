@@ -43,6 +43,7 @@ struct Desktop {
     /// Tells the service what no hub without a cable would.
     events: mpsc::Sender<Event>,
     alerts: mpsc::Receiver<Alert>,
+    locked: watch::Sender<bool>,
 }
 
 impl Desktop {
@@ -77,6 +78,7 @@ impl Desktop {
         let (requests, asked) = mpsc::channel(8);
         let (changes, status) = watch::channel(Status::default());
         let (alert, alerts) = mpsc::channel(8);
+        let (locked, is_locked) = watch::channel(false);
         let updates = Updates::start(storage.clone(), alert.clone(), || async { Ok(None) });
         let websites = Websites::start(storage.website_icons(), |origin| async move {
             (origin == "https://example.com")
@@ -91,6 +93,7 @@ impl Desktop {
             events,
             audio: Audio::at(folder.join("no-sound")),
             media: Media::at(format!("unix:path={}/no-bus", folder.display())),
+            locked: is_locked,
             requests: asked,
             changes,
             alerts: alert,
@@ -107,6 +110,7 @@ impl Desktop {
             gate,
             events: tell,
             alerts,
+            locked,
         }
     }
 
@@ -184,12 +188,31 @@ async fn layout(phone: &mut TestPhone<TcpStream>) -> Layout {
 
 async fn state(phone: &mut TestPhone<TcpStream>, id: ComponentId) -> State {
     loop {
-        if let FromDesktop::States { states } = hear(phone).await
+        if let FromDesktop::States { states, .. } = hear(phone).await
             && let Some(ComponentState { state, .. }) =
                 states.into_iter().find(|state| state.component == id.0)
         {
             return state;
         }
+    }
+}
+
+async fn locked(phone: &mut TestPhone<TcpStream>) -> bool {
+    loop {
+        if let FromDesktop::States {
+            locked: Some(locked),
+            ..
+        } = hear(phone).await
+        {
+            return locked;
+        }
+    }
+}
+
+fn tap(id: ComponentId) -> FromPhone {
+    FromPhone::Touched {
+        component: id.0,
+        gesture: Gesture::Tap,
     }
 }
 
@@ -244,10 +267,6 @@ async fn a_phone_pairs_and_runs_what_the_desktop_says() {
     phone.say(&want).await.unwrap();
     assert_eq!(phone.picture().await.unwrap().0, blob);
 
-    let tap = |id: ComponentId| FromPhone::Touched {
-        component: id.0,
-        gesture: Gesture::Tap,
-    };
     phone.say(&tap(id)).await.unwrap();
     for status in [
         ActionStatus::Running,
@@ -268,6 +287,37 @@ async fn a_phone_pairs_and_runs_what_the_desktop_says() {
         .until(|now| now.phones.len() == 1 && now.phones[0].connected == Some(Way::Network))
         .await;
     assert!(!desktop.status.borrow().pairing);
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn nothing_starts_while_the_screen_is_locked() {
+    let folder = tempfile::tempdir().unwrap();
+    let proof = folder.path().join("proof");
+    let (deck, id) = add(&empty(), command(format!("touch {}", proof.display())), 0);
+    let desktop = Desktop::start(folder.path(), deck).await;
+    let (identity, _) = Identity::generate().unwrap();
+    let mut phone = pair(&desktop, &identity).await;
+    assert!(!locked(&mut phone).await);
+
+    desktop.locked.send(true).unwrap();
+    assert!(locked(&mut phone).await);
+    phone.say(&tap(id)).await.unwrap();
+    for status in [ActionStatus::Failed, ActionStatus::Idle] {
+        assert_eq!(state(&mut phone, id).await, done(status));
+    }
+    assert!(!proof.exists(), "it still ran a command");
+
+    drop(phone);
+    let (mut phone, _) = connect(&desktop, &identity).await;
+    assert!(locked(&mut phone).await, "a phone that comes back knows");
+    desktop.locked.send(false).unwrap();
+    assert!(!locked(&mut phone).await);
+    phone.say(&tap(id)).await.unwrap();
+    for status in [ActionStatus::Running, ActionStatus::Done] {
+        assert_eq!(state(&mut phone, id).await, done(status));
+    }
+    assert!(proof.exists());
     desktop.quit().await;
 }
 
@@ -311,11 +361,7 @@ async fn a_forgotten_phone_is_not_heard_any_more() {
     layout(&mut phone).await;
 
     desktop.gate.send(false).unwrap();
-    let tap = FromPhone::Touched {
-        component: id.0,
-        gesture: Gesture::Tap,
-    };
-    phone.say(&tap).await.unwrap();
+    phone.say(&tap(id)).await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     let (_again, greeting) = connect(&desktop, &identity).await;
     assert_eq!(greeting, Greeting::Welcome);

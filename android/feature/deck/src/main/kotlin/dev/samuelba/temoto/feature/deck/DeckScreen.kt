@@ -1,5 +1,6 @@
 package dev.samuelba.temoto.feature.deck
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -178,6 +180,12 @@ private fun Deck(
             enter = fadeIn(),
             exit = fadeOut(),
         ) { StatusPill(state.status, onPair, onGetApp) }
+        AnimatedVisibility(
+            visible = state.isConnected && state.isLocked,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) { LockedPill() }
     }
 }
 
@@ -218,24 +226,36 @@ private fun SettingsButton(onClick: () -> Unit) {
 }
 
 @Composable
+private fun Pill(content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.background(LocalPalette.current.surfaceHighest, CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    content = content,
+)
+
+@Composable
+private fun RowScope.PillText(@StringRes text: Int) = Text(
+    stringResource(text),
+    Modifier.weight(1f, fill = false),
+    color = LocalPalette.current.text,
+    style = MaterialTheme.typography.labelLarge,
+)
+
+@Composable
+private fun LockedPill() = Pill {
+    Icon(painterResource(Design.drawable.ic_lock), null, Modifier.size(14.dp), LocalPalette.current.accent)
+    PillText(R.string.deck_locked)
+}
+
+@Composable
 private fun StatusPill(status: LinkStatus, onPair: () -> Unit, onGetApp: () -> Unit) {
     val palette = LocalPalette.current
-    val isUnknown = status.isUnknown()
-    Row(
-        Modifier.background(palette.surfaceHighest, CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Pill {
         if (status == LinkStatus.Connecting) {
             CircularProgressIndicator(Modifier.size(14.dp), palette.accent, strokeWidth = 2.dp)
         }
-        Text(
-            stringResource(status.title()),
-            Modifier.weight(1f, fill = false),
-            color = palette.text,
-            style = MaterialTheme.typography.labelLarge,
-        )
-        if (isUnknown) TextButton(onPair) { Text(stringResource(R.string.deck_pair_again)) }
+        PillText(status.title())
+        if (status.isUnknown()) TextButton(onPair) { Text(stringResource(R.string.deck_pair_again)) }
         if (status.isOtherVersion()) TextButton(onGetApp) { Text(stringResource(R.string.deck_get_app)) }
     }
 }

@@ -37,6 +37,7 @@ class FakeDeckRepository(layout: Layout? = null) : DeckRepository {
     override val layout = MutableStateFlow(layout)
     override val states = MutableStateFlow<Map<ComponentId, ComponentState>>(emptyMap())
     override val pictures = MutableStateFlow<Map<PictureId, Picture>>(emptyMap())
+    override val isLocked = MutableStateFlow(false)
 
     /** How many want to be connected. */
     val connections = MutableStateFlow(0)

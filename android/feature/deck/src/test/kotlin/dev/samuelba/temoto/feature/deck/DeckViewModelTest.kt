@@ -11,6 +11,7 @@ import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.Settings
+import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.core.testing.FakeAlarm
 import dev.samuelba.temoto.core.testing.FakeBatteryRepository
@@ -95,6 +96,24 @@ class DeckViewModelTest {
             viewModel.onEvent(DeckEvent.Touched(command, Gesture.Tap))
             assertEquals(DeckEffect.Unheard, awaitItem())
             assertNull(viewModel.state.value.confirming)
+        }
+    }
+
+    @Test
+    fun `asks nothing of a locked computer that it would refuse`() = test { viewModel ->
+        val volume = placed(5, Control.Volume(VolumeControl.MUTE))
+        deck.isLocked.value = true
+        viewModel.effects.test {
+            for (refused in listOf(app, command, placed(6, Control.Microphone))) {
+                viewModel.onEvent(DeckEvent.Touched(refused, Gesture.Tap))
+                assertEquals(DeckEffect.Unheard, awaitItem())
+            }
+            assertNull(viewModel.state.value.confirming)
+            viewModel.onEvent(DeckEvent.Touched(volume, Gesture.Tap))
+            assertEquals(listOf(volume.id to Gesture.Tap), deck.touches)
+            deck.isLocked.value = false
+            viewModel.onEvent(DeckEvent.Touched(app, Gesture.Tap))
+            assertEquals(app.id to Gesture.Tap, deck.touches.last())
         }
     }
 

@@ -18,6 +18,9 @@ interface DeckRepository {
     val states: StateFlow<Map<ComponentId, ComponentState>>
     val pictures: StateFlow<Map<PictureId, Picture>>
 
+    /** Whether the desktop's screen is locked, so that it refuses what needs an unlocked one. */
+    val isLocked: StateFlow<Boolean>
+
     /** Connects to the paired desktop, and again whenever that ends, until cancelled. */
     suspend fun stayConnected(): Nothing
 

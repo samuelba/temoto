@@ -2,6 +2,7 @@
 <resources>
     <string name="deck_searching">Looking for your computer</string>
     <string name="deck_searching_hint">Temoto must be running there, on the same network or at the other end of the USB cable.</string>
+    <string name="deck_locked">Unlock your computer</string>
     <string name="deck_not_connected">Not connected</string>
     <string name="deck_not_paired">Pair your computer</string>
     <string name="deck_not_paired_hint">Control its sound, music, apps and more from here.</string>

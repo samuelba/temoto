@@ -216,6 +216,13 @@ class DeckScreenshotTest {
     fun offline() = shoot("phone_offline", state(layout(*home)).copy(status = LinkStatus.Connecting))
 
     @Test
+    fun locked() = shoot("phone_locked", state(layout(*zoo)).copy(isLocked = true))
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    fun `locked on a small phone`() = shoot("phone_locked_small", state(layout(*zoo)).copy(isLocked = true))
+
+    @Test
     fun confirm() = shoot("phone_confirm", state(layout(*zoo)).copy(confirming = zoo[8]))
 
     private val tea = placed(5, Control.Countdown(5_430, usual = 300), Area(1, 5, 2, 2), "Tea", "timer")

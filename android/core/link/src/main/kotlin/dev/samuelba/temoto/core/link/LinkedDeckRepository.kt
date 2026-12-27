@@ -50,6 +50,7 @@ internal class LinkedDeckRepository @Inject constructor(
     override val layout = MutableStateFlow<Layout?>(null)
     override val states = MutableStateFlow<Map<ComponentId, ComponentState>>(emptyMap())
     override val pictures = MutableStateFlow<Map<PictureId, Picture>>(emptyMap())
+    override val isLocked = MutableStateFlow(false)
 
     /** What is sent to while connected. */
     private val talk = MutableStateFlow<Talk?>(null)
@@ -135,6 +136,8 @@ internal class LinkedDeckRepository @Inject constructor(
     private suspend fun talkOver(connection: Connection, desktop: PairedDesktop): Connection = coroutineScope {
         val talk = Talk(connection.wire)
         val asked = mutableSetOf<PictureId>()
+        // An older desktop never says.
+        isLocked.value = false
         this@LinkedDeckRepository.talk.value = talk
         status.value = LinkStatus.Connected(connection.way)
         val end = async { endOf(talk, asked) }
@@ -180,9 +183,12 @@ internal class LinkedDeckRepository @Inject constructor(
             is Frame.Blob -> hearPicture(PictureId(frame.id), Picture(frame.bytes), asked)
             is Frame.Message -> when (val message = frame.decode()) {
                 is FromDesktop.Layout -> hearLayout(message.toModel(), talk)
-                is FromDesktop.States -> states.update { before ->
-                    val said = message.states.associate { ComponentId(it.component) to it.state.toModel() }
-                    (before + said).of(layout.value)
+                is FromDesktop.States -> {
+                    message.locked?.let { isLocked.value = it }
+                    states.update { before ->
+                        val said = message.states.associate { ComponentId(it.component) to it.state.toModel() }
+                        (before + said).of(layout.value)
+                    }
                 }
                 else -> return
             }
