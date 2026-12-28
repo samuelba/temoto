@@ -95,7 +95,7 @@ are left alone.
 | **Website** | Opens an address in the computer's browser, and shows the [website's own icon](#icons-of-websites). |
 | **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first. |
 | **Go to page** | Turns to another page, without swiping. |
-| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
+| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away: the phone remembers its deck. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
 | **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. Temperatures are in °C or °F, and can change the background once it gets warm. |
 
 Drag components onto the page, move them, and pull their edges to resize them. Every component can

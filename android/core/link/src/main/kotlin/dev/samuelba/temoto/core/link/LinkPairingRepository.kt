@@ -34,6 +34,7 @@ internal class LinkPairingRepository @Inject constructor(
     private val discovery: Discovery,
     private val usb: Cable,
     private val card: PhoneCard,
+    private val cache: DeckCache,
 ) : PairingRepository {
 
     override fun desktops(): Flow<List<FoundDesktop>> {
@@ -93,7 +94,10 @@ internal class LinkPairingRepository @Inject constructor(
 
     override suspend fun forget() {
         desktops.save(null)
-        withContext(Dispatchers.IO) { PhoneIdentity.forget() }
+        withContext(Dispatchers.IO) {
+            cache.keepOnly(emptySet())
+            PhoneIdentity.forget()
+        }
     }
 
     private suspend fun trust(wire: DesktopWire, welcome: FromDesktop.Welcome, addresses: List<Address>): PairingStep {

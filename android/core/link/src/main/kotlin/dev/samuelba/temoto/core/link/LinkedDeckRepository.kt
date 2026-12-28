@@ -22,6 +22,7 @@ import dev.samuelba.temoto.core.model.Picture
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Way
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -43,6 +45,7 @@ import kotlin.time.Duration.Companion.seconds
 internal class LinkedDeckRepository @Inject constructor(
     private val desktops: DesktopRepository,
     private val connector: Connector,
+    private val cache: DeckCache,
     private val clock: Clock,
 ) : DeckRepository {
 
@@ -65,6 +68,8 @@ internal class LinkedDeckRepository @Inject constructor(
         desktops.desktop.distinctUntilChangedBy { it?.fingerprint }.collectLatest { desktop ->
             if (fingerprint != null && desktop?.fingerprint != fingerprint) forgetDeck()
             fingerprint = desktop?.fingerprint
+            withContext(Dispatchers.IO) { cache.keepOnly(setOfNotNull(desktop?.fingerprint)) }
+            if (desktop != null && layout.value == null) showKept(cache.of(desktop.fingerprint))
             if (desktop == null) status.value = LinkStatus.NotPaired else stayConnectedTo(desktop.fingerprint)
         }
         awaitCancellation()
@@ -92,6 +97,12 @@ internal class LinkedDeckRepository @Inject constructor(
             WireCountdown(id.value, (end.at - now).coerceAtLeast(0), end.seconds)
         }
         if (running != null) talk.say(FromPhone.Countdowns(running.take(COUNTDOWNS)))
+    }
+
+    private suspend fun showKept(kept: KeptDeck) {
+        val (deck, icons) = withContext(Dispatchers.IO) { kept.layout() to kept.icons() }
+        layout.value = deck ?: return
+        pictures.value = icons.filterKeys(deck.icons()::contains)
     }
 
     private fun forgetDeck() {
@@ -136,11 +147,12 @@ internal class LinkedDeckRepository @Inject constructor(
     private suspend fun talkOver(connection: Connection, desktop: PairedDesktop): Connection = coroutineScope {
         val talk = Talk(connection.wire)
         val asked = mutableSetOf<PictureId>()
+        val kept = cache.of(desktop.fingerprint)
         // An older desktop never says.
         isLocked.value = false
         this@LinkedDeckRepository.talk.value = talk
         status.value = LinkStatus.Connected(connection.way)
-        val end = async { endOf(talk, asked) }
+        val end = async { endOf(talk, asked, kept) }
         val better = async { if (connection.way == Way.USB) awaitCancellation() else connector.awaitUsb(desktop) }
         var taken: Connection? = null
         try {
@@ -162,8 +174,8 @@ internal class LinkedDeckRepository @Inject constructor(
         }
     }
 
-    private suspend fun endOf(talk: Talk, asked: MutableSet<PictureId>): Exception = try {
-        talk.run { hear(it, talk, asked) }
+    private suspend fun endOf(talk: Talk, asked: MutableSet<PictureId>, kept: KeptDeck): Exception = try {
+        talk.run { hear(it, talk, asked, kept) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -178,11 +190,15 @@ internal class LinkedDeckRepository @Inject constructor(
         } ?: awaitCancellation()
 
     /** Only one thread hears at a time. */
-    private fun hear(frame: Frame, talk: Talk, asked: MutableSet<PictureId>) {
+    private fun hear(frame: Frame, talk: Talk, asked: MutableSet<PictureId>, kept: KeptDeck) {
         when (frame) {
-            is Frame.Blob -> hearPicture(PictureId(frame.id), Picture(frame.bytes), asked)
+            is Frame.Blob -> hearPicture(PictureId(frame.id), Picture(frame.bytes), asked, kept)
             is Frame.Message -> when (val message = frame.decode()) {
-                is FromDesktop.Layout -> hearLayout(message.toModel(), talk)
+                is FromDesktop.Layout -> {
+                    val now = message.toModel()
+                    hearLayout(now, talk)
+                    kept.keep(frame, now.icons())
+                }
                 is FromDesktop.States -> {
                     message.locked?.let { isLocked.value = it }
                     states.update { before ->
@@ -208,20 +224,22 @@ internal class LinkedDeckRepository @Inject constructor(
         return filterKeys(components::contains)
     }
 
+    private fun Layout.icons(): Set<PictureId> = components.mapNotNullTo(HashSet()) { it.face.icon?.picture }
+
     /** Takes only what was asked for, and never so much that the memory fills up. */
-    private fun hearPicture(id: PictureId, picture: Picture, asked: Set<PictureId>) {
+    private fun hearPicture(id: PictureId, picture: Picture, asked: Set<PictureId>, kept: KeptDeck) {
         if (id !in asked) return
         pictures.update { all ->
             if (all.values.sumOf { it.png.size } + picture.png.size > PICTURE_BYTES) all else all + (id to picture)
         }
+        if (id in pictures.value && id in layout.value?.icons().orEmpty()) kept.keep(id, picture)
     }
 
     /** Asks for what the deck shows and is not here yet, and forgets what it no longer shows. */
     private fun askForPictures(talk: Talk, asked: MutableSet<PictureId>) {
-        val icons = layout.value?.pages.orEmpty()
-            .flatMap { it.components }.mapNotNull { it.face.icon?.picture }
+        val icons = layout.value?.icons().orEmpty()
         val covers = states.value.values.mapNotNull { (it as? ComponentState.Media)?.cover }
-        val wanted = (icons + covers).toSet()
+        val wanted = icons + covers
         pictures.update { all -> if (all.keys.all(wanted::contains)) all else all.filterKeys(wanted::contains) }
         asked.retainAll(wanted)
         val missing = wanted.filter { it !in pictures.value && it !in asked }

@@ -35,7 +35,7 @@ class LinkPairingRepositoryTest {
     private val card by lazy { TestCard(folder.identity("phone")) }
     private val pairing by lazy {
         val discovery = Discovery { flowOf(emptyList()) }
-        LinkPairingRepository(desktops, Connector(NoCable, discovery, card), discovery, NoCable, card)
+        LinkPairingRepository(desktops, Connector(NoCable, discovery, card), discovery, NoCable, card, DeckCache(folder.newFolder()))
     }
     private val secret = "05".repeat(16)
 

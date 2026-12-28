@@ -51,6 +51,7 @@ class LinkedDeckRepositoryTest {
     val folder = TemporaryFolder()
 
     private val phone by lazy { folder.identity("phone") }
+    private val kept by lazy { folder.newFolder() }
     private val icon = "ab".repeat(16)
 
     private class TestCable(@Volatile var open: (() -> StreamSocket)? = null) : Cable {
@@ -68,7 +69,9 @@ class LinkedDeckRepositoryTest {
     )
 
     private fun PairedDesktop.repository(cable: Cable = TestCable(), discovery: Discovery = Discovery { flowOf(emptyList()) }) =
-        FakeDesktopRepository(this).let { it to LinkedDeckRepository(it, Connector(cable, discovery, TestCard(phone))) { NOW } }
+        FakeDesktopRepository(this).let {
+            it to LinkedDeckRepository(it, Connector(cable, discovery, TestCard(phone)), DeckCache(kept)) { NOW }
+        }
 
     private fun FakeDesktop.paired(vararg addresses: dev.samuelba.temoto.core.model.Address = arrayOf(address)) =
         PairedDesktop(fingerprint, "old name", addresses.toList())
@@ -113,6 +116,37 @@ class LinkedDeckRepositoryTest {
             assertEquals("0", desktops.desktop.value?.version)
         }
         desktop.close()
+    }
+
+    @Test
+    fun `shows the last deck while the computer is away`() {
+        val cover = "cd".repeat(16)
+        val desktop = FakeDesktop(folder.identity("desktop")) {
+            hear()
+            welcome()
+            say(layout())
+            val media = WireState.Media(true, "Song", "Artist", cover, canPrevious = true, canNext = true)
+            say(FromDesktop.States(listOf(WireComponentState(1, media))))
+            show(icon, byteArrayOf(1, 2, 3))
+            show(cover, byteArrayOf(4))
+            while (true) hear()
+        }
+        val (_, before) = desktop.paired().repository()
+        before.connected { before.pictures.first { it.size == 2 } }
+        desktop.close()
+
+        val (desktops, deck) = desktop.paired().repository()
+        deck.connected {
+            assertEquals("Home", deck.layout.first { it != null }?.pages?.single()?.name)
+            assertArrayEquals(byteArrayOf(1, 2, 3), deck.pictures.first { it.isNotEmpty() }.getValue(PictureId(icon)).png)
+            assertEquals("the cover is not kept", 1, deck.pictures.value.size)
+            assertTrue(deck.states.value.isEmpty())
+            assertEquals(LinkStatus.Connecting, deck.status.value)
+            desktops.save(null)
+            deck.status.first { it == LinkStatus.NotPaired }
+            assertEquals(null, deck.layout.value)
+        }
+        assertTrue("nothing is left of it", kept.listFiles().orEmpty().isEmpty())
     }
 
     @Test
