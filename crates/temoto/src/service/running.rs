@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 use tokio::time::{Instant, sleep};
 
-use following::Followed;
+use following::{Followed, Settling};
 
 use super::countdowns::{self, Alert, Countdowns, Over, since_boot};
 use super::keyboard::Keyboard;
@@ -80,6 +80,7 @@ struct Service {
     phones: HashMap<ConnectionId, Connected>,
     /// Also of phones that lost their connection for a moment.
     followed: HashMap<Fingerprint, Followed>,
+    settling: Settling,
     world: World,
     pictures: Pictures,
     covers: Covers,
@@ -141,6 +142,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         changes: parts.changes,
         phones: HashMap::new(),
         followed: HashMap::new(),
+        settling: Settling::default(),
         world: World::default(),
         pictures: Pictures::default(),
         covers: Covers::default(),
@@ -172,7 +174,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         service.world.sound = sound.borrow_and_update().clone();
         service.world.players = players.borrow_and_update().clone();
         service.world.locked = *locked.borrow_and_update();
-        service.world.front = focused.borrow_and_update().clone();
+        service.see(&focused.borrow_and_update());
         service.world.actions = service.programs.statuses().clone();
         service.load_covers();
         service.follow();
@@ -208,6 +210,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
                 service.world.found.insert(component, found);
             }
             Some(done) = service.work.join_next() => service.ended(done),
+            () = until(service.settling.due()) => {}
             () = until(pairing_ends) => service.pairing_until = None,
             () = countdowns::until(countdown_ends) => {
                 for (phone, countdown) in service.countdowns.due(since_boot()) {

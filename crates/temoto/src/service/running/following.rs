@@ -1,9 +1,43 @@
 //! Phones turn to the page of the app in front, and back once it no longer is.
 
+use std::time::Duration;
+
 use temoto_deck::PageId;
 use temoto_system::focused::Focused;
+use tokio::time::Instant;
 
 use super::{Service, profile};
+
+/// Desktops may focus another app for a moment on the way to the chosen one.
+const SETTLES_AFTER: Duration = Duration::from_millis(400);
+
+/// What is in front, but not yet for long enough to count.
+#[derive(Debug, Default)]
+pub(super) struct Settling(Option<(Focused, Instant)>);
+
+impl Settling {
+    /// Changes `front` to `now` once that stayed the same for a while.
+    pub(super) fn settle(&mut self, front: &mut Focused, now: &Focused, at: Instant) {
+        if front == now {
+            self.0 = None;
+            return;
+        }
+        match &self.0 {
+            Some((coming, due)) if coming == now => {
+                if *due <= at {
+                    *front = now.clone();
+                    self.0 = None;
+                }
+            }
+            _ => self.0 = Some((now.clone(), at + SETTLES_AFTER)),
+        }
+    }
+
+    /// When to look again.
+    pub(super) fn due(&self) -> Option<Instant> {
+        self.0.as_ref().map(|(_, due)| *due)
+    }
+}
 
 /// Why a phone shows a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +70,11 @@ fn next(
 }
 
 impl Service {
+    pub(super) fn see(&mut self, front: &Focused) {
+        let now = Instant::now();
+        self.settling.settle(&mut self.world.front, front, now);
+    }
+
     /// Does nothing for phones that are where they should be.
     pub(super) fn follow(&mut self) {
         let front = match &self.world.front {
@@ -108,5 +147,36 @@ mod tests {
         assert_eq!(shown(&[(Some(HOME), None), (None, None)]), [HOME, HOME]);
         let apps = [(Some(HOME), None), (Some(MEDIA), None), (None, None)];
         assert_eq!(shown(&apps), [HOME, MEDIA, HOME]);
+    }
+
+    /// What counts as in front after each app, which is seen after that many tenths of the time it
+    /// takes to settle.
+    fn settled(seen: &[(u32, &str)]) -> Vec<String> {
+        let start = Instant::now();
+        let (mut settling, mut front) = (Settling::default(), Focused::App("home".to_owned()));
+        let mut settled = Vec::new();
+        for (tenths, app) in seen {
+            let now = Focused::App((*app).to_owned());
+            settling.settle(&mut front, &now, start + SETTLES_AFTER * *tenths / 10);
+            let Focused::App(app) = &front else {
+                unreachable!("only apps are seen");
+            };
+            settled.push(app.clone());
+        }
+        settled
+    }
+
+    #[test]
+    fn an_app_counts_once_it_stayed_in_front() {
+        let seen = [(0, "vlc"), (9, "vlc"), (10, "vlc")];
+        assert_eq!(settled(&seen), ["home", "home", "vlc"]);
+    }
+
+    #[test]
+    fn an_app_on_the_way_to_another_does_not_count() {
+        let seen = [(0, "vlc"), (8, "zed"), (12, "zed"), (18, "zed")];
+        assert_eq!(settled(&seen), ["home", "home", "home", "zed"]);
+        let seen = [(0, "vlc"), (8, "home"), (9, "vlc"), (12, "vlc")];
+        assert_eq!(settled(&seen), ["home", "home", "home", "home"]);
     }
 }

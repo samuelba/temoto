@@ -1,9 +1,12 @@
 //! Phones that turn to the page of the app in front.
 
+use std::time::Duration;
+
 use temoto_deck::{Deck, PageId};
 use temoto_link::identity::Identity;
 use temoto_protocol::{ActionStatus, FromPhone};
 use temoto_system::focused::Focused;
+use tokio::time::sleep;
 
 use crate::desktop::{
     Desktop, add, command, connect_with, done, empty, layout, locked, pair, state, tap, turned,
@@ -38,8 +41,10 @@ async fn a_phone_follows_the_app_in_front() {
     assert_eq!(turned(&mut phone).await, media);
     front("zed");
     assert_eq!(turned(&mut phone).await, code);
+    front("vlc");
+    sleep(Duration::from_millis(100)).await;
     front("gimp");
-    assert_eq!(turned(&mut phone).await, home);
+    assert_eq!(turned(&mut phone).await, home, "not to what was on the way");
 
     front("vlc");
     assert_eq!(turned(&mut phone).await, media);
@@ -48,6 +53,7 @@ async fn a_phone_follows_the_app_in_front() {
     assert_eq!(state(&mut phone, button).await, done(ActionStatus::Running));
     for (is_locked, app) in [(true, "gimp"), (false, "zed")] {
         front(app);
+        sleep(Duration::from_millis(700)).await;
         desktop.locked.send(is_locked).unwrap();
         while locked(&mut phone).await != is_locked {}
     }
