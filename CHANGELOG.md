@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/samuelba/temoto/compare/v0.4.1...v0.4.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* turn to an app's page only once it stays in front (@samuelba) ([29ba313](https://github.com/samuelba/temoto/commit/29ba313b9212d16bdf37409f9ed98536e0ffccf8))
+
 ## [0.4.1](https://github.com/samuelba/temoto/compare/v0.4.0...v0.4.1) (2026-12-28)
 
 

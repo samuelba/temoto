@@ -3981,7 +3981,7 @@ dependencies = [
 
 [[package]]
 name = "temoto"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4016,7 +4016,7 @@ dependencies = [
 
 [[package]]
 name = "temoto-deck"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "ron",
  "serde",
@@ -4025,7 +4025,7 @@ dependencies = [
 
 [[package]]
 name = "temoto-link"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4049,7 +4049,7 @@ dependencies = [
 
 [[package]]
 name = "temoto-protocol"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "bytes",
  "serde",
@@ -4060,7 +4060,7 @@ dependencies = [
 
 [[package]]
 name = "temoto-system"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4092,14 +4092,14 @@ dependencies = [
 
 [[package]]
 name = "temoto-ui"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "iced",
 ]
 
 [[package]]
 name = "temoto-update"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "directories",
  "minisign-verify",
