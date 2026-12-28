@@ -36,6 +36,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -136,8 +137,12 @@ internal fun DeckScreen(
         val dimAfter = if (state.settings.keepScreenOn) state.settings.dimAfter else DimAfter.NEVER
         val isNeeded = state.isRinging || state.confirming != null || state.timed != null || state.isAskingToRing ||
             state.isChoosingDesktop
-        Dimming(dimAfter, isNeeded, onDimmed) {
-            key(layout.desktop) { Deck(state, layout, turns, onEvent, onPair, onGetApp, onSettings) }
+        var wakes by remember { mutableIntStateOf(0) }
+        val wakeOnTurn by rememberUpdatedState(state.settings.wakeOnTurn)
+        Dimming(dimAfter, state.settings.clockAfter, isNeeded, wakes, onDimmed) {
+            key(layout.desktop) {
+                Deck(state, layout, turns, { if (wakeOnTurn) wakes++ }, onEvent, onPair, onGetApp, onSettings)
+            }
         }
         state.confirming?.let { ConfirmDialog(it, onEvent) }
         state.timed?.let { key(it.control) { TimeDialog(it, onEvent) } }
@@ -155,6 +160,7 @@ private fun Deck(
     state: DeckUiState,
     layout: Layout,
     turns: Flow<PageId>,
+    onTurned: () -> Unit,
     onEvent: (DeckEvent) -> Unit,
     onPair: () -> Unit,
     onGetApp: () -> Unit,
@@ -167,12 +173,13 @@ private fun Deck(
     val goTo = { page: PageId ->
         val index = pages.indexOfFirst { it.id == page }
         if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
+        index >= 0
     }
     LaunchedEffect(pager) {
         snapshotFlow { pages.getOrNull(pager.settledPage)?.id }
             .collect { page -> if (page != null) report(DeckEvent.PageShown(page)) }
     }
-    LaunchedEffect(turns) { turns.collect { goTo(it) } }
+    LaunchedEffect(turns) { turns.collect { if (goTo(it)) onTurned() } }
     val onDesktops = { onEvent(DeckEvent.DesktopsAsked) }.takeIf { state.desktops.size > 1 }
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.background).safeDrawingPadding().wandering()) {
         val isWide = maxWidth > maxHeight

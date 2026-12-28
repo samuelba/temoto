@@ -24,6 +24,10 @@
     <string name="settings_dim_hint">When nobody touches it. A touch then only wakes it.</string>
     <string name="settings_dim_minutes">%1$d min</string>
     <string name="settings_dim_never">Never</string>
+    <string name="settings_clock">Then only show a clock</string>
+    <string name="settings_clock_hint">On a black screen. It moves every minute, so that nothing burns in.</string>
+    <string name="settings_wake">Wake up when the computer turns the page</string>
+    <string name="settings_wake_hint">Such as to the page of the app you use</string>
     <string name="settings_sound">Sound when a countdown ends</string>
     <string name="settings_ring">Ring while Temoto is closed</string>
     <string name="settings_ring_hint">Countdowns only ring while it is open, until you allow notifications.</string>

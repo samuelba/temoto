@@ -7,6 +7,7 @@ import dev.samuelba.temoto.core.domain.Bell
 import dev.samuelba.temoto.core.domain.DesktopRepository
 import dev.samuelba.temoto.core.domain.PairingRepository
 import dev.samuelba.temoto.core.domain.SettingsRepository
+import dev.samuelba.temoto.core.model.ClockAfter
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Settings
@@ -34,6 +35,8 @@ sealed interface SettingsEvent {
     data class HapticsChanged(val isOn: Boolean) : SettingsEvent
     data class KeepScreenOnChanged(val isOn: Boolean) : SettingsEvent
     data class DimAfterChanged(val dimAfter: DimAfter) : SettingsEvent
+    data class ClockAfterChanged(val clockAfter: ClockAfter) : SettingsEvent
+    data class WakeOnTurnChanged(val isOn: Boolean) : SettingsEvent
     data class DesktopChosen(val fingerprint: String) : SettingsEvent
     data class CountdownSoundChanged(val isOn: Boolean) : SettingsEvent
 
@@ -66,6 +69,8 @@ class SettingsViewModel @Inject constructor(
             is SettingsEvent.HapticsChanged -> change { it.copy(haptics = event.isOn) }
             is SettingsEvent.KeepScreenOnChanged -> change { it.copy(keepScreenOn = event.isOn) }
             is SettingsEvent.DimAfterChanged -> change { it.copy(dimAfter = event.dimAfter) }
+            is SettingsEvent.ClockAfterChanged -> change { it.copy(clockAfter = event.clockAfter) }
+            is SettingsEvent.WakeOnTurnChanged -> change { it.copy(wakeOnTurn = event.isOn) }
             is SettingsEvent.CountdownSoundChanged -> change { it.copy(countdownSound = event.isOn) }
             is SettingsEvent.DesktopChosen -> viewModelScope.launch { desktops.choose(event.fingerprint) }
             SettingsEvent.Shown -> readiness.value = bell.readiness()

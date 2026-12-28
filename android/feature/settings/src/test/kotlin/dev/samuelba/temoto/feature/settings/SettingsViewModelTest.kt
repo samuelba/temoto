@@ -2,6 +2,7 @@ package dev.samuelba.temoto.feature.settings
 
 import app.cash.turbine.test
 import dev.samuelba.temoto.core.domain.Bell
+import dev.samuelba.temoto.core.model.ClockAfter
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Settings
@@ -36,9 +37,12 @@ class SettingsViewModelTest {
         model.onEvent(SettingsEvent.HapticsChanged(false))
         model.onEvent(SettingsEvent.KeepScreenOnChanged(false))
         model.onEvent(SettingsEvent.DimAfterChanged(DimAfter.ONE_MINUTE))
+        model.onEvent(SettingsEvent.ClockAfterChanged(ClockAfter.ONE_HOUR))
+        model.onEvent(SettingsEvent.WakeOnTurnChanged(false))
         model.onEvent(SettingsEvent.CountdownSoundChanged(false))
         val changed = Settings(
-            haptics = false, keepScreenOn = false, dimAfter = DimAfter.ONE_MINUTE, countdownSound = false,
+            haptics = false, keepScreenOn = false, dimAfter = DimAfter.ONE_MINUTE,
+            clockAfter = ClockAfter.ONE_HOUR, wakeOnTurn = false, countdownSound = false,
         )
         assertEquals(changed, settings.settings.value)
     }

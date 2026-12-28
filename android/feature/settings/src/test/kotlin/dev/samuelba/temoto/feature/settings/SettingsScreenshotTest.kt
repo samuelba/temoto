@@ -7,7 +7,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import dev.samuelba.temoto.core.domain.Bell.Readiness
+import dev.samuelba.temoto.core.model.ClockAfter
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Settings
@@ -73,6 +75,21 @@ class SettingsScreenshotTest {
     }
 
     @Test
+    fun `the time until only a clock is left is chosen`() {
+        shoot("settings_clock")
+        compose.onNodeWithText("60 min").performClick()
+        compose.onNodeWithText("Wake up when the computer turns the page").performScrollTo().performClick()
+        val changed = listOf(SettingsEvent.ClockAfterChanged(ClockAfter.ONE_HOUR), SettingsEvent.WakeOnTurnChanged(false))
+        assertEquals(changed, events)
+    }
+
+    @Test
+    fun `what never dims shows no clock either`() {
+        shoot("settings_never_dim", settings = Settings(dimAfter = DimAfter.NEVER))
+        compose.onNodeWithText("60 min").assertDoesNotExist()
+    }
+
+    @Test
     fun `switches between computers`() {
         val desktops = listOf(PairedDesktop("ab", "Workshop", emptyList()), PairedDesktop("cd", "Attic", emptyList()))
         show("settings_computers", SettingsUiState(desktops = desktops, desktop = desktops.last()))
@@ -84,7 +101,7 @@ class SettingsScreenshotTest {
     @Test
     fun `says what countdowns need to ring`() {
         shoot("settings_late", readiness = Readiness.LATE)
-        compose.onNodeWithText("Ring on time while Temoto is closed").performClick()
+        compose.onNodeWithText("Ring on time while Temoto is closed").performScrollTo().performClick()
         assertEquals(1, asks)
     }
 

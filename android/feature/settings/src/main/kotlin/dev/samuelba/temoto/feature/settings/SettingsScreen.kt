@@ -49,6 +49,7 @@ import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.TemotoTheme
 import dev.samuelba.temoto.core.designsystem.rememberAskToRing
 import dev.samuelba.temoto.core.domain.Bell.Readiness
+import dev.samuelba.temoto.core.model.ClockAfter
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.isNewerVersionThan
@@ -143,7 +144,20 @@ internal fun SettingsScreen(
                 ) { onEvent(SettingsEvent.KeepScreenOnChanged(it)) }
                 if (state.settings.keepScreenOn) {
                     Line(stringResource(R.string.settings_dim), hint = stringResource(R.string.settings_dim_hint))
-                    DimChoice(state.settings.dimAfter) { onEvent(SettingsEvent.DimAfterChanged(it)) }
+                    MinutesChoice(DimAfter.entries, state.settings.dimAfter, DimAfter::minutes) {
+                        onEvent(SettingsEvent.DimAfterChanged(it))
+                    }
+                }
+                if (state.settings.keepScreenOn && state.settings.dimAfter != DimAfter.NEVER) {
+                    Line(stringResource(R.string.settings_clock), hint = stringResource(R.string.settings_clock_hint))
+                    MinutesChoice(ClockAfter.entries, state.settings.clockAfter, ClockAfter::minutes) {
+                        onEvent(SettingsEvent.ClockAfterChanged(it))
+                    }
+                    Choice(
+                        stringResource(R.string.settings_wake),
+                        stringResource(R.string.settings_wake_hint),
+                        state.settings.wakeOnTurn,
+                    ) { onEvent(SettingsEvent.WakeOnTurnChanged(it)) }
                 }
                 Choice(stringResource(R.string.settings_sound), null, state.settings.countdownSound) {
                     onEvent(SettingsEvent.CountdownSoundChanged(it))
@@ -233,15 +247,15 @@ private fun DesktopChoice(desktops: List<PairedDesktop>, chosen: PairedDesktop?,
     }
 
 @Composable
-private fun DimChoice(chosen: DimAfter, onChange: (DimAfter) -> Unit) = FlowRow(
+private fun <T> MinutesChoice(all: List<T>, chosen: T, minutesOf: (T) -> Int?, onChange: (T) -> Unit) = FlowRow(
     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).selectableGroup(),
     Arrangement.spacedBy(8.dp),
     Arrangement.spacedBy(8.dp),
 ) {
     val palette = LocalPalette.current
-    DimAfter.entries.forEach { choice ->
+    all.forEach { choice ->
         val isChosen = choice == chosen
-        val minutes = choice.minutes
+        val minutes = minutesOf(choice)
         Box(
             Modifier
                 .heightIn(min = 48.dp)

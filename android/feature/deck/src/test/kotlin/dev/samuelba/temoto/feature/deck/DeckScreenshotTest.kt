@@ -23,6 +23,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -555,6 +556,55 @@ class DeckScreenshotTest {
         assertTrue(isDim)
         become(usual.copy(isRinging = true), 1_000)
         assertFalse("it rings again", isDim)
+    }
+
+    @Test
+    fun `only a clock is left after a long time`() {
+        var isDim = false
+        shootAfter("phone_clock", minutes = 30) { isDim = it }
+        assertTrue(isDim)
+        compose.onAllNodesWithText("9:10", substring = true).assertCountEquals(2)
+        events.clear()
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertFalse(isDim)
+        assertEquals("the touch only wakes it up", emptyList<DeckEvent>(), events)
+        save("phone_awake")
+    }
+
+    @Test
+    fun `the clock is somewhere else every minute`() {
+        val places = (0L..200L).map(::clockPlace)
+        assertTrue(places.all { (x, y) -> x in 0f..1f && y in 0f..1f })
+        assertTrue(places.zipWithNext().all { (a, b) -> abs(a.first - b.first) + abs(a.second - b.second) > 0.3f })
+        val quarters = places.groupingBy { (x, y) -> (x * 2).toInt() to (y * 2).toInt() }.eachCount()
+        assertTrue("$quarters", quarters.size == 4 && quarters.values.all { it > 40 })
+    }
+
+    @Test
+    fun `a page that the computer turns wakes up the deck, unless that is turned off`() {
+        var isDim = false
+        val turns = MutableSharedFlow<PageId>(extraBufferCapacity = 1)
+        val usual = state(layout(*rows))
+        var state by mutableStateOf(usual)
+        fun turnTo(page: Long, afterMinutes: Int) {
+            compose.mainClock.advanceTimeBy(afterMinutes * 60_000L + 2_000)
+            assertTrue(isDim)
+            turns.tryEmit(PageId(page))
+            compose.mainClock.advanceTimeBy(2_000)
+        }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, {}, {}, {}, {}, turns) { isDim = it } }
+        }
+        turnTo(99, afterMinutes = 5)
+        assertTrue("there is no such page", isDim)
+        turnTo(2, afterMinutes = 30)
+        assertFalse(isDim)
+        compose.runOnUiThread { state = usual.copy(settings = Settings(wakeOnTurn = false)) }
+        compose.waitForIdle()
+        turnTo(1, afterMinutes = 5)
+        assertTrue("the user does not want it", isDim)
     }
 
     @Test

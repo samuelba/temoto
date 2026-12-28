@@ -98,9 +98,10 @@ are left alone.
 ### The phone's screen
 
 The screen stays on while the deck is shown, and dims after five minutes without a touch. The next
-touch only wakes it up, and so does a countdown that ends. The deck also moves by a hair every
-minute, so that nothing burns in. The settings of the app change the time, or leave the screen to
-the phone.
+touch only wakes it up, and so does a countdown that ends. After half an hour, only a clock is left
+on a black screen, at another place every minute. The deck also moves by a hair every minute, so
+that nothing burns in. It wakes up when the computer turns the page, such as to that of the app you
+use. The settings of the app change all of that, or leave the screen to the phone.
 
 ### Countdowns while the app is closed
 

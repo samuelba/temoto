@@ -1,10 +1,15 @@
 package dev.samuelba.temoto.feature.deck
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +19,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -23,55 +29,108 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.samuelba.temoto.core.model.ClockAfter
 import dev.samuelba.temoto.core.model.DimAfter
+import dev.samuelba.temoto.feature.deck.tile.rememberTimeFormat
+import dev.samuelba.temoto.feature.deck.tile.secondsFrom
 import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.minutes
 
 /** On top of the lowest brightness of the screen, which is still bright in a dark room. */
 private const val DARKNESS = 0.6f
 
+/** Bright enough to be read at the lowest brightness, and no brighter. */
+private val ClockColor = Color(0xFF9A9A9A)
+
+private enum class Rest { NONE, DIM, CLOCK }
+
 /**
- * Darkens [content] when it was not touched for a while, unless [isNeeded]. The touch that wakes it up does nothing
- * else.
+ * Darkens [content] when it was not touched for a while, and later leaves only a clock of it, unless [isNeeded]. The
+ * touch that wakes it up does nothing else. It also wakes up when [wakes] changes.
  */
 @Composable
-internal fun Dimming(after: DimAfter, isNeeded: Boolean, onDimmed: (Boolean) -> Unit, content: @Composable () -> Unit) {
+internal fun Dimming(
+    after: DimAfter,
+    clockAfter: ClockAfter,
+    isNeeded: Boolean,
+    wakes: Int,
+    onDimmed: (Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
     var touches by remember { mutableIntStateOf(0) }
-    var isDim by remember { mutableStateOf(false) }
+    var rest by remember { mutableStateOf(Rest.NONE) }
     val tell by rememberUpdatedState(onDimmed)
-    LaunchedEffect(after, isNeeded, touches) {
-        isDim = false
-        val minutes = after.minutes
-        if (minutes == null || isNeeded) return@LaunchedEffect
-        delay(minutes.minutes)
-        isDim = true
+    LaunchedEffect(after, clockAfter, isNeeded, touches, wakes) {
+        rest = Rest.NONE
+        val untilDim = after.minutes
+        if (untilDim == null || isNeeded) return@LaunchedEffect
+        delay(untilDim.minutes)
+        rest = Rest.DIM
+        val untilClock = clockAfter.minutes ?: return@LaunchedEffect
+        delay((untilClock - untilDim).minutes)
+        rest = Rest.CLOCK
     }
-    LaunchedEffect(isDim) { tell(isDim) }
+    LaunchedEffect(rest != Rest.NONE) { tell(rest != Rest.NONE) }
     LifecycleResumeEffect(Unit) {
         touches++
         onPauseOrDispose {}
     }
-    val darkness by animateFloatAsState(if (isDim) DARKNESS else 0f, tween(if (isDim) 1_000 else 150), label = "darkness")
+    val wanted = when (rest) {
+        Rest.NONE -> 0f
+        Rest.DIM -> DARKNESS
+        Rest.CLOCK -> 1f
+    }
+    val darkness by animateFloatAsState(wanted, tween(if (rest == Rest.NONE) 150 else 1_000), label = "darkness")
     Box(
-        Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) touches++
-                    }
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) touches++
                 }
             }
-            .drawWithContent {
-                drawContent()
+        },
+    ) {
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                if (darkness < 1) drawContent()
                 if (darkness > 0) drawRect(Color.Black, alpha = darkness)
             },
-    ) {
-        content()
-        if (isDim) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
+        ) { content() }
+        if (rest != Rest.NONE) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
+        if (rest == Rest.CLOCK) RestingClock()
     }
+}
+
+/** The time, at another place every minute. */
+@Composable
+private fun RestingClock() {
+    val time = rememberTimeFormat(withSeconds = false)
+    val minute = secondsFrom(phase = 0, every = MINUTE) / MINUTE
+    Crossfade(minute, Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), tween(1_000), "clock") { shown ->
+        val (x, y) = clockPlace(shown)
+        Box(Modifier.fillMaxSize(), BiasAlignment(2 * x - 1, 2 * y - 1)) {
+            Text(
+                time.format(Instant.ofEpochMilli(shown * MINUTE).atZone(ZoneId.systemDefault())),
+                color = ClockColor,
+                style = MaterialTheme.typography.displaySmall,
+            )
+        }
+    }
+}
+
+private const val MINUTE = 60_000L
+
+/**
+ * How far across and down the clock is, from 0 to 1. These steps cover the screen evenly, with one place far from the
+ * one before.
+ */
+internal fun clockPlace(minute: Long): Pair<Float, Float> {
+    fun after(step: Double) = (minute * step).mod(1.0).toFloat()
+    return after(0.7548776662466927) to after(0.5698402909980532)
 }
 
 /** Moves a little every minute, so that nothing burns into the screen. */
