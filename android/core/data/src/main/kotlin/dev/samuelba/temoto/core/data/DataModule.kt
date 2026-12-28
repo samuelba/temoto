@@ -55,6 +55,7 @@ internal object DataProviders {
     @Singleton
     fun preferences(@ApplicationContext context: Context): DataStore<Preferences> = PreferenceDataStoreFactory.create(
         corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+        migrations = listOf(FromOneDesktop),
     ) { context.preferencesDataStoreFile("temoto") }
 
     @Provides

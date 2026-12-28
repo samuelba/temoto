@@ -17,6 +17,6 @@ interface PairingRepository {
     /** [digitsMatch] returns once the user confirmed that both screens show the same digits. */
     fun pairWithDigits(desktop: FoundDesktop, digitsMatch: suspend () -> Unit): Flow<PairingStep>
 
-    /** Forgets the paired desktop, and this phone's identity with it. */
-    suspend fun forget()
+    /** Forgets a paired desktop, and this phone's identity with the last one. */
+    suspend fun forget(fingerprint: String)
 }

@@ -34,4 +34,5 @@ internal fun layout(vararg components: Placed, columns: Int = 4, rows: Int = 7, 
     isLight,
     accent = Rgb(0xE4572E),
     pages = listOf(Page(PageId(1), "Home", components.toList()), Page(PageId(2), "More", emptyList())),
+    desktop = "ab",
 )

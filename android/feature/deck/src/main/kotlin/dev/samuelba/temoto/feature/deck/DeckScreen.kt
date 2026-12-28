@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -124,20 +125,26 @@ internal fun DeckScreen(
     val layout = state.layout
     if (layout == null || state.status == LinkStatus.NotPaired) {
         LaunchedEffect(Unit) { onDimmed(false) }
-        TemotoTheme { NoDeck(state.status, onPair, onGetApp, onSettings) }
+        val onDesktops = { onEvent(DeckEvent.DesktopsAsked) }.takeIf { state.desktops.size > 1 }
+        TemotoTheme {
+            NoDeck(state.status, onPair, onGetApp, onSettings, onDesktops)
+            if (state.isChoosingDesktop) DesktopDialog(state.desktops, state.desktop, onEvent)
+        }
         return
     }
     TemotoTheme(isLight = layout.isLight, accent = layout.accent?.toColor()) {
         val dimAfter = if (state.settings.keepScreenOn) state.settings.dimAfter else DimAfter.NEVER
-        val isNeeded = state.isRinging || state.confirming != null || state.timed != null || state.isAskingToRing
+        val isNeeded = state.isRinging || state.confirming != null || state.timed != null || state.isAskingToRing ||
+            state.isChoosingDesktop
         Dimming(dimAfter, isNeeded, onDimmed) {
-            Deck(state, layout, turns, onEvent, onPair, onGetApp, onSettings)
+            key(layout.desktop) { Deck(state, layout, turns, onEvent, onPair, onGetApp, onSettings) }
         }
         state.confirming?.let { ConfirmDialog(it, onEvent) }
         state.timed?.let { key(it.control) { TimeDialog(it, onEvent) } }
         // Out here, because the answer comes after the dialog is gone.
         val askToRing = rememberAskToRing()
         if (state.isAskingToRing) RingDialog(askToRing, onEvent)
+        if (state.isChoosingDesktop) DesktopDialog(state.desktops, state.desktop, onEvent)
     }
 }
 
@@ -166,6 +173,7 @@ private fun Deck(
             .collect { page -> if (page != null) report(DeckEvent.PageShown(page)) }
     }
     LaunchedEffect(turns) { turns.collect { goTo(it) } }
+    val onDesktops = { onEvent(DeckEvent.DesktopsAsked) }.takeIf { state.desktops.size > 1 }
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.background).safeDrawingPadding().wandering()) {
         val isWide = maxWidth > maxHeight
         val content = @Composable { modifier: Modifier ->
@@ -181,7 +189,7 @@ private fun Deck(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    StatusIcon(state.status)
+                    StatusIcon(state.status, onDesktops)
                     Column(Modifier.pageNumber(pager), Arrangement.spacedBy(8.dp)) { Dots(pager) }
                     SettingsButton(onSettings)
                 }
@@ -194,7 +202,7 @@ private fun Deck(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StatusIcon(state.status)
+                    StatusIcon(state.status, onDesktops)
                     Row(Modifier.pageNumber(pager), Arrangement.spacedBy(8.dp)) { Dots(pager) }
                     SettingsButton(onSettings)
                 }
@@ -231,15 +239,22 @@ private fun Dots(pager: PagerState) {
     }
 }
 
+/** With several computers it switches between them. */
 @Composable
-private fun StatusIcon(status: LinkStatus) {
+private fun StatusIcon(status: LinkStatus, onDesktops: (() -> Unit)?) {
     val (icon, text) = when ((status as? LinkStatus.Connected)?.way) {
         Way.USB -> Design.drawable.ic_usb to R.string.deck_over_usb
         Way.NETWORK -> Design.drawable.ic_wifi to R.string.deck_over_network
         null -> Design.drawable.ic_unplug to R.string.deck_not_connected
     }
-    Box(Modifier.size(BAR), Alignment.Center) {
+    val content = @Composable {
         Icon(painterResource(icon), stringResource(text), Modifier.size(16.dp), LocalPalette.current.muted)
+    }
+    if (onDesktops == null) {
+        Box(Modifier.size(BAR), Alignment.Center) { content() }
+    } else {
+        val switch = stringResource(R.string.deck_switch)
+        IconButton(onDesktops, Modifier.size(BAR).semantics { onClick(switch, null) }, content = content)
     }
 }
 
@@ -287,7 +302,13 @@ private fun StatusPill(status: LinkStatus, onPair: () -> Unit, onGetApp: () -> U
 }
 
 @Composable
-private fun NoDeck(status: LinkStatus, onPair: () -> Unit, onGetApp: () -> Unit, onSettings: () -> Unit) {
+private fun NoDeck(
+    status: LinkStatus,
+    onPair: () -> Unit,
+    onGetApp: () -> Unit,
+    onSettings: () -> Unit,
+    onDesktops: (() -> Unit)?,
+) {
     val palette = LocalPalette.current
     val isNotPaired = status == LinkStatus.NotPaired
     Box(Modifier.fillMaxSize().background(palette.background).safeDrawingPadding()) {
@@ -328,6 +349,7 @@ private fun NoDeck(status: LinkStatus, onPair: () -> Unit, onGetApp: () -> Unit,
             if (status.isOtherVersion()) {
                 Button(onGetApp, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.deck_get_app)) }
             }
+            if (onDesktops != null) TextButton(onDesktops) { Text(stringResource(R.string.deck_switch)) }
         }
         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { SettingsButton(onSettings) }
     }

@@ -30,6 +30,8 @@ data class Layout(
     val isLight: Boolean,
     val accent: Rgb?,
     val pages: List<Page>,
+    /** The fingerprint of the desktop that says so. Components of two desktops can have the same ID. */
+    val desktop: String? = null,
 ) {
     val components get() = pages.flatMap { it.components }
 

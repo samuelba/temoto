@@ -8,6 +8,7 @@ import dev.samuelba.temoto.core.domain.Countdowns
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.CountdownEnd
+import dev.samuelba.temoto.core.model.CountdownEnds
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.LinkStatus
@@ -51,7 +52,7 @@ class DeckViewModelTest {
     private val countdown = placed(3, Control.Countdown(seconds = 10))
     private val graph = placed(4, Control.Gauge(GaugeView.GRAPH))
     private val deck = FakeDeckRepository(layout(command, app, countdown, graph))
-    private val timers = FakeTimerRepository()
+    private val timers = FakeTimerRepository("ab")
     private val alarm = FakeAlarm()
     private val bell = FakeBell()
     private val presence = FakePresence()
@@ -59,8 +60,8 @@ class DeckViewModelTest {
     private val settings = FakeSettingsRepository(Settings())
 
     private fun TestScope.viewModel() = DeckViewModel(
-        deck, timers, alarm, Clock { currentTime }, Countdowns(deck, timers, desktops), bell, presence, settings,
-        FakeBatteryRepository(),
+        deck, timers, alarm, Clock { currentTime }, Countdowns(deck, timers), bell, presence, settings,
+        desktops, FakeBatteryRepository(),
     )
 
     private fun test(check: suspend TestScope.(DeckViewModel) -> Unit) = runTest(main.dispatcher) {
@@ -170,18 +171,19 @@ class DeckViewModelTest {
     fun `the bell rings while the app is not in front`() = test { viewModel ->
         viewModel.onEvent(DeckEvent.TimerToggled(countdown))
         runCurrent()
-        assertEquals(mapOf(countdown.id to CountdownEnd(10_000, seconds = 10)), bell.planned)
+        val ends = mapOf(countdown.id to CountdownEnd(10_000, seconds = 10))
+        assertEquals(CountdownEnds("ab", ends), bell.planned)
         presence.isInFront.value = false
-        val hushes = bell.hushes
+        bell.hushed.clear()
         advanceTimeBy(15_000)
         assertFalse("the bell does", alarm.isRinging)
         presence.isInFront.value = true
         runCurrent()
         assertTrue("somebody came to look", alarm.isRinging)
-        assertEquals(hushes + 1, bell.hushes)
+        assertEquals(listOf("ab"), bell.hushed)
         viewModel.onEvent(DeckEvent.TimerToggled(countdown))
         runCurrent()
-        assertTrue(bell.planned.isEmpty())
+        assertEquals(CountdownEnds("ab", emptyMap()), bell.planned)
     }
 
     @Test
@@ -304,6 +306,27 @@ class DeckViewModelTest {
         deck.status.value = LinkStatus.Connected(Way.USB)
         advanceTimeBy(400_000)
         assertEquals(60, viewModel.state.value.history[graph.id]?.size)
+        looking.cancel()
+    }
+
+    @Test
+    fun `nothing of one computer stays when another is shown`() = test { viewModel ->
+        desktops.desktops.value += PairedDesktop("cd", "Attic", emptyList())
+        deck.states.value = mapOf(graph.id to ComponentState.Gauge(0.5f, "50 %"))
+        viewModel.onEvent(DeckEvent.PageShown(PageId(1)))
+        val looking = backgroundScope.launch { viewModel.state.collect { } }
+        advanceTimeBy(4_100)
+        viewModel.onEvent(DeckEvent.Touched(command, Gesture.Tap))
+        assertEquals(command, viewModel.state.value.confirming)
+        viewModel.onEvent(DeckEvent.DesktopsAsked)
+        assertTrue(viewModel.state.value.isChoosingDesktop)
+        viewModel.onEvent(DeckEvent.DesktopChosen("cd"))
+        runCurrent()
+        val now = viewModel.state.value
+        assertEquals("cd", now.desktop)
+        assertFalse(now.isChoosingDesktop)
+        assertNull(now.confirming)
+        assertTrue(now.history.isEmpty())
         looking.cancel()
     }
 }

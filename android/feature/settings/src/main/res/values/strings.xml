@@ -6,10 +6,12 @@
     <string name="settings_get_app">Get Temoto %1$s</string>
     <string name="settings_get_app_hint">Your computer has it already. This phone has %1$s.</string>
     <string name="settings_computer">Computer</string>
+    <string name="settings_computers">Computers</string>
     <string name="settings_not_paired">Not paired</string>
     <string name="settings_pair">Pair a computer</string>
     <string name="settings_pair_other">Pair another computer</string>
     <string name="settings_forget">Forget this computer</string>
+    <string name="settings_forget_named">Forget %1$s</string>
     <string name="settings_forget_question">Forget %1$s?</string>
     <string name="settings_forget_hint">This phone then has to be paired again. Your pages stay on the computer.</string>
     <string name="settings_forget_confirm">Forget</string>

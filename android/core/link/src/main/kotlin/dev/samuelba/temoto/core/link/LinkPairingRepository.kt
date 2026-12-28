@@ -77,7 +77,7 @@ internal class LinkPairingRepository @Inject constructor(
             val known = connector.answer(wire) { handshake.greet(card.hello()) }
             if (known != null) {
                 // Anybody can say welcome. Only a desktop that was paired before is believed.
-                val isPaired = desktops.desktop.first()?.fingerprint == wire.desktop
+                val isPaired = desktops.desktops.first().any { it.fingerprint == wire.desktop }
                 return@closedAfter if (isPaired) trust(wire, known, addresses)
                 else PairingStep.Failed(PairingFailure.AlreadyKnown)
             }
@@ -92,11 +92,12 @@ internal class LinkPairingRepository @Inject constructor(
         }
     }
 
-    override suspend fun forget() {
-        desktops.save(null)
+    override suspend fun forget(fingerprint: String) {
+        desktops.forget(fingerprint)
+        val left = desktops.desktops.first().mapTo(HashSet()) { it.fingerprint }
         withContext(Dispatchers.IO) {
-            cache.keepOnly(emptySet())
-            PhoneIdentity.forget()
+            cache.keepOnly(left)
+            if (left.isEmpty()) card.forget()
         }
     }
 

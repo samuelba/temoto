@@ -47,6 +47,7 @@ import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
+import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
@@ -464,6 +465,17 @@ class DeckScreenshotTest {
         feel.press()
         val attributes = motor.vibrationAttributesFromLastVibration as VibrationAttributes
         assertEquals("not as touch feedback, which the phone may ignore", VibrationAttributes.USAGE_MEDIA, attributes.usage)
+    }
+
+    @Test
+    fun `switches between computers`() {
+        val desktops = listOf(PairedDesktop("ab", "Workshop", emptyList()), PairedDesktop("cd", "Attic", emptyList()))
+        val several = state(layout(*home)).copy(desktops = desktops, desktop = "ab")
+        shoot("phone_computers", several.copy(isChoosingDesktop = true))
+        compose.onNodeWithText("Attic").performClick()
+        assertEquals(DeckEvent.DesktopChosen("cd"), events.last())
+        compose.onNodeWithContentDescription("Connected over USB").performClick()
+        assertEquals(DeckEvent.DesktopsAsked, events.last())
     }
 
     @Test

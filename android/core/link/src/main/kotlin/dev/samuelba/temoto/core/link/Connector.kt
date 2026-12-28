@@ -29,6 +29,9 @@ internal interface PhoneCard {
     /** Blocks. */
     fun fingerprint(): String
     fun hello(): FromPhone.Hello
+
+    /** Becomes somebody that no desktop knows. Blocks. */
+    fun forget()
 }
 
 /** A desktop that let this phone in. */

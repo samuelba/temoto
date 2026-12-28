@@ -16,7 +16,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.samuelba.temoto.core.domain.Bell
 import dev.samuelba.temoto.core.domain.Bell.Readiness
@@ -26,6 +25,7 @@ import dev.samuelba.temoto.core.domain.SettingsRepository
 import dev.samuelba.temoto.core.domain.TimerRepository
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.CountdownEnd
+import dev.samuelba.temoto.core.model.CountdownEnds
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,6 +35,18 @@ import javax.inject.Singleton
 
 @Serializable
 private data class StoredEnd(val at: Long, val seconds: Long, val label: String? = null)
+
+/** Which countdown a notification is about. */
+internal data class Ringing(val desktop: String, val component: ComponentId) {
+    val tag get() = "$desktop/${component.value}"
+
+    companion object {
+        fun parse(tag: String?): Ringing? {
+            val component = tag?.substringAfter('/', "")?.toLongOrNull() ?: return null
+            return Ringing(tag.substringBefore('/'), ComponentId(component))
+        }
+    }
+}
 
 /**
  * Notifications that ring like an alarm clock. The ends are stored, because by then the app may be closed or the
@@ -54,34 +66,38 @@ internal class SystemBell @Inject constructor(
     private val notifications = checkNotNull(context.getSystemService<NotificationManager>())
     private val lock = Mutex()
 
-    override suspend fun plan(ends: Map<ComponentId, CountdownEnd>) = lock.withLock {
+    override suspend fun plan(ends: CountdownEnds) = lock.withLock {
         val now = clock.now()
-        store.edit { preferences -> preferences.put(ends.filterValues { it.at > now }) }
+        store.edit { it.put(ends.copy(byComponent = ends.byComponent.filterValues { end -> end.at > now })) }
         waitForNext()
     }
 
     /** Rings for what has ended since, and waits for what is next. */
     suspend fun ringDue() = lock.withLock {
         val now = clock.now()
-        var due = emptyMap<ComponentId, CountdownEnd>()
+        val shown = store.data.first().pairings().desktop?.fingerprint.takeIf { presence.isInFront.value }
+        val withSound = settings.settings.first().countdownSound
+        var due = emptyList<CountdownEnds>()
         store.edit { preferences ->
             val all = preferences.ends()
-            due = all.filterValues { it.at <= now }
-            preferences.put(all - due.keys)
+            due = all.map { ends -> ends.copy(byComponent = ends.byComponent.filterValues { it.at <= now }) }
+            all.forEach { ends -> preferences.put(ends.copy(byComponent = ends.byComponent.filterValues { it.at > now })) }
         }
-        val withSound = settings.settings.first().countdownSound
-        if (!presence.isInFront.value) {
-            due.filterValues { now - it.at < OF_INTEREST }.forEach { (id, end) -> ring(id, end, withSound) }
+        due.filter { it.desktop != shown }.forEach { (desktop, ends) ->
+            ends.filterValues { now - it.at < OF_INTEREST }
+                .forEach { (component, end) -> ring(Ringing(desktop, component), end, withSound) }
         }
         waitForNext()
     }
 
-    suspend fun stop(component: ComponentId) {
-        notifications.cancel(component.tag, NOTIFICATION)
-        timers.update(component) { null }
+    suspend fun stop(ringing: Ringing) {
+        notifications.cancel(ringing.tag, NOTIFICATION)
+        timers.update(ringing.desktop, ringing.component) { null }
     }
 
-    override fun hush() = notifications.cancelAll()
+    override fun hush(desktop: String) = notifications.activeNotifications
+        .filter { Ringing.parse(it.tag)?.desktop == desktop }
+        .forEach { notifications.cancel(it.tag, it.id) }
 
     override fun readiness(): Readiness = when {
         !notifications.areNotificationsEnabled() -> Readiness.MUTED
@@ -92,8 +108,8 @@ internal class SystemBell @Inject constructor(
     private fun mayBeExact() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
 
     private suspend fun waitForNext() {
-        val next = store.data.first().ends().values.minOfOrNull { it.at }
-        val intent = receiving(RingReceiver.RING, "temoto:next")
+        val next = store.data.first().ends().flatMap { it.byComponent.values }.minOfOrNull { it.at }
+        val intent = receiving(RingReceiver.RING, "next")
         when {
             next == null -> alarms.cancel(intent)
             mayBeExact() -> alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, intent)
@@ -101,11 +117,11 @@ internal class SystemBell @Inject constructor(
         }
     }
 
-    private fun ring(component: ComponentId, end: CountdownEnd, withSound: Boolean) {
+    private fun ring(ringing: Ringing, end: CountdownEnd, withSound: Boolean) {
         val stop = Notification.Action.Builder(
             null,
             context.getString(R.string.bell_stop),
-            receiving(RingReceiver.STOP, "temoto:${component.tag}"),
+            receiving(RingReceiver.STOP, ringing.tag),
         ).build()
         val notification = Notification.Builder(context, channel(withSound))
             .setSmallIcon(R.drawable.ic_hourglass)
@@ -121,7 +137,7 @@ internal class SystemBell @Inject constructor(
             .addAction(stop)
             .build()
         notification.flags = notification.flags or Notification.FLAG_INSISTENT
-        notifications.notify(component.tag, NOTIFICATION, notification)
+        notifications.notify(ringing.tag, NOTIFICATION, notification)
     }
 
     /** What a channel does belongs to the user once it is there, so the sound cannot be switched off in it. */
@@ -140,26 +156,28 @@ internal class SystemBell @Inject constructor(
     private fun opening(): PendingIntent? = context.packageManager.getLaunchIntentForPackage(context.packageName)
         ?.let { PendingIntent.getActivity(context, 0, it, FLAGS) }
 
-    /** Intents that only differ in what they carry are the same to Android, so each has its own [address]. */
-    private fun receiving(action: String, address: String): PendingIntent {
-        val intent = Intent(action, address.toUri(), context, RingReceiver::class.java)
+    /** Intents that only differ in their extras are the same to Android, so each says [about] in its address. */
+    private fun receiving(action: String, about: String): PendingIntent {
+        val intent = Intent(action, "temoto:$about".toUri(), context, RingReceiver::class.java)
         return PendingIntent.getBroadcast(context, 0, intent, FLAGS)
     }
 
-    private val ComponentId.tag get() = value.toString()
+    private fun Preferences.ends(): List<CountdownEnds> = pairings().all.map { desktop ->
+        val stored = this[OfOneDesktop.ENDS.of(desktop.fingerprint)]?.stored<Map<Long, StoredEnd>>().orEmpty()
+        val ends = stored.entries.associate { (id, end) ->
+            ComponentId(id) to CountdownEnd(end.at, end.seconds, end.label)
+        }
+        CountdownEnds(desktop.fingerprint, ends)
+    }
 
-    private fun Preferences.ends(): Map<ComponentId, CountdownEnd> =
-        this[ENDS]?.stored<Map<Long, StoredEnd>>().orEmpty()
-            .entries.associate { (id, end) -> ComponentId(id) to CountdownEnd(end.at, end.seconds, end.label) }
-
-    private fun MutablePreferences.put(ends: Map<ComponentId, CountdownEnd>) {
-        this[ENDS] = StoredJson.encodeToString(
-            ends.entries.associate { (id, end) -> id.value to StoredEnd(end.at, end.seconds, end.label) },
+    private fun MutablePreferences.put(ends: CountdownEnds) {
+        if (pairings().all.none { it.fingerprint == ends.desktop }) return
+        this[OfOneDesktop.ENDS.of(ends.desktop)] = StoredJson.encodeToString(
+            ends.byComponent.entries.associate { (id, end) -> id.value to StoredEnd(end.at, end.seconds, end.label) },
         )
     }
 
     private companion object {
-        val ENDS = stringPreferencesKey("countdown_ends")
         const val NOTIFICATION = 1
         const val RINGS_FOR = 60_000L
 

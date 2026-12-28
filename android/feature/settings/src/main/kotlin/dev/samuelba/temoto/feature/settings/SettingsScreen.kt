@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +50,7 @@ import dev.samuelba.temoto.core.designsystem.TemotoTheme
 import dev.samuelba.temoto.core.designsystem.rememberAskToRing
 import dev.samuelba.temoto.core.domain.Bell.Readiness
 import dev.samuelba.temoto.core.model.DimAfter
+import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.isNewerVersionThan
 import dev.samuelba.temoto.core.designsystem.R as Design
 
@@ -99,7 +101,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.headlineSmall,
                 )
             }
-            state.desktopVersion?.takeIf { it.isNewerVersionThan(version) }?.let { newer ->
+            state.desktop?.version?.takeIf { it.isNewerVersionThan(version) }?.let { newer ->
                 Group(stringResource(R.string.settings_update)) {
                     Line(
                         stringResource(R.string.settings_get_app, newer),
@@ -109,13 +111,21 @@ internal fun SettingsScreen(
                     )
                 }
             }
-            Group(stringResource(R.string.settings_computer)) {
-                Line(state.desktop ?: stringResource(R.string.settings_not_paired), icon = Design.drawable.ic_monitor)
+            val hasSeveral = state.desktops.size > 1
+            Group(stringResource(if (hasSeveral) R.string.settings_computers else R.string.settings_computer)) {
+                when {
+                    hasSeveral -> DesktopChoice(state.desktops, state.desktop, onEvent)
+                    else -> Line(
+                        state.desktop?.name ?: stringResource(R.string.settings_not_paired),
+                        icon = Design.drawable.ic_monitor,
+                    )
+                }
                 val pair = if (state.desktop == null) R.string.settings_pair else R.string.settings_pair_other
                 Line(stringResource(pair), Modifier.clickable(onClick = onPair), icon = Design.drawable.ic_qr_code)
                 if (state.desktop != null) {
                     Line(
-                        stringResource(R.string.settings_forget),
+                        if (hasSeveral) stringResource(R.string.settings_forget_named, state.desktop.name)
+                        else stringResource(R.string.settings_forget),
                         Modifier.clickable { onEvent(SettingsEvent.ForgetAsked) },
                         icon = Design.drawable.ic_unplug,
                         color = palette.danger,
@@ -162,7 +172,7 @@ internal fun SettingsScreen(
             )
         }
     }
-    if (state.isForgetting) ForgetDialog(state.desktop.orEmpty(), onEvent)
+    if (state.isForgetting) ForgetDialog(state.desktop?.name.orEmpty(), onEvent)
 }
 
 @Composable
@@ -204,6 +214,22 @@ private fun Line(
 private fun Choice(title: String, hint: String?, isOn: Boolean, onChange: (Boolean) -> Unit) =
     Line(title, Modifier.toggleable(isOn, role = Role.Switch, onValueChange = onChange), hint) {
         Switch(isOn, onCheckedChange = null)
+    }
+
+/** The one that is chosen shows its deck. */
+@Composable
+private fun DesktopChoice(desktops: List<PairedDesktop>, chosen: PairedDesktop?, onEvent: (SettingsEvent) -> Unit) =
+    Column(Modifier.selectableGroup()) {
+        desktops.forEach { desktop ->
+            val isChosen = desktop.fingerprint == chosen?.fingerprint
+            Line(
+                desktop.name,
+                Modifier.selectable(isChosen, role = Role.RadioButton) {
+                    onEvent(SettingsEvent.DesktopChosen(desktop.fingerprint))
+                },
+                icon = Design.drawable.ic_monitor,
+            ) { RadioButton(isChosen, onClick = null) }
+        }
     }
 
 @Composable

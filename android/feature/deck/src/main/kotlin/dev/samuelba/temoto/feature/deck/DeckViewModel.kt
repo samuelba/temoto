@@ -9,6 +9,7 @@ import dev.samuelba.temoto.core.domain.Bell
 import dev.samuelba.temoto.core.domain.Clock
 import dev.samuelba.temoto.core.domain.Countdowns
 import dev.samuelba.temoto.core.domain.DeckRepository
+import dev.samuelba.temoto.core.domain.DesktopRepository
 import dev.samuelba.temoto.core.domain.Presence
 import dev.samuelba.temoto.core.domain.SettingsRepository
 import dev.samuelba.temoto.core.domain.TimerRepository
@@ -59,6 +60,7 @@ class DeckViewModel @Inject constructor(
     private val bell: Bell,
     private val presence: Presence,
     private val settings: SettingsRepository,
+    private val desktops: DesktopRepository,
     battery: BatteryRepository,
 ) : ViewModel() {
 
@@ -80,15 +82,17 @@ class DeckViewModel @Inject constructor(
         deck.states.into { copy(states = it) }
         deck.pictures.map(decoder::decode).flowOn(Dispatchers.Default).into { copy(pictures = it) }
         deck.isLocked.into { copy(isLocked = it) }
-        timers.runs.into { copy(runs = it) }
+        timers.timers.into { copy(runs = it?.runs.orEmpty()) }
+        desktops.desktops.into { copy(desktops = it) }
+        desktops.desktop.map { it?.fingerprint }.distinctUntilChanged().into { shownAnew(it) }
         settings.settings.into { copy(settings = it) }
         battery.battery.into { copy(battery = it) }
         viewModelScope.launch { whileShown { deck.stayConnected() } }
         viewModelScope.launch { whileShown { keepHistory() } }
         viewModelScope.launch { followCountdowns() }
         viewModelScope.launch { watchCountdowns() }
-        viewModelScope.launch { presence.isInFront.collect { if (it) bell.hush() } }
-        viewModelScope.launch { forgetLapsedTimes() }
+        viewModelScope.launch { hushBell() }
+        viewModelScope.launch { countdowns.forgetLapsedTimes() }
     }
 
     private fun <T> Flow<T>.into(change: DeckUiState.(T) -> DeckUiState) =
@@ -102,7 +106,7 @@ class DeckViewModel @Inject constructor(
             }
             is DeckEvent.Touched -> touch(event.component, event.gesture)
             is DeckEvent.TimerToggled -> viewModelScope.launch { toggle(event.component) }
-            is DeckEvent.TimerReset -> viewModelScope.launch { timers.update(event.component.id) { null } }
+            is DeckEvent.TimerReset -> reset(event.component)
             DeckEvent.Confirmed -> {
                 val confirmed = _state.value.confirming ?: return
                 _state.update { it.copy(confirming = null) }
@@ -114,7 +118,13 @@ class DeckViewModel @Inject constructor(
                 _state.update { it.copy(isAskingToRing = false) }
                 viewModelScope.launch { settings.update { it.copy(wasAskedToRing = true) } }
             }
-            DeckEvent.Dismissed -> _state.update { it.copy(confirming = null, timing = null) }
+            DeckEvent.DesktopsAsked -> _state.update { it.copy(isChoosingDesktop = true) }
+            is DeckEvent.DesktopChosen -> {
+                _state.update { it.copy(isChoosingDesktop = false) }
+                viewModelScope.launch { desktops.choose(event.fingerprint) }
+            }
+            DeckEvent.Dismissed ->
+                _state.update { it.copy(confirming = null, timing = null, isChoosingDesktop = false) }
         }
     }
 
@@ -132,10 +142,21 @@ class DeckViewModel @Inject constructor(
         if (!isHeard) _effects.trySend(DeckEffect.Unheard)
     }
 
+    /** Nothing that belongs to the desktop before may stay, as the components of the two can have the same IDs. */
+    private fun DeckUiState.shownAnew(desktop: String?) =
+        if (desktop == this.desktop) this
+        else copy(desktop = desktop, history = emptyMap(), confirming = null, timing = null)
+
+    private fun reset(component: Placed) {
+        val desktop = _state.value.layout?.desktop ?: return
+        viewModelScope.launch { timers.update(desktop, component.id) { null } }
+    }
+
     private suspend fun toggle(component: Placed) {
+        val desktop = _state.value.layout?.desktop ?: return
         val now = clock.now()
         val total = (component.control as? Control.Countdown)?.millis
-        timers.update(component.id) { run ->
+        timers.update(desktop, component.id) { run ->
             val hasEnded = run != null && total != null && run.elapsed(now) >= total
             if (hasEnded) null else (run ?: Run(startedAt = null)).toggled(now)
         }
@@ -147,19 +168,10 @@ class DeckViewModel @Inject constructor(
     private fun chooseTime(seconds: Long) {
         val placed = _state.value.timed ?: return
         val usual = (placed.control as? Control.Countdown)?.usual ?: return
+        val desktop = _state.value.layout?.desktop ?: return
         _state.update { it.copy(timing = null) }
         val time = ChosenTime(seconds, insteadOf = usual).takeIf { seconds != usual }
-        viewModelScope.launch { timers.choose(placed.id, time) }
-    }
-
-    /** Otherwise one would count again if the desktop ever went back to the time that it replaced. */
-    private suspend fun forgetLapsedTimes() {
-        combine(deck.layout, timers.times) { layout, times ->
-            layout?.components.orEmpty().filter { placed ->
-                val countdown = placed.control as? Control.Countdown
-                times[placed.id]?.let { it.insteadOf != countdown?.usual } ?: false
-            }.map { it.id }
-        }.collect { lapsed -> lapsed.forEach { timers.choose(it, null) } }
+        viewModelScope.launch { timers.choose(desktop, placed.id, time) }
     }
 
     /**
@@ -201,13 +213,20 @@ class DeckViewModel @Inject constructor(
     }
 
     private suspend fun followCountdowns() = countdowns.ends.filterNotNull().collect { ends ->
-        deck.follow(ends)
+        deck.follow(ends.byComponent)
         bell.plan(ends)
+    }
+
+    /** What the bell has said of the deck that is shown now, the deck says by itself. */
+    private suspend fun hushBell() {
+        val desktop = countdowns.layout.map { it?.desktop }.distinctUntilChanged()
+        combine(desktop, presence.isInFront) { shown, isInFront -> shown.takeIf { isInFront } }
+            .collect { if (it != null) bell.hush(it) }
     }
 
     /** Rings from the end of a countdown until it is touched, or for a while. Otherwise [bell] does. */
     private suspend fun watchCountdowns() {
-        val ends = countdowns.ends.map { ends -> ends.orEmpty().values.map { it.at } }
+        val ends = countdowns.ends.map { ends -> ends?.byComponent.orEmpty().values.map { it.at } }
         combine(ends, presence.isInFront) { at, isInFront -> at.takeIf { isInFront }.orEmpty() }
             .distinctUntilChanged()
             .collectLatest { at ->

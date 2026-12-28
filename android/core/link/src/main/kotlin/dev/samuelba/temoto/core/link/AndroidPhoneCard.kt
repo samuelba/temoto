@@ -19,6 +19,8 @@ internal class AndroidPhoneCard @Inject constructor(@ApplicationContext private 
 
     override fun fingerprint(): String = PhoneIdentity.fingerprint()
 
+    override fun forget() = PhoneIdentity.forget()
+
     override fun hello(): FromPhone.Hello {
         val screen = screen()
         return FromPhone.Hello(

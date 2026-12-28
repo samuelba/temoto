@@ -7,7 +7,6 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
-import dev.samuelba.temoto.core.model.ComponentId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,8 +25,8 @@ internal class RingReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val component = intent.data?.schemeSpecificPart?.toLongOrNull()?.let(::ComponentId)
-                if (intent.action == STOP && component != null) bell.stop(component) else bell.ringDue()
+                val ringing = Ringing.parse(intent.data?.schemeSpecificPart)
+                if (intent.action == STOP && ringing != null) bell.stop(ringing) else bell.ringDue()
             } finally {
                 pending.finish()
             }

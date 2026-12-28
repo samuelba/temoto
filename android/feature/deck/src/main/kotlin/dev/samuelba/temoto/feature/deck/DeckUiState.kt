@@ -10,6 +10,7 @@ import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
+import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Placed
 import dev.samuelba.temoto.core.model.Run
@@ -22,6 +23,12 @@ data class GraphPoint(val fill: Float, val second: Float? = null)
 data class DeckUiState(
     val status: LinkStatus = LinkStatus.Connecting,
     val layout: Layout? = null,
+    /** All that are paired. */
+    val desktops: List<PairedDesktop> = emptyList(),
+    /** The fingerprint of the one that is chosen. */
+    val desktop: String? = null,
+    /** Whether to ask which one to show. */
+    val isChoosingDesktop: Boolean = false,
     val states: Map<ComponentId, ComponentState> = emptyMap(),
     val pictures: Map<PictureId, ImageBitmap> = emptyMap(),
     /** Whether the computer's screen is locked. */
@@ -60,6 +67,9 @@ sealed interface DeckEvent {
 
     /** Asks for another time for a countdown that does not run. */
     data class TimeAsked(val component: Placed) : DeckEvent
+    /** Asks which computer to show. */
+    data object DesktopsAsked : DeckEvent
+    data class DesktopChosen(val fingerprint: String) : DeckEvent
     data class TimeChosen(val seconds: Long) : DeckEvent
 
     /** The user has said whether countdowns may ring while the app is closed. */

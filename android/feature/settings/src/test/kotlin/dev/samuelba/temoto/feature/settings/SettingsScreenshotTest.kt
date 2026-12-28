@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import dev.samuelba.temoto.core.domain.Bell.Readiness
 import dev.samuelba.temoto.core.model.DimAfter
+import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -33,7 +34,11 @@ class SettingsScreenshotTest {
     private var asks = 0
 
     private fun shoot(name: String, desktop: String? = "Workshop", version: String? = "0.1.0", settings: Settings = Settings(), readiness: Readiness = Readiness.READY) {
-        val state = SettingsUiState(settings, desktop, version, readiness = readiness)
+        val paired = desktop?.let { PairedDesktop("ab", it, emptyList(), version) }
+        show(name, SettingsUiState(settings, listOfNotNull(paired), paired, readiness = readiness))
+    }
+
+    private fun show(name: String, state: SettingsUiState) {
         compose.setContent { SettingsScreen(state, "0.1.0", events::add, {}, {}, { gets++ }, { asks++ }) }
         val directory = File("build/screenshots").apply { mkdirs() }
         val picture = compose.onRoot().captureToImage().asAndroidBitmap()
@@ -65,6 +70,15 @@ class SettingsScreenshotTest {
         shoot("settings_dim")
         compose.onNodeWithText("15 min").performClick()
         assertEquals(listOf(SettingsEvent.DimAfterChanged(DimAfter.FIFTEEN_MINUTES)), events)
+    }
+
+    @Test
+    fun `switches between computers`() {
+        val desktops = listOf(PairedDesktop("ab", "Workshop", emptyList()), PairedDesktop("cd", "Attic", emptyList()))
+        show("settings_computers", SettingsUiState(desktops = desktops, desktop = desktops.last()))
+        compose.onNodeWithText("Forget Attic").assertExists()
+        compose.onNodeWithText("Workshop").performClick()
+        assertEquals(listOf(SettingsEvent.DesktopChosen("ab")), events)
     }
 
     @Test

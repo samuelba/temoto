@@ -73,8 +73,9 @@ internal class LinkedDeckRepository @Inject constructor(
         desktops.desktop.distinctUntilChangedBy { it?.fingerprint }.collectLatest { desktop ->
             if (fingerprint != null && desktop?.fingerprint != fingerprint) forgetDeck()
             fingerprint = desktop?.fingerprint
-            withContext(Dispatchers.IO) { cache.keepOnly(setOfNotNull(desktop?.fingerprint)) }
-            if (desktop != null && layout.value == null) showKept(cache.of(desktop.fingerprint))
+            val paired = desktops.desktops.first().mapTo(HashSet()) { it.fingerprint }
+            withContext(Dispatchers.IO) { cache.keepOnly(paired) }
+            if (desktop != null && layout.value == null) showKept(desktop.fingerprint)
             if (desktop == null) status.value = LinkStatus.NotPaired else stayConnectedTo(desktop.fingerprint)
         }
         awaitCancellation()
@@ -104,13 +105,16 @@ internal class LinkedDeckRepository @Inject constructor(
         if (running != null) talk.say(FromPhone.Countdowns(running.take(COUNTDOWNS)))
     }
 
-    private suspend fun showKept(kept: KeptDeck) {
+    private suspend fun showKept(fingerprint: String) {
+        val kept = cache.of(fingerprint)
         val (deck, icons) = withContext(Dispatchers.IO) { kept.layout() to kept.icons() }
-        layout.value = deck ?: return
+        layout.value = deck?.copy(desktop = fingerprint) ?: return
         pictures.value = icons.filterKeys(deck.icons()::contains)
     }
 
     private fun forgetDeck() {
+        status.value = LinkStatus.Connecting
+        isLocked.value = false
         layout.value = null
         states.value = emptyMap()
         pictures.value = emptyMap()
@@ -124,7 +128,7 @@ internal class LinkedDeckRepository @Inject constructor(
             var pause = AGAIN
             try {
                 // Read anew each time: its addresses change.
-                talkWith(desktops.desktop.first()?.takeIf { it.fingerprint == fingerprint } ?: awaitCancellation())
+                talkWith(desktops.desktops.first().find { it.fingerprint == fingerprint } ?: awaitCancellation())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RefusedException) {
@@ -157,7 +161,7 @@ internal class LinkedDeckRepository @Inject constructor(
         isLocked.value = false
         this@LinkedDeckRepository.talk.value = talk
         status.value = LinkStatus.Connected(connection.way)
-        val end = async { endOf(talk, asked, kept) }
+        val end = async { endOf(talk, desktop.fingerprint, asked, kept) }
         val better = async { if (connection.way == Way.USB) awaitCancellation() else connector.awaitUsb(desktop) }
         var taken: Connection? = null
         try {
@@ -179,8 +183,13 @@ internal class LinkedDeckRepository @Inject constructor(
         }
     }
 
-    private suspend fun endOf(talk: Talk, asked: MutableSet<PictureId>, kept: KeptDeck): Exception = try {
-        talk.run { hear(it, talk, asked, kept) }
+    private suspend fun endOf(
+        talk: Talk,
+        fingerprint: String,
+        asked: MutableSet<PictureId>,
+        kept: KeptDeck,
+    ): Exception = try {
+        talk.run { hear(it, talk, fingerprint, asked, kept) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -195,12 +204,12 @@ internal class LinkedDeckRepository @Inject constructor(
         } ?: awaitCancellation()
 
     /** Only one thread hears at a time. */
-    private fun hear(frame: Frame, talk: Talk, asked: MutableSet<PictureId>, kept: KeptDeck) {
+    private fun hear(frame: Frame, talk: Talk, fingerprint: String, asked: MutableSet<PictureId>, kept: KeptDeck) {
         when (frame) {
             is Frame.Blob -> hearPicture(PictureId(frame.id), Picture(frame.bytes), asked, kept)
             is Frame.Message -> when (val message = frame.decode()) {
                 is FromDesktop.Layout -> {
-                    val now = message.toModel()
+                    val now = message.toModel().copy(desktop = fingerprint)
                     hearLayout(now, talk)
                     kept.keep(frame, now.icons())
                 }

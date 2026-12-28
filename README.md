@@ -78,6 +78,10 @@ then show six digits. Confirm on the computer if they are the same.
 Wi-Fi needs both on the same network. If a firewall runs on the computer, open TCP port 47810, and
 UDP port 5353 for the phone to find the computer by itself.
 
+A phone can be paired with several computers, and shows the deck of one at a time. Switch in the
+settings of the app, or with a tap on the connection icon in the corner of the deck. Each computer
+has its own countdowns, and those ring whichever deck is shown.
+
 ### USB
 
 To pair a phone over the cable, plug it in, press **Pair a phone** and then **Pair over USB**. The
