@@ -17,7 +17,7 @@ use temoto::service::websites::Websites;
 use temoto::storage::{Storage, StoredDeck};
 use temoto_deck::{
     Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Modifier, Orientation,
-    PageId, Shell, Shortcut, Style,
+    PageId, Shell, Shortcut, StatusCommand, StatusShown, Style,
 };
 use temoto_link::hub::{Config, Event, Hub};
 use temoto_link::identity::{Fingerprint, Identity};
@@ -262,11 +262,16 @@ fn command(script: String) -> Kind {
         script,
         confirm: false,
         shell: Shell::Plain,
+        status: None,
     }
 }
 
 fn done(status: ActionStatus) -> State {
-    State::Action { status }
+    State::Action {
+        status,
+        on: None,
+        text: None,
+    }
 }
 
 #[tokio::test]
@@ -673,5 +678,38 @@ async fn keys_are_pressed_once_the_user_allowed_it() {
 
     portal.close_session().await;
     desktop.until(|now| now.keys == KeyAccess::NotAllowed).await;
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn a_button_shows_what_it_switches() {
+    let folder = tempfile::tempdir().unwrap();
+    let lamp = folder.path().join("lamp");
+    let lamp = lamp.display();
+    let toggle = Kind::Command {
+        script: format!("test -e {lamp} && rm {lamp} || touch {lamp}"),
+        confirm: false,
+        shell: Shell::Plain,
+        status: Some(StatusCommand {
+            script: format!("test -e {lamp}"),
+            shows: StatusShown::OnOff,
+            every: 600,
+        }),
+    };
+    let (deck, id) = add(&empty(), toggle, 0);
+    let page = deck.profiles[0].pages[0].id;
+    let desktop = Desktop::start(folder.path(), deck).await;
+    let (identity, _) = Identity::generate().unwrap();
+    let mut phone = pair(&desktop, &identity).await;
+    let is_on = |state| match state {
+        State::Action { on, .. } => on,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(is_on(state(&mut phone, id).await), None, "nobody looks yet");
+    let shown = FromPhone::PageShown { page: page.0 };
+    phone.say(&shown).await.unwrap();
+    assert_eq!(is_on(state(&mut phone, id).await), Some(false));
+    phone.say(&tap(id)).await.unwrap();
+    while is_on(state(&mut phone, id).await) != Some(true) {}
     desktop.quit().await;
 }

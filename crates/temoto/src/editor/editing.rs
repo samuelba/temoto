@@ -221,6 +221,8 @@ impl App {
     pub fn typed(&mut self, field: Field, text: String) -> Task<Message> {
         let edit = match field {
             Field::Seconds(_) => self.timed(field, &text),
+            // Only counts once the user says so.
+            Field::StatusScript(_) => None,
             Field::HeatFrom(_, index) => self.heated_from(field, index, &text),
             _ => {
                 let color = color_in(&text);

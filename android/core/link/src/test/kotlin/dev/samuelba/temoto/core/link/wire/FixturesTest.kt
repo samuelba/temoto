@@ -56,6 +56,9 @@ class FixturesTest {
         val states = messages.filterIsInstance<FromDesktop.States>().flatMap { it.states }
         val heated = states.mapNotNull { (it.state.toModel() as? ComponentState.Gauge)?.background }
         assertEquals(listOf(Rgb(0xB91C1C)), heated)
+        val actions = states.mapNotNull { it.state.toModel() as? ComponentState.Action }
+        assertEquals(listOf(true), actions.mapNotNull { it.isOn })
+        assertEquals(listOf("21 °C"), actions.mapNotNull { it.text })
     }
 
     @Test

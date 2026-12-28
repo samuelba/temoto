@@ -10,7 +10,7 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
     Area, Component, Grid, Heat, Kind, Metric, MetricView, Modifier, Orientation, Rgb, Shell,
-    Shortcut, Style, TemperatureUnit, Theme,
+    Shortcut, StatusCommand, StatusShown, Style, TemperatureUnit, Theme,
 };
 use temoto_link::hub::UsbPhone;
 use temoto_ui::hsv::Hsv;
@@ -363,6 +363,7 @@ fn single_rows_and_two_memories_draw() {
                 script: "ll ~".to_owned(),
                 confirm: false,
                 shell: Shell::Own,
+                status: None,
             },
             Area::new(3, 6, 1, 1),
         ),
@@ -426,6 +427,7 @@ fn a_command_that_failed_says_why() {
         script,
         confirm: false,
         shell: Shell::Plain,
+        status: None,
     };
     edit(&mut app, Edit::AddPage);
     edit(&mut app, Edit::Create(command, None));
@@ -460,4 +462,28 @@ fn keys_draw_with_and_without_permission() {
     };
     edit(&mut app, Edit::Create(text, None));
     render(&app, "typing");
+}
+
+#[test]
+fn a_status_command_draws() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let status = StatusCommand {
+        script: "systemctl is-active -q bluetooth".to_owned(),
+        shows: StatusShown::OnOff,
+        every: 5,
+    };
+    let command = Kind::Command {
+        script: "bluetoothctl power on".to_owned(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: Some(status),
+    };
+    edit(&mut app, Edit::Create(command, None));
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    render(&app, "status");
+    let typed = "rfkill list bluetooth".to_owned();
+    let _ = app.update(Message::Typed(Field::StatusScript(id), typed));
+    app.status.phones[0].knows = ["on".to_owned()].into();
+    render(&app, "newstatus");
 }

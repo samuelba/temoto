@@ -387,6 +387,22 @@
       {
         "component": 11,
         "state": {
+          "on": true,
+          "status": "idle",
+          "type": "action"
+        }
+      },
+      {
+        "component": 12,
+        "state": {
+          "status": "idle",
+          "text": "21 °C",
+          "type": "action"
+        }
+      },
+      {
+        "component": 13,
+        "state": {
           "type": "unavailable"
         }
       }

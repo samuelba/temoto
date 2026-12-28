@@ -204,7 +204,7 @@ private fun Lines(text: String?, detail: String?, color: Color, align: TextAlign
         )
     }
     if (detail != null) {
-        Text(detail, color = color.copy(alpha = 0.65f), style = typography.labelMedium, maxLines = 1)
+        Text(detail, color = color.copy(alpha = 0.65f), style = typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

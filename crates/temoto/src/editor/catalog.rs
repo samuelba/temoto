@@ -33,6 +33,7 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
         script: String::new(),
         confirm: false,
         shell: Shell::Plain,
+        status: None,
     };
     let text = Kind::Text {
         text: String::new(),

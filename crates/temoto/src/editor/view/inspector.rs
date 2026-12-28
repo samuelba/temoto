@@ -3,7 +3,7 @@
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
 use iced::{Alignment, Color, Element, Font, Length};
 use temoto_deck::{
-    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, MetricView, PageId, Rgb, Shell, Style,
+    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, MetricView, PageId, Rgb, Style,
     TemperatureUnit, VolumeControl, Website,
 };
 use temoto_ui::color_picker::color_picker;
@@ -28,23 +28,6 @@ const VIEWS: [(MetricView, &str); 3] = [
     (MetricView::Value, "Number"),
     (MetricView::Bar, "Bar"),
     (MetricView::Graph, "Graph"),
-];
-const SHELLS: [(Shell, &str, &str); 3] = [
-    (
-        Shell::Plain,
-        "Plain",
-        "Runs in sh, which does not read your .bashrc.",
-    ),
-    (
-        Shell::Own,
-        "Your shell",
-        "Runs in your own shell with its settings, such as aliases from .bashrc.",
-    ),
-    (
-        Shell::Terminal,
-        "Terminal",
-        "Opens a terminal with your own shell, which stays open until you press Enter.",
-    ),
 ];
 const TIMES: [(u32, &str); 5] = [
     (60, "1"),
@@ -189,55 +172,12 @@ impl App {
                 let choose = secondary_button(name, palette, Message::ChooseApp(component.id));
                 style::field("Starts", choose, palette).into()
             }
-            Kind::Command {
-                script,
-                confirm,
-                shell,
-            } => self.command_view(component, script, *confirm, *shell),
+            Kind::Command { .. } => self.command_view(component)?,
             Kind::Website { url } => self.website_view(component, url),
             Kind::Shortcut(shortcut) => self.shortcut_view(component, shortcut),
             Kind::Text { text, enter } => self.text_view(component, text, *enter),
             Kind::System { metric, view } => self.metric_view(component, metric, *view),
         })
-    }
-
-    fn command_view<'a>(
-        &'a self,
-        component: &'a Component,
-        script: &'a str,
-        confirm: bool,
-        shell: Shell,
-    ) -> Element<'a, Message> {
-        let palette = self.palette;
-        let kind = move |script: String, confirm, shell| {
-            let kind = Kind::Command {
-                script,
-                confirm,
-                shell,
-            };
-            with_kind(component, kind)
-        };
-        let field = Field::Script(component.id);
-        let command = style::input("notify-send Hello", script, false, palette, move |script| {
-            change(kind(script, confirm, shell), Some(field))
-        })
-        .font(Font::MONOSPACE);
-        let pills = SHELLS.map(|(each, name, _)| {
-            let choose = change(kind(script.to_owned(), confirm, each), None);
-            pill(name, each == shell, palette, choose)
-        });
-        let hint = SHELLS.iter().find(|(each, ..)| *each == shell);
-        let ask = style::switch("Ask before running it", confirm, palette, move |confirm| {
-            change(kind(script.to_owned(), confirm, shell), None)
-        });
-        column![
-            style::field("Command", command, palette),
-            style::field("Runs in", Row::from_iter(pills), palette)
-                .push(hint.map(|(.., hint)| style::note(*hint, palette))),
-            ask,
-        ]
-        .spacing(space::M)
-        .into()
     }
 
     fn website_view<'a>(&'a self, component: &'a Component, url: &'a str) -> Element<'a, Message> {

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
-use temoto_deck::{ComponentId, Deck};
+use temoto_deck::ComponentId;
 use temoto_protocol::ActionStatus;
 use temoto_system::{apps, launch};
 use tokio::task::JoinSet;
@@ -134,19 +134,21 @@ impl Programs {
         }
     }
 
-    pub fn finish(&mut self, ended: Ended) {
+    /// Gives the component whose program did its work, as things may be different now.
+    pub fn finish(&mut self, ended: Ended) -> Option<ComponentId> {
         let Ended {
             component,
             run,
             outcome,
         } = ended;
         if self.runs.get(&component) != Some(&run) {
-            return;
+            return None;
         }
         match outcome {
             Outcome::GoesOn => {
                 self.runs.remove(&component);
                 self.statuses.remove(&component);
+                return None;
             }
             Outcome::Done => self.show(component, run, ActionStatus::Done),
             Outcome::Failed(error) => {
@@ -157,6 +159,7 @@ impl Programs {
                 self.show(component, run, ActionStatus::Failed);
             }
         }
+        Some(component)
     }
 
     fn show(&mut self, component: ComponentId, run: u64, status: ActionStatus) {
@@ -172,9 +175,7 @@ impl Programs {
     }
 
     /// Why something failed no longer matters once it would do something else.
-    pub fn forget_changed(&mut self, before: &Deck, now: &Deck) {
-        let kind = |deck: &Deck, id| deck.component(id).map(|component| component.kind.clone());
-        self.failures
-            .retain(|id, _| kind(before, *id) == kind(now, *id));
+    pub fn forget_changed(&mut self, is_same: impl Fn(ComponentId) -> bool) {
+        self.failures.retain(|id, _| is_same(*id));
     }
 }

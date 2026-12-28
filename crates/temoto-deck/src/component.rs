@@ -64,6 +64,9 @@ pub enum Kind {
         confirm: bool,
         #[serde(default)]
         shell: Shell,
+        /// What tells how things are, such as whether the light is on.
+        #[serde(default)]
+        status: Option<StatusCommand>,
     },
     /// Opens a website in the browser, by the address as it was typed.
     Website {
@@ -98,6 +101,25 @@ pub enum Shell {
     Own,
     /// The user's own shell in a terminal window.
     Terminal,
+}
+
+/// Runs by itself while a phone shows the component.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusCommand {
+    pub script: String,
+    #[serde(default)]
+    pub shows: StatusShown,
+    /// In seconds.
+    pub every: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum StatusShown {
+    /// On if the command ends with 0.
+    #[default]
+    OnOff,
+    /// The first line that it prints.
+    Text,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

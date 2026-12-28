@@ -22,7 +22,7 @@ internal val WireJson = Json {
 }
 
 /** What this app can do beyond the first version of the protocol. A newer desktop asks for no more than that. */
-internal val KNOWS = emptySet<String>()
+internal val KNOWS = setOf("on", "text")
 
 @Serializable
 internal sealed interface FromPhone {
@@ -278,7 +278,11 @@ internal sealed interface WireState {
 
     @Serializable
     @SerialName("action")
-    data class Action(val status: WireActionStatus) : WireState
+    data class Action(
+        val status: WireActionStatus,
+        val on: Boolean? = null,
+        val text: String? = null,
+    ) : WireState
 
     @Serializable
     @SerialName("unavailable")

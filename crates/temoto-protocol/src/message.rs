@@ -316,10 +316,7 @@ pub struct ComponentState {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum State {
     /// Volume and microphone. A level amplified beyond 100 % shows as full.
-    Audio {
-        level: Fraction,
-        muted: bool,
-    },
+    Audio { level: Fraction, muted: bool },
     Media {
         playing: bool,
         title: String,
@@ -342,6 +339,12 @@ pub enum State {
     },
     Action {
         status: ActionStatus,
+        /// Whether what it switches is on, if the computer looks at that.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+        /// What the computer has to say about it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
     },
     /// There is nothing to show or control, such as no player or no such sensor.
     Unavailable,

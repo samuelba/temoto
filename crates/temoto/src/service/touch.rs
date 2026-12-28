@@ -134,6 +134,7 @@ mod tests {
             script: "true".into(),
             confirm: false,
             shell: Shell::Own,
+            status: None,
         };
         assert_eq!(touch(command(), Gesture::Next), None);
         for kind in [Kind::Stopwatch, Kind::Page { page: None }] {
@@ -180,6 +181,7 @@ mod tests {
             script: "true".into(),
             confirm: false,
             shell: Shell::Plain,
+            status: None,
         };
         let (deck, id) = deck.add_component(command, Style::default()).unwrap();
         let touched = |deck: &Deck, id| action(deck, &deck.profiles[0], id, Gesture::Tap);

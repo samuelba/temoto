@@ -11,4 +11,5 @@ pub mod start;
 pub mod state;
 pub mod touch;
 pub mod updates;
+mod watching;
 pub mod websites;

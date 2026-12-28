@@ -1,5 +1,6 @@
 //! Starting programs that outlive Temoto.
 
+mod look;
 mod said;
 
 use std::ffi::{OsStr, OsString};
@@ -15,6 +16,7 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 use crate::apps::in_a_terminal;
+pub use look::{Found, look};
 
 /// A program that fails sooner did not start.
 const STARTS_WITHIN: Duration = Duration::from_millis(800);
@@ -126,10 +128,15 @@ fn command<A: AsRef<OsStr>>(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0);
+    to_home(&mut command, folder);
+    Ok(command)
+}
+
+/// Starts it in the user's home folder, unless there is a better one.
+fn to_home(command: &mut Command, folder: Option<PathBuf>) {
     if let Some(folder) = folder.or_else(|| std::env::var_os("HOME").map(PathBuf::from)) {
         command.current_dir(folder);
     }
-    Ok(command)
 }
 
 /// A scope of its own keeps a program running when Temoto's service is stopped, and lets the

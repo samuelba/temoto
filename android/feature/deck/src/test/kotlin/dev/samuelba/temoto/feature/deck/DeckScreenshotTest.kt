@@ -12,6 +12,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -352,6 +355,28 @@ class DeckScreenshotTest {
         compose.mainClock.advanceTimeBy(2_000)
         assertEquals(DeckEvent.PageShown(PageId(2)), events.last())
         assertTrue("only the pages are told of", events.all { it is DeckEvent.PageShown })
+    }
+
+    @Test
+    fun `buttons show what they switch`() {
+        val buttons = arrayOf(
+            placed(51, Control.Button(false), Area(0, 0, 1, 1), "Lamp", "monitor"),
+            placed(52, Control.Button(false), Area(1, 0, 1, 1), "Heater", "monitor"),
+            placed(53, Control.Button(false), Area(2, 0, 2, 1), "Outside", "monitor"),
+            placed(54, Control.Button(false), Area(0, 1, 1, 1), "Week", "monitor"),
+        )
+        val states = mapOf(
+            51L to ComponentState.Action(ActionStatus.DONE, isOn = true),
+            52L to ComponentState.Action(ActionStatus.IDLE, isOn = false),
+            53L to ComponentState.Action(ActionStatus.IDLE, text = "21 °C"),
+            54L to ComponentState.Action(ActionStatus.IDLE, text = "a line that is too long for its tile"),
+        ).mapKeys { (id, _) -> ComponentId(id) }
+        shoot("phone_status", state(layout(*buttons)).copy(states = states))
+        fun says(name: String, state: String) = compose.onNodeWithContentDescription(name)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
+        says("Lamp", "Done, On")
+        says("Heater", "Off")
+        says("Outside", "21 °C")
     }
 
     @Test

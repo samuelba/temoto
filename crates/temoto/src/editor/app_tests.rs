@@ -1,4 +1,6 @@
-use temoto_deck::{Heat, Modifier, Rgb, Shortcut, Style, TemperatureUnit};
+use temoto_deck::{
+    Heat, Modifier, Rgb, Shell, Shortcut, StatusCommand, StatusShown, Style, TemperatureUnit,
+};
 
 use super::*;
 use crate::editor::view::pickers::COLUMNS;
@@ -377,4 +379,27 @@ fn a_shortcut_takes_the_keys_while_it_records() {
     let _ = app.update(Message::Record(Some(id)));
     let _ = app.update(Message::Select(None));
     assert!(!app.is_recording(), "another component is selected");
+}
+
+#[test]
+fn a_status_command_does_not_count_while_it_is_typed() {
+    let mut app = app();
+    let status = StatusCommand {
+        script: "true".to_owned(),
+        shows: StatusShown::OnOff,
+        every: 5,
+    };
+    let command = Kind::Command {
+        script: String::new(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: Some(status),
+    };
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let _ = app.update(Message::Edit(Box::new(Edit::Create(command, None))));
+    let id = draft(&app).selected().unwrap().id;
+    let before = draft(&app).deck().clone();
+    let typed = Message::Typed(Field::StatusScript(id), "rm -rf /".to_owned());
+    let _ = app.update(typed);
+    assert_eq!(*draft(&app).deck(), before, "half a command must never run");
 }

@@ -48,6 +48,8 @@
     <string name="tile_page">Go to page</string>
     <string name="tile_page_gone">This page is gone</string>
     <string name="tile_unknown">Update the app</string>
+    <string name="tile_on">On</string>
+    <string name="tile_off">Off</string>
     <string name="tile_running">Running</string>
     <string name="tile_done">Done</string>
     <string name="tile_failed">Failed</string>

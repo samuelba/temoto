@@ -19,24 +19,32 @@ import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.feature.deck.R
 import dev.samuelba.temoto.core.designsystem.R as Design
 
-/** Starts an app or a command, and shows in its corner how that goes. */
+/** Starts an app or a command, and shows in its corner how that goes. It is filled while what it switches is on. */
 @Composable
 internal fun ActionTile(face: TileFace, state: ComponentState.Action?, onTap: () -> Unit, modifier: Modifier) {
     val status = state?.status ?: ActionStatus.IDLE
-    val description = when (status) {
+    val palette = LocalPalette.current
+    val shown = if (state?.isOn == true) {
+        face.copy(background = palette.accent, foreground = palette.onAccent)
+    } else {
+        face
+    }
+    val progress = when (status) {
         ActionStatus.IDLE -> null
         ActionStatus.RUNNING -> R.string.tile_running
         ActionStatus.DONE -> R.string.tile_done
         ActionStatus.FAILED -> R.string.tile_failed
-    }?.let { stringResource(it) }
+    }
+    val switch = state?.isOn?.let { if (it) R.string.tile_on else R.string.tile_off }
+    val words = listOfNotNull(progress, switch).map { stringResource(it) } + listOfNotNull(state?.text)
+    val description = words.joinToString(", ").ifEmpty { null }
     val action = TileAction(face.label ?: stringResource(R.string.deck_run), description, onClick = onTap)
-    Tile(face, action, modifier) {
-        PictureAndText(face) { side -> FaceIcon(face, side) }
+    Tile(shown, action, modifier) {
+        PictureAndText(shown, detail = state?.text) { side -> FaceIcon(shown, side) }
         val corner = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp)
-        val palette = LocalPalette.current
         when (status) {
             ActionStatus.IDLE -> Unit
-            ActionStatus.RUNNING -> CircularProgressIndicator(corner, face.foreground, strokeWidth = 2.dp)
+            ActionStatus.RUNNING -> CircularProgressIndicator(corner, shown.foreground, strokeWidth = 2.dp)
             ActionStatus.DONE -> Icon(
                 painterResource(Design.drawable.ic_check),
                 null,

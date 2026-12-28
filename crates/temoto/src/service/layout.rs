@@ -246,6 +246,7 @@ mod tests {
             script: "reboot now".into(),
             confirm: true,
             shell: Shell::Plain,
+            status: None,
         };
         let placed = shown(kind, Style::default());
         assert_eq!(placed.control, Control::Button { confirm: true });

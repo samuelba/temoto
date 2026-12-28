@@ -24,7 +24,8 @@ sealed interface ComponentState {
         val background: Rgb? = null,
     ) : ComponentState
 
-    data class Action(val status: ActionStatus) : ComponentState
+    /** [isOn] and [text] tell of what the button is for, if the computer looks at that. */
+    data class Action(val status: ActionStatus, val isOn: Boolean? = null, val text: String? = null) : ComponentState
 
     data object Unavailable : ComponentState
 }

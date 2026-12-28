@@ -437,6 +437,7 @@ fn components_saved_before_they_had_options_still_load() {
         script: "true".into(),
         confirm: true,
         shell: Shell::Plain,
+        status: None,
     };
     assert_eq!(read(r#"Command(script: "true", confirm: true)"#), command);
 }

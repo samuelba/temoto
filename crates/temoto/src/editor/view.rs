@@ -1,6 +1,7 @@
 //! The window: the library on the left, the phone in the middle, and what is selected on the
 //! right.
 
+mod command;
 mod inspector;
 mod keys;
 mod library;

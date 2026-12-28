@@ -19,7 +19,7 @@ fn from_phone() -> Vec<FromPhone> {
             device: "Pixel 6".into(),
             width: 411,
             height: 914,
-            knows: ["hold".to_owned()].into(),
+            knows: ["on".to_owned()].into(),
         },
         FromPhone::PairWithSecret {
             secret: Secret(Hex([1; 16])),
@@ -59,7 +59,11 @@ fn from_phone() -> Vec<FromPhone> {
 }
 
 fn states() -> Vec<State> {
-    let action = |status| State::Action { status };
+    let action = |status| State::Action {
+        status,
+        on: None,
+        text: None,
+    };
     vec![
         State::Audio {
             level: 0.25.into(),
@@ -103,6 +107,16 @@ fn states() -> Vec<State> {
         action(ActionStatus::Running),
         action(ActionStatus::Done),
         action(ActionStatus::Failed),
+        State::Action {
+            status: ActionStatus::Idle,
+            on: Some(true),
+            text: None,
+        },
+        State::Action {
+            status: ActionStatus::Idle,
+            on: None,
+            text: Some("21 °C".into()),
+        },
         State::Unavailable,
     ]
 }

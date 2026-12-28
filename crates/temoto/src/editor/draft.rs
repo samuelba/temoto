@@ -21,6 +21,7 @@ struct Place {
 pub enum Field {
     Label(ComponentId),
     Script(ComponentId),
+    StatusScript(ComponentId),
     Website(ComponentId),
     Text(ComponentId),
     Seconds(ComponentId),
@@ -391,6 +392,13 @@ fn imported(deck: &Deck) -> String {
     };
     let commands = count(|kind| matches!(kind, Kind::Command { .. }));
     let keys = count(|kind| matches!(kind, Kind::Shortcut(_) | Kind::Text { .. }));
+    let runs_itself =
+        |kind: &Kind| matches!(kind, Kind::Command { status, .. } if status.is_some());
+    if count(runs_itself) > 0 {
+        return "Profile imported. It has commands that run as soon as a phone shows it, so check \
+                them before you choose it for one."
+            .to_owned();
+    }
     let what = match (commands, keys) {
         (0, 0) => return "Profile imported.".to_owned(),
         (1, 0) => "command before you use it".to_owned(),

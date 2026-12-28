@@ -8,7 +8,7 @@ use tokio::process::ChildStdout;
 use tokio::time::timeout;
 
 /// Another program that it left running may keep its standard error open.
-const TOLD_WITHIN: Duration = Duration::from_millis(200);
+pub const TOLD_WITHIN: Duration = Duration::from_millis(200);
 
 /// Reads standard error, which comes in as standard input, beside the program itself. It lives as
 /// long as anything writes there, so nothing that Temoto left behind dies of a closed pipe.
@@ -45,7 +45,7 @@ fn readable(bytes: &[u8]) -> String {
 }
 
 /// Also without the colors that some programs write for a terminal.
-fn without_controls(line: &str) -> String {
+pub fn without_controls(line: &str) -> String {
     let mut letters = line.chars();
     let mut text = String::new();
     while let Some(letter) = letters.next() {

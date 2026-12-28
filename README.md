@@ -100,7 +100,7 @@ are left alone.
 | **Media** | Play, pause, previous and next for the player used last, or one you pick. A single row of three cells already has room for title, artist and cover. |
 | **App** | Starts an installed app. |
 | **Website** | Opens an address in the computer's browser, and shows the [website's own icon](#icons-of-websites). |
-| **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first. |
+| **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first, and [show how things are](#showing-how-things-are), such as whether the light is on. |
 | **Shortcut** | Presses [keys](#shortcuts-and-text) on the computer, such as Ctrl + Shift + T or a media key. |
 | **Type text** | Types a text into the window in front, and Enter after it if you like. |
 | **Go to page** | Turns to another page, without swiping. |
@@ -125,7 +125,9 @@ app's own icon comes from the computer too, unless you chose another.
 
 The file holds your commands and texts as you typed them. Look for passwords in them before you give
 it to others, and look at the commands, shortcuts and texts of a file you got before you use them.
-Nothing in it runs by itself, but its websites are asked for [their icons](#icons-of-websites).
+Until you choose the profile for a phone, nothing in it runs, but its websites are asked for
+[their icons](#icons-of-websites). After that, commands that
+[show how things are](#showing-how-things-are) run by themselves.
 
 ### Icons of websites
 
@@ -147,6 +149,18 @@ A command starts in your home folder, and you choose what runs it:
 
 **Try it** runs the command from the editor. When one fails, there or from the phone, the end of its
 error output is shown below it. The phone only says that it failed.
+
+#### Showing how things are
+
+Under **Shows**, give a second command that finds out what the button is about:
+
+- **On or off** fills the button while that command ends with 0, such as
+  `systemctl is-active -q bluetooth`.
+- **A text** shows the first line that it prints, such as `date +%V` for the week.
+
+It runs by itself: every few seconds or minutes, as you choose, and after every press. It only does
+so while the button's page is on a phone and the computer is not locked, and is stopped after 10
+seconds. It uses the same shell as the command, but never opens a terminal.
 
 ### Shortcuts and text
 

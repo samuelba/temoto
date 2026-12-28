@@ -3,12 +3,16 @@
 use std::collections::{HashMap, HashSet};
 
 use temoto_deck::{
-    Component, ComponentId, Deck, Kind, Metric, PageId, Profile, Style, TemperatureUnit,
+    Component, ComponentId, Deck, Kind, MAX_TEXT, Metric, PageId, Profile, StatusShown, Style,
+    TemperatureUnit,
 };
 use temoto_protocol::{ActionStatus, BlobId, ComponentState, State};
 use temoto_system::audio::{Level, Sound};
+use temoto_system::launch::Found;
 use temoto_system::media::Players;
 use temoto_system::metrics::Reading;
+
+use super::watching::Watch;
 
 /// Everything that was heard and measured last.
 #[derive(Debug, Default)]
@@ -20,6 +24,8 @@ pub struct World {
     /// Nothing for what this computer cannot measure.
     pub readings: HashMap<Metric, Option<Reading>>,
     pub actions: HashMap<ComponentId, ActionStatus>,
+    /// What the status commands found last, or nothing if they did not end.
+    pub found: HashMap<ComponentId, Option<Found>>,
     /// Whether the screen is locked.
     pub locked: bool,
 }
@@ -36,13 +42,7 @@ impl World {
             | Kind::Command { .. }
             | Kind::Website { .. }
             | Kind::Shortcut(_)
-            | Kind::Text { .. } => State::Action {
-                status: self
-                    .actions
-                    .get(&component.id)
-                    .copied()
-                    .unwrap_or(ActionStatus::Idle),
-            },
+            | Kind::Text { .. } => self.action(component),
             Kind::System {
                 metric: Metric::PhoneBattery,
                 ..
@@ -58,6 +58,30 @@ impl World {
             },
         };
         Some(state)
+    }
+
+    fn action(&self, component: &Component) -> State {
+        let found = self.found.get(&component.id).and_then(Option::as_ref);
+        let shows = match &component.kind {
+            Kind::Command {
+                status: Some(status),
+                ..
+            } => found.map(|found| (status.shows, found)),
+            _ => None,
+        };
+        let (on, text) = match shows {
+            Some((StatusShown::OnOff, found)) => (Some(found.is_ok), None),
+            Some((StatusShown::Text, found)) => (None, Some(&found.line)),
+            None => (None, None),
+        };
+        let status = self.actions.get(&component.id).copied();
+        State::Action {
+            status: status.unwrap_or(ActionStatus::Idle),
+            on,
+            text: text
+                .filter(|text| !text.is_empty())
+                .map(|text| text.chars().take(MAX_TEXT).collect()),
+        }
     }
 
     fn media(&self, wanted: Option<&str>) -> State {
@@ -139,19 +163,29 @@ impl Told {
 
 /// What must be measured for the page that a phone shows.
 pub fn measured(deck: &Deck, profile: &Profile, page: PageId) -> HashSet<Metric> {
-    profile
-        .page(page)
-        .into_iter()
-        .flat_map(|page| &page.placements)
-        .filter_map(
-            |placement| match &deck.component(placement.component)?.kind {
-                Kind::System { metric, .. } if *metric != Metric::PhoneBattery => {
-                    Some(metric.clone())
-                }
-                _ => None,
-            },
-        )
+    visible(deck, profile, page)
+        .filter_map(|component| match &component.kind {
+            Kind::System { metric, .. } if *metric != Metric::PhoneBattery => Some(metric.clone()),
+            _ => None,
+        })
         .collect()
+}
+
+/// The status commands to run for the page that a phone shows.
+pub fn watched(deck: &Deck, profile: &Profile, page: PageId) -> HashMap<ComponentId, Watch> {
+    visible(deck, profile, page)
+        .filter_map(|component| Some((component.id, Watch::of(&component.kind)?)))
+        .collect()
+}
+
+fn visible<'a>(
+    deck: &'a Deck,
+    profile: &'a Profile,
+    page: PageId,
+) -> impl Iterator<Item = &'a Component> {
+    let page = profile.page(page).into_iter();
+    page.flat_map(|page| &page.placements)
+        .filter_map(|placement| deck.component(placement.component))
 }
 
 /// Where the covers come from that the profile's media components show.
@@ -171,7 +205,9 @@ pub fn covers(deck: &Deck, profile: &Profile, players: &Players) -> HashSet<Stri
 
 #[cfg(test)]
 mod tests {
-    use temoto_deck::{Area, Grid, Heat, MetricView, Orientation, Rgb, VolumeControl};
+    use temoto_deck::{
+        Area, Grid, Heat, MetricView, Orientation, Rgb, Shell, StatusCommand, VolumeControl,
+    };
 
     use super::*;
 
@@ -233,6 +269,51 @@ mod tests {
         assert_eq!(on(0), HashSet::from([Metric::Cpu]));
         assert_eq!(on(1), HashSet::from([Metric::Gpu]));
         assert!(measured(&deck, profile, PageId(999)).is_empty());
+    }
+
+    #[test]
+    fn a_command_shows_what_its_status_command_found() {
+        let command = |shows| {
+            let status = StatusCommand {
+                script: "check".into(),
+                shows,
+                every: 5,
+            };
+            Kind::Command {
+                script: "toggle".into(),
+                confirm: false,
+                shell: Shell::Plain,
+                status: Some(status),
+            }
+        };
+        let shown = |shows, found: Option<(bool, &str)>| {
+            let deck = deck([vec![command(shows)], vec![]]);
+            let component = &deck.library[0];
+            let found = found.map(|(is_ok, line)| Found {
+                is_ok,
+                line: line.into(),
+            });
+            let world = World {
+                found: [(component.id, found)].into(),
+                ..World::default()
+            };
+            match world.state(component, TemperatureUnit::Celsius) {
+                Some(State::Action { on, text, .. }) => (on, text),
+                other => panic!("{other:?}"),
+            }
+        };
+        let (switch, text) = (StatusShown::OnOff, StatusShown::Text);
+        assert_eq!(shown(switch, Some((true, "yes"))), (Some(true), None));
+        assert_eq!(shown(switch, Some((false, ""))), (Some(false), None));
+        assert_eq!(shown(switch, None), (None, None), "it did not end");
+        let warm = Some("21 °C".to_owned());
+        assert_eq!(shown(text, Some((true, "21 °C"))), (None, warm));
+        assert_eq!(shown(text, Some((false, ""))), (None, None));
+
+        let deck = deck([vec![Kind::Microphone], vec![command(text)]]);
+        let profile = &deck.profiles[0];
+        let on = |page: usize| watched(&deck, profile, profile.pages[page].id).len();
+        assert_eq!((on(0), on(1)), (0, 1));
     }
 
     #[test]

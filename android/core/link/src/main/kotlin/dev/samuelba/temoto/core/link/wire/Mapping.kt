@@ -83,6 +83,8 @@ internal fun WireState.toModel(): ComponentState = when (this) {
             WireActionStatus.DONE -> ActionStatus.DONE
             WireActionStatus.FAILED -> ActionStatus.FAILED
         },
+        isOn = on,
+        text = text,
     )
     WireState.Unavailable, WireState.Unknown -> ComponentState.Unavailable
 }

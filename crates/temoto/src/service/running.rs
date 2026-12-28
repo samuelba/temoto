@@ -27,6 +27,7 @@ use super::request::{Answer, Comparing, PhoneStatus, Request, Status, Way};
 use super::state::{self, Told, World};
 use super::touch::{self, Action};
 use super::updates::Updates;
+use super::watching::Watching;
 use super::websites::Websites;
 use crate::storage::{Devices, PairedPhone, Storage, UsbDevice};
 
@@ -73,6 +74,7 @@ struct Service {
     loading: HashMap<String, AbortHandle>,
     drawing: Drawing,
     programs: Programs,
+    watching: Watching,
     pairing_until: Option<Instant>,
     comparing: Option<(String, Digits)>,
     usb_blocked: BTreeSet<String>,
@@ -131,6 +133,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         loading: HashMap::new(),
         drawing: Drawing::Finished,
         programs: Programs::new(parts.keyboard.clone()),
+        watching: Watching::default(),
         pairing_until: None,
         comparing: None,
         usb_blocked: BTreeSet::new(),
@@ -163,6 +166,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             .readings
             .retain(|metric, _| measured.contains(metric));
         measuring.want(measured);
+        service.watch();
         service.tell();
         service.publish();
         let pairing_ends = service.pairing_until;
@@ -182,7 +186,14 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             Ok(()) = keys.changed() => {}
             Ok(()) = website_icons.changed() => service.draw(),
             Some(readings) = measuring.next() => service.measure(readings),
-            Some(ended) = service.programs.next() => service.programs.finish(ended),
+            Some(ended) = service.programs.next() => {
+                if let Some(component) = service.programs.finish(ended) {
+                    service.watching.again(component);
+                }
+            }
+            (component, found) = service.watching.next() => {
+                service.world.found.insert(component, found);
+            }
             Some(done) = service.work.join_next() => match done {
                 Ok(done) => service.finish(done),
                 Err(error) if error.is_cancelled() => {}
@@ -415,7 +426,12 @@ impl Service {
         self.storage
             .save_deck(&deck)
             .map_err(|error| error.to_string())?;
-        self.programs.forget_changed(&self.deck, &deck);
+        let is_same = |id| {
+            let kind = |deck: &Deck| deck.component(id).map(|component| component.kind.clone());
+            kind(&self.deck) == kind(&deck)
+        };
+        self.programs.forget_changed(is_same);
+        self.world.found.retain(|id, _| is_same(*id));
         self.deck = deck;
         self.deck_lost = None;
         self.websites.follow(&self.deck);
@@ -533,11 +549,30 @@ impl Service {
     }
 
     fn measured(&self) -> HashSet<temoto_deck::Metric> {
+        self.on_screen(state::measured)
+    }
+
+    /// Status commands stop while the screen is locked, as all commands do.
+    fn watch(&mut self) {
+        let wanted = if self.world.locked {
+            HashMap::new()
+        } else {
+            self.on_screen(state::watched)
+        };
+        self.watching.want(wanted);
+    }
+
+    /// What is needed for the pages that the phones show.
+    fn on_screen<T, I>(&self, needed: impl Fn(&Deck, &Profile, PageId) -> I) -> T
+    where
+        I: IntoIterator,
+        T: FromIterator<I::Item>,
+    {
         self.phones
             .values()
             .filter_map(|connected| {
                 let profile = profile(&self.deck, &self.devices, connected.phone.fingerprint);
-                Some(state::measured(&self.deck, profile, connected.page?))
+                Some(needed(&self.deck, profile, connected.page?))
             })
             .flatten()
             .collect()
