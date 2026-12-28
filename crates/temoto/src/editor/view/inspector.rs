@@ -130,6 +130,7 @@ impl App {
         let content = Column::new()
             .push(head)
             .push(self.kind_view(component))
+            .push(self.trying_view(component))
             .push(self.label_view(component))
             .push(catalog::has_icon(&component.kind).then(|| self.icon_view(component)))
             .push(self.colors_view(component))

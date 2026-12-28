@@ -116,6 +116,8 @@ pub enum Message {
     Update(updates::Message),
     Transfer(transfer::Message),
     Backups(backups::Message),
+    Try(ComponentId),
+    Tried(Result<(), String>),
     Devices(devices::Message),
     CloseDialog,
     AppsFound(Vec<DesktopApp>),
@@ -158,6 +160,8 @@ pub struct App {
     pub updates: Updates,
     /// Earlier versions of the deck, the latest first.
     pub backups: Vec<Backup>,
+    /// What runs because the user wants to see whether it works.
+    pub trying: Option<ComponentId>,
     pub toast: Option<Toast>,
     toasts: u32,
     /// Whether to get ready to pair as soon as the service answers.
@@ -193,6 +197,7 @@ impl App {
             dialog: None,
             updates: Updates::new(),
             backups: Vec::new(),
+            trying: None,
             toast: None,
             toasts: 0,
             wants_pairing,
@@ -294,6 +299,8 @@ impl App {
             Message::Update(message) => self.update_itself(message),
             Message::Transfer(message) => self.transfer(message),
             Message::Backups(message) => self.go_back(message),
+            Message::Try(id) => self.try_out(id),
+            Message::Tried(result) => self.tried(result),
             Message::ChooseApp(_)
             | Message::ChooseIcon(_)
             | Message::SearchDialog(_)
@@ -440,7 +447,7 @@ impl App {
     }
 
     /// The deck, if the service does not have it yet.
-    fn unsaved(&self) -> Option<&Deck> {
+    pub fn unsaved(&self) -> Option<&Deck> {
         let deck = self.draft.as_ref()?.deck();
         (self.saved.as_ref() != Some(deck)).then_some(deck)
     }

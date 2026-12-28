@@ -1,9 +1,9 @@
 //! What the editor and the command line ask of the service.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use temoto_deck::{Deck, ProfileId};
+use temoto_deck::{ComponentId, Deck, ProfileId};
 use temoto_link::identity::Fingerprint;
 use temoto_update::Version;
 use tokio::sync::oneshot;
@@ -16,6 +16,8 @@ pub type Answer<T> = oneshot::Sender<Result<T, String>>;
 pub enum Request {
     Deck(Answer<Deck>),
     SetDeck(Box<Deck>, Answer<()>),
+    /// Does what a tap on the phone would, and answers how it went.
+    Press(ComponentId, Answer<()>),
     Status(Answer<Status>),
     /// Answers with what the QR code says.
     OpenPairing(Answer<String>),
@@ -53,6 +55,9 @@ pub struct Status {
     /// The deck could not be read, so this is a new one. Says where the other is kept.
     #[serde(default)]
     pub deck_lost: Option<String>,
+    /// Why programs failed when they were last started.
+    #[serde(default)]
+    pub failures: BTreeMap<ComponentId, String>,
     /// Goes up whenever the icon of a website is new.
     #[serde(default)]
     pub website_icons: u64,

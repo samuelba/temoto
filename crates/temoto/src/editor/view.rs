@@ -6,6 +6,7 @@ mod library;
 mod phone;
 pub mod pickers;
 mod settings;
+mod trying;
 
 use iced::widget::{Space, button, center, column, container, mouse_area, opaque, pin, row, text};
 use iced::widget::{Stack, stack};

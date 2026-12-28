@@ -3,7 +3,7 @@
 use futures_util::{Stream, StreamExt as _, future, stream};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use temoto_deck::{Deck, ProfileId};
+use temoto_deck::{ComponentId, Deck, ProfileId};
 use temoto_link::identity::Fingerprint;
 use temoto_update::Version;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -63,6 +63,12 @@ impl Service {
     async fn set_deck(&self, deck: &str) -> fdo::Result<()> {
         let deck = serde_json::from_str(deck).map_err(invalid)?;
         self.ask(|answer| Request::SetDeck(Box::new(deck), answer))
+            .await
+    }
+
+    /// Does what a tap on the phone would, and returns when it is done.
+    async fn press(&self, component: u32) -> fdo::Result<()> {
+        self.ask(|answer| Request::Press(ComponentId(component), answer))
             .await
     }
 
@@ -153,6 +159,7 @@ pub async fn announce(bus: Connection, mut changes: watch::Receiver<Status>) -> 
 trait Running {
     fn deck(&self) -> zbus::Result<String>;
     fn set_deck(&self, deck: &str) -> zbus::Result<()>;
+    fn press(&self, component: u32) -> zbus::Result<()>;
     fn status(&self) -> zbus::Result<String>;
     fn open_pairing(&self) -> zbus::Result<String>;
     fn close_pairing(&self) -> zbus::Result<()>;
@@ -212,6 +219,10 @@ impl Client {
 
     pub async fn set_deck(&self, deck: &Deck) -> Result<(), ClientError> {
         Ok(self.0.set_deck(&serde_json::to_string(deck)?).await?)
+    }
+
+    pub async fn press(&self, component: ComponentId) -> Result<(), ClientError> {
+        Ok(self.0.press(component.0).await?)
     }
 
     pub async fn status(&self) -> Result<Status, ClientError> {

@@ -8,30 +8,28 @@ use temoto_deck::{ComponentId, Deck, PageId, Profile, ProfileId};
 use temoto_link::hub::{ConnectionId, Event, Hub, Link, PAIRING_OPEN, Phone, Transport};
 use temoto_link::identity::Fingerprint;
 use temoto_link::pairing::Digits;
-use temoto_protocol::{ActionStatus, FromDesktop, FromPhone};
+use temoto_protocol::{FromDesktop, FromPhone};
+use temoto_system::art;
 use temoto_system::audio::{Audio, Change};
 use temoto_system::media::Media;
-use temoto_system::{apps, art, launch};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep};
 
 use super::countdowns::{self, Alert, Countdowns, Over, since_boot};
 use super::layout::layout;
 use super::measuring::{Measuring, Readings};
 use super::pace::Pace;
 use super::pictures::{Covers, Pictures};
+use super::programs::Programs;
 use super::request::{Answer, Comparing, PhoneStatus, Request, Status, Way};
 use super::state::{self, Told, World};
-use super::touch::{self, Action, Program};
+use super::touch::{self, Action};
 use super::updates::Updates;
 use super::websites::Websites;
 use crate::storage::{Devices, PairedPhone, Storage, UsbDevice};
 
-/// How long a phone shows how a program went.
-const SHOWN: Duration = Duration::from_secs(2);
-/// A command that takes longer goes on by itself, and can be started again.
-const WATCHED: Duration = Duration::from_secs(30);
+const LOCKED: &str = "the screen is locked";
 /// A player may name a cover before its file is written.
 const COVER_AGAIN: Duration = Duration::from_secs(3);
 
@@ -72,9 +70,7 @@ struct Service {
     covers: Covers,
     loading: HashMap<String, AbortHandle>,
     drawing: Drawing,
-    /// Tells the runs of a program apart.
-    runs: HashMap<ComponentId, u64>,
-    run: u64,
+    programs: Programs,
     pairing_until: Option<Instant>,
     comparing: Option<(String, Digits)>,
     usb_blocked: BTreeSet<String>,
@@ -105,15 +101,7 @@ enum Drawing {
 
 enum Done {
     Drawn(Pictures),
-    Loaded {
-        url: String,
-        png: Option<Vec<u8>>,
-    },
-    Ended {
-        component: ComponentId,
-        run: u64,
-        status: ActionStatus,
-    },
+    Loaded { url: String, png: Option<Vec<u8>> },
 }
 
 /// Serves phones until asked to quit, or until `stop` ends.
@@ -139,8 +127,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         covers: Covers::default(),
         loading: HashMap::new(),
         drawing: Drawing::Finished,
-        runs: HashMap::new(),
-        run: 0,
+        programs: Programs::default(),
         pairing_until: None,
         comparing: None,
         usb_blocked: BTreeSet::new(),
@@ -163,6 +150,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         service.world.sound = *sound.borrow_and_update();
         service.world.players = players.borrow_and_update().clone();
         service.world.locked = *locked.borrow_and_update();
+        service.world.actions = service.programs.statuses().clone();
         service.load_covers();
         let measured = service.measured();
         service
@@ -188,6 +176,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             Ok(()) = updates.changed() => {}
             Ok(()) = website_icons.changed() => service.draw(),
             Some(readings) = measuring.next() => service.measure(readings),
+            Some(ended) = service.programs.next() => service.programs.finish(ended),
             Some(done) = service.work.join_next() => match done {
                 Ok(done) => service.finish(done),
                 Err(error) if error.is_cancelled() => {}
@@ -284,7 +273,7 @@ impl Service {
                 let component = ComponentId(component);
                 let profile = profile(&self.deck, &self.devices, connected.phone.fingerprint);
                 if let Some(action) = touch::action(&self.deck, profile, component, gesture) {
-                    self.act(component, action);
+                    self.act(component, action, None);
                 } else {
                     tracing::debug!(?component, ?gesture, "nothing to do");
                 }
@@ -313,66 +302,36 @@ impl Service {
         }
     }
 
-    fn act(&mut self, component: ComponentId, action: Action) {
+    fn act(&mut self, component: ComponentId, action: Action, answer: Option<Answer<()>>) {
         let is_locked = *self.locked.borrow();
-        match action {
-            Action::Start(_) if is_locked => self.refuse(component),
-            Action::Sound(Change::ToggleMicrophone) if is_locked => {}
-            Action::Sound(change) => self.audio.change(change),
-            Action::Media { player, button } => self.media.press(player, button),
-            Action::Start(program) => self.start(component, program),
-        }
-    }
-
-    /// Nothing while the component still runs.
-    fn new_run(&mut self, component: ComponentId) -> Option<u64> {
-        if self.world.actions.get(&component) == Some(&ActionStatus::Running) {
-            return None;
-        }
-        self.run += 1;
-        self.runs.insert(component, self.run);
-        Some(self.run)
-    }
-
-    /// Shows as failed, also on a phone whose app does not know about locked computers.
-    fn refuse(&mut self, component: ComponentId) {
-        tracing::info!(?component, "not while the screen is locked");
-        if let Some(run) = self.new_run(component) {
-            self.finish(Done::Ended {
-                component,
-                run,
-                status: ActionStatus::Failed,
-            });
-        }
-    }
-
-    fn start(&mut self, component: ComponentId, program: Program) {
-        let Some(run) = self.new_run(component) else {
-            return;
-        };
-        self.world.actions.insert(component, ActionStatus::Running);
-        self.work.spawn(async move {
-            let started = async {
-                match &program {
-                    Program::App(id) => apps::start(id).await,
-                    Program::Command(script, shell) => launch::run(script, *shell).await,
-                    Program::Website(address) => launch::browse(address).await,
-                }
-            };
-            let status = match timeout(WATCHED, started).await {
-                Ok(Ok(())) => ActionStatus::Done,
-                Ok(Err(error)) => {
-                    tracing::warn!(?component, %error, "a program failed");
-                    ActionStatus::Failed
-                }
-                Err(_) => ActionStatus::Idle,
-            };
-            Done::Ended {
-                component,
-                run,
-                status,
+        let result = match action {
+            Action::Start(_) if is_locked => {
+                // Shows as failed, also on a phone whose app does not know about locked computers.
+                tracing::info!(?component, "not while the screen is locked");
+                self.programs.refuse(component);
+                Err(LOCKED.to_owned())
             }
-        });
+            Action::Sound(Change::ToggleMicrophone) if is_locked => Err(LOCKED.to_owned()),
+            Action::Sound(change) => {
+                self.audio.change(change);
+                Ok(())
+            }
+            Action::Media { player, button } => {
+                self.media.press(player, button);
+                Ok(())
+            }
+            Action::Start(program) => return self.programs.start(component, program, answer),
+        };
+        if let Some(answer) = answer {
+            reply(answer, result);
+        }
+    }
+
+    fn press(&mut self, component: ComponentId, answer: Answer<()>) {
+        match touch::press(&self.deck, component) {
+            Some(action) => self.act(component, action, Some(answer)),
+            None => reply(answer, Err("only the phone can do that".to_owned())),
+        }
     }
 
     fn finish(&mut self, done: Done) {
@@ -396,29 +355,6 @@ impl Service {
                 let cover = png.and_then(|png| self.covers.add(png, &shown));
                 self.world.covers.insert(url, cover);
             }
-            Done::Ended {
-                component,
-                run,
-                status,
-            } => {
-                if self.runs.get(&component) != Some(&run) {
-                    return;
-                }
-                if status == ActionStatus::Idle {
-                    self.runs.remove(&component);
-                    self.world.actions.remove(&component);
-                    return;
-                }
-                self.world.actions.insert(component, status);
-                self.work.spawn(async move {
-                    sleep(SHOWN).await;
-                    Done::Ended {
-                        component,
-                        run,
-                        status: ActionStatus::Idle,
-                    }
-                });
-            }
         }
     }
 
@@ -427,6 +363,7 @@ impl Service {
         match request {
             Request::Deck(answer) => reply(answer, Ok(self.deck.clone())),
             Request::SetDeck(deck, answer) => reply(answer, self.set_deck(*deck)),
+            Request::Press(component, answer) => self.press(component, answer),
             Request::Status(answer) => reply(answer, Ok(self.status())),
             Request::OpenPairing(answer) => reply(answer, self.open_pairing()),
             Request::ClosePairing => {
@@ -471,6 +408,7 @@ impl Service {
         self.storage
             .save_deck(&deck)
             .map_err(|error| error.to_string())?;
+        self.programs.forget_changed(&self.deck, &deck);
         self.deck = deck;
         self.deck_lost = None;
         self.websites.follow(&self.deck);
@@ -666,6 +604,7 @@ impl Service {
             version: Some(temoto_update::current()),
             updates: self.updates.status().borrow().clone(),
             deck_lost: self.deck_lost.clone(),
+            failures: self.programs.failures().clone(),
             website_icons: *self.websites.changes().borrow(),
         }
     }

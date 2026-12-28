@@ -559,3 +559,36 @@ async fn a_website_gets_its_own_icon_when_it_is_there() {
     desktop.until(|now| now.website_icons == 1).await;
     desktop.quit().await;
 }
+
+#[tokio::test]
+async fn a_press_on_the_computer_tells_why_it_failed() {
+    let folder = tempfile::tempdir().unwrap();
+    let proof = folder.path().join("proof");
+    let (deck, works) = add(&empty(), command(format!("touch {}", proof.display())), 0);
+    let (deck, fails) = add(&deck, command("echo 'no such lamp' >&2; exit 3".into()), 1);
+    let (deck, clock) = add(&deck, Kind::Stopwatch, 2);
+    let mut desktop = Desktop::start(folder.path(), deck.clone()).await;
+    let press = |id| move |answer| Request::Press(id, answer);
+    desktop.ask(press(works)).await.unwrap();
+    assert!(proof.exists());
+    let error = desktop.ask(press(fails)).await.unwrap_err();
+    assert!(error.ends_with("no such lamp"), "{error}");
+    desktop
+        .until(|now| now.failures.get(&fails) == Some(&error))
+        .await;
+    assert!(desktop.ask(press(clock)).await.is_err());
+    assert!(desktop.ask(press(ComponentId(999))).await.is_err());
+
+    desktop.locked.send(true).unwrap();
+    let error = desktop.ask(press(works)).await.unwrap_err();
+    assert!(error.contains("locked"), "{error}");
+    let fixed = Component {
+        kind: command("true".into()),
+        ..deck.component(fails).unwrap().clone()
+    };
+    let fixed = Box::new(deck.update_component(fixed).unwrap());
+    let set = |answer| Request::SetDeck(fixed, answer);
+    desktop.ask(set).await.unwrap();
+    desktop.until(|now| now.failures.is_empty()).await;
+    desktop.quit().await;
+}

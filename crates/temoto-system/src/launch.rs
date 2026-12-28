@@ -1,5 +1,7 @@
 //! Starting programs that outlive Temoto.
 
+mod said;
+
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::PathBuf;
@@ -9,7 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use temoto_deck::{Shell, Website};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::time::timeout;
 
 use crate::apps::in_a_terminal;
@@ -23,6 +25,9 @@ pub enum LaunchError {
     Spawn(#[from] io::Error),
     #[error("it ended at once with {0}")]
     Failed(ExitStatus),
+    /// With the last that it wrote to its standard error.
+    #[error("it ended with {0}{sep}{1}", sep = if .1.is_empty() { "" } else { "\n" })]
+    Ended(ExitStatus, String),
     #[error("there is no app {0:?}")]
     NoSuchApp(String),
     #[error("the app's desktop file is broken: {0}")]
@@ -51,12 +56,20 @@ pub async fn run(script: &str, shell: Shell) -> Result<(), LaunchError> {
             return start("command", in_a_terminal(held)?, None).await;
         }
     };
-    let status = spawn("command", program, None)?.wait().await?;
+    let (errors, input) = std::io::pipe()?;
+    let mut command = command("command", said::keeping(program), None)?;
+    let mut child = command
+        .stdin(errors)
+        .stdout(Stdio::piped())
+        .stderr(input)
+        .spawn()?;
+    // It holds on to the pipe, which would then never end.
+    drop(command);
+    let status = child.wait().await?;
     if status.success() {
-        Ok(())
-    } else {
-        Err(LaunchError::Failed(status))
+        return Ok(());
     }
+    Err(LaunchError::Ended(status, said::last(child.stdout).await))
 }
 
 /// Opens a website in the browser.
@@ -81,7 +94,7 @@ pub async fn start<A: AsRef<OsStr>>(
     program: impl IntoIterator<Item = A>,
     folder: Option<PathBuf>,
 ) -> Result<(), LaunchError> {
-    let mut child = spawn(name, program, folder)?;
+    let mut child = command(name, program, folder)?.spawn()?;
     let Ok(ended) = timeout(STARTS_WITHIN, child.wait()).await else {
         tokio::spawn(async move { child.wait().await });
         return Ok(());
@@ -93,11 +106,11 @@ pub async fn start<A: AsRef<OsStr>>(
     }
 }
 
-fn spawn<A: AsRef<OsStr>>(
+fn command<A: AsRef<OsStr>>(
     name: &str,
     program: impl IntoIterator<Item = A>,
     folder: Option<PathBuf>,
-) -> io::Result<Child> {
+) -> io::Result<Command> {
     let program = program.into_iter().map(|part| part.as_ref().to_owned());
     let whole: Vec<OsString> = match *SCOPES {
         Scopes::Missing => program.collect(),
@@ -116,7 +129,7 @@ fn spawn<A: AsRef<OsStr>>(
     if let Some(folder) = folder.or_else(|| std::env::var_os("HOME").map(PathBuf::from)) {
         command.current_dir(folder);
     }
-    command.spawn()
+    Ok(command)
 }
 
 /// A scope of its own keeps a program running when Temoto's service is stopped, and lets the
@@ -204,10 +217,39 @@ mod tests {
             assert!(run("exit 0", shell).await.is_ok(), "{shell:?}");
             let failed = run("exit 3", shell).await;
             assert!(
-                matches!(failed, Err(LaunchError::Failed(status)) if status.code() == Some(3)),
+                matches!(&failed, Err(LaunchError::Ended(status, _)) if status.code() == Some(3)),
                 "{shell:?}: {failed:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_command_that_fails_tells_why() {
+        let failed = run("echo fine; echo 'no such lamp' >&2; exit 3", Shell::Plain).await;
+        let told = failed.unwrap_err().to_string();
+        assert!(told.ends_with("3\nno such lamp"), "{told}");
+        let much = "yes error | head -c 300000 >&2; echo 'the end' >&2; exit 1";
+        let told = run(much, Shell::Plain).await.unwrap_err().to_string();
+        assert!(
+            told.len() < 2200 && told.ends_with("the end"),
+            "{}",
+            told.len()
+        );
+    }
+
+    #[tokio::test]
+    async fn what_a_command_leaves_running_neither_holds_it_up_nor_dies() {
+        let folder = tempfile::tempdir().unwrap();
+        let proof = folder.path().join("proof");
+        let script = format!(
+            "(sleep 1; echo late >&2; echo late >&2; touch {}) & exit 1",
+            proof.display()
+        );
+        let began = std::time::Instant::now();
+        assert!(run(&script, Shell::Plain).await.is_err());
+        assert!(began.elapsed() < Duration::from_millis(900));
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(proof.exists());
     }
 
     #[tokio::test]

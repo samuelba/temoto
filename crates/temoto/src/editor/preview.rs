@@ -417,3 +417,27 @@ fn a_lost_deck_offers_an_earlier_version() {
     assert_eq!(*app.draft.as_ref().unwrap().deck(), earlier);
     assert!(app.toast.as_ref().unwrap().can_undo);
 }
+
+#[test]
+fn a_command_that_failed_says_why() {
+    let mut app = app();
+    let script = "curl -fsS http://lamp.local/toggle".to_owned();
+    let command = Kind::Command {
+        script,
+        confirm: false,
+        shell: Shell::Plain,
+    };
+    edit(&mut app, Edit::AddPage);
+    edit(&mut app, Edit::Create(command, None));
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    let error = "it ended with exit status: 6\ncurl: (6) Could not resolve host: lamp.local";
+    app.status.failures.insert(id, error.to_owned());
+    render(&app, "failed");
+    let _ = app.update(Message::Try(id));
+    assert!(app.toast.as_ref().unwrap().is_error, "nobody is there");
+    app.trying = Some(id);
+    let _ = app.update(Message::Tried(Err(error.to_owned())));
+    assert_eq!(app.trying, None);
+    let told = &app.toast.as_ref().unwrap().text;
+    assert_eq!(told, "It ended with exit status: 6.");
+}

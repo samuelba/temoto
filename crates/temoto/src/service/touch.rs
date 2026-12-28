@@ -40,6 +40,11 @@ pub fn action(
     meaning(component, gesture)
 }
 
+/// What a press on the computer means. Nothing for what only the phone can do.
+pub fn press(deck: &Deck, pressed: ComponentId) -> Option<Action> {
+    meaning(deck.component(pressed)?, Gesture::Tap)
+}
+
 fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
     let action = match (&component.kind, gesture) {
         (Kind::Volume(VolumeControl::Slider), Gesture::Set { value }) => {

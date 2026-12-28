@@ -143,6 +143,9 @@ A command starts in your home folder, and you choose what runs it:
 | **Your shell** | Your login shell as in a terminal, so aliases, functions and `PATH` from `.bashrc` or the like work. |
 | **Terminal** | The same in a new terminal window, which stays open until you press Enter. For commands that print something or ask. |
 
+**Try it** runs the command from the editor. When one fails, there or from the phone, the end of its
+error output is shown below it. The phone only says that it failed.
+
 ### Keys
 
 | Key | Does |

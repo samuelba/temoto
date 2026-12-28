@@ -3,6 +3,7 @@ pub mod layout;
 pub mod measuring;
 mod pace;
 pub mod pictures;
+mod programs;
 pub mod request;
 pub mod running;
 pub mod start;
