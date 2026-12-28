@@ -92,6 +92,7 @@ internal fun WireState.toModel(now: Long): ComponentState = when (this) {
             second?.coerceIn(0f, 1f),
             background?.let(Rgb::parse),
             pair = pair?.run { ValuePair(first, second, unit) } ?: second?.let { pairIn(text) },
+            full = full?.takeIf { it.isFinite() && it > 0 },
         )
     is WireState.Action -> ComponentState.Action(
         when (status) {

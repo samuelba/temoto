@@ -72,6 +72,14 @@ impl Peak {
     fn share(self, value: f64) -> f32 {
         (value / self.0).clamp(0.0, 1.0) as f32
     }
+
+    #[expect(clippy::cast_possible_truncation, reason = "for a graph")]
+    fn full(self, reading: Reading) -> Reading {
+        Reading {
+            full: Some(self.0 as f32),
+            ..reading
+        }
+    }
 }
 
 /// Bytes per second in both directions, measured from one time to the next.
@@ -134,7 +142,7 @@ impl Rates {
             Direction::Both(_) => into.max(out),
         };
         self.peak = self.peak.after(largest, seconds, LEAST);
-        Some(match direction {
+        let reading = match direction {
             Direction::In | Direction::Out => {
                 reading(self.peak.share(largest), speed(largest, unit))
             }
@@ -149,7 +157,8 @@ impl Rates {
                 let (fill, second) = (self.peak.share(into), self.peak.share(out));
                 Reading::pair(fill, Some(second), pair)
             }
-        })
+        };
+        Some(self.peak.full(reading))
     }
 }
 
@@ -210,7 +219,8 @@ impl Turns {
         let before = self.before.replace(now).unwrap_or(now);
         let seconds = now.duration_since(before).as_secs_f64();
         self.peak = self.peak.after(turns.into(), seconds, LEAST_TURNS);
-        reading(self.peak.share(turns.into()), format!("{turns} rpm"))
+        let reading = reading(self.peak.share(turns.into()), format!("{turns} rpm"));
+        self.peak.full(reading)
     }
 }
 
@@ -267,6 +277,8 @@ mod tests {
         let later = read(62, 640_001_000).unwrap();
         assert_eq!(later.text, "10.0 MB/s");
         assert!((later.fill - 0.5).abs() < 0.01, "{}", later.fill);
+        let speed = later.fill * later.full.unwrap();
+        assert!((speed - 10e6).abs() < 1e4, "{speed}, for a graph");
     }
 
     #[test]

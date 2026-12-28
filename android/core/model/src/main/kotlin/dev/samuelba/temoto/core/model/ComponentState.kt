@@ -17,7 +17,7 @@ sealed interface ComponentState {
     /**
      * Some measure two things at once, such as memory and swap; [second] is how full the other one is.
      * A temperature may have a [background] of its own, in place of the face's. [pair] is what [text] consists of if it
-     * tells two values.
+     * tells two values. [full] is what a full one is, always in the same unit, if that changes with the recent peak.
      */
     data class Gauge(
         val fill: Float,
@@ -25,6 +25,7 @@ sealed interface ComponentState {
         val second: Float? = null,
         val background: Rgb? = null,
         val pair: ValuePair? = null,
+        val full: Float? = null,
     ) : ComponentState
 
     /** [isOn] and [text] tell of what the button is for, if the computer looks at that. */

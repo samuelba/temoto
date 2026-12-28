@@ -207,7 +207,7 @@ class DeckViewModel @Inject constructor(
 
     private fun DeckUiState.graphed(placed: Placed): GraphPoint? = when (val control = placed.control) {
         Control.Gauge(GaugeView.GRAPH) ->
-            (states[placed.id] as? ComponentState.Gauge)?.takeIf { isConnected }?.let { GraphPoint(it.fill, it.second) }
+            (states[placed.id] as? ComponentState.Gauge)?.takeIf { isConnected }?.let { GraphPoint(it.fill, it.second, it.full) }
         is Control.PhoneBattery -> battery?.takeIf { control.view == GaugeView.GRAPH }?.let { GraphPoint(it.charge) }
         else -> null
     }

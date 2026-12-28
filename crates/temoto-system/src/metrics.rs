@@ -50,6 +50,9 @@ pub struct Reading {
     pub text: String,
     /// The fill of a second bar or line.
     pub second: Option<f32>,
+    /// What a full bar is, if that changes with the recent peak. Always in the same unit, so that a
+    /// graph can compare it with earlier ones.
+    pub full: Option<f32>,
     /// What `text` consists of when it tells two values.
     pub pair: Option<Pair>,
     /// What a temperature is, to show it in another unit than `text` does.
@@ -110,7 +113,7 @@ impl Reading {
             text: pair.to_string(),
             second,
             pair: Some(pair),
-            celsius: None,
+            ..Self::default()
         }
     }
 

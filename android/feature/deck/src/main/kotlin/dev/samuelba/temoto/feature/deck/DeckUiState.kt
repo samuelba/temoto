@@ -16,8 +16,23 @@ import dev.samuelba.temoto.core.model.Placed
 import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.core.model.Settings
 
-/** How full something was, and the [second] thing that is measured with it. */
-data class GraphPoint(val fill: Float, val second: Float? = null)
+/** How full something was, and the [second] thing that is measured with it. [full] is what was full then. */
+data class GraphPoint(val fill: Float, val second: Float? = null, val full: Float? = null)
+
+/** Leaves some room above the largest point, so that it does not seem to be cut off. */
+private const val ROOM_ABOVE = 1.1f
+
+/** What is full changes with the recent peak, so all points are compared with the largest one that is shown. */
+internal fun List<GraphPoint>.onOneScale(): List<GraphPoint> {
+    val scales = mapNotNull { it.full }
+    if (scales.isEmpty() || scales.size < size) return this
+    val largest = maxOf { maxOf(it.fill, it.second ?: 0f) * (it.full ?: 0f) }
+    val top = maxOf(largest, scales.min()) * ROOM_ABOVE
+    return map { point ->
+        val scale = (point.full ?: top) / top
+        GraphPoint(point.fill * scale, point.second?.times(scale), top)
+    }
+}
 
 @Immutable
 data class DeckUiState(

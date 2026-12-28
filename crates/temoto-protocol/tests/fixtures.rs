@@ -97,6 +97,7 @@ fn states() -> Vec<State> {
             fill: 0.5.into(),
             text: "61 °C".into(),
             second: None,
+            full: None,
             pair: None,
             background: None,
         },
@@ -104,6 +105,7 @@ fn states() -> Vec<State> {
             fill: 0.5.into(),
             text: "15.5 | 1.0 GB".into(),
             second: Some(0.25.into()),
+            full: Some(1.5e9),
             pair: Some(Pair {
                 first: "15.5".into(),
                 second: "1.0".into(),
@@ -115,6 +117,7 @@ fn states() -> Vec<State> {
             fill: 0.75.into(),
             text: "190 °F".into(),
             second: None,
+            full: None,
             pair: None,
             background: Some("#b91c1c".into()),
         },
@@ -325,6 +328,7 @@ fn odd_numbers_never_break_a_message() {
             fill: value.into(),
             text: String::new(),
             second: None,
+            full: None,
             pair: None,
             background: None,
         };

@@ -150,6 +150,7 @@ fn gauge(reading: &Reading, style: &Style, unit: TemperatureUnit) -> State {
             .celsius
             .map_or_else(|| reading.text.clone(), |celsius| unit.text(celsius)),
         second: reading.second.map(Into::into),
+        full: reading.full,
         pair: reading.pair.as_ref().map(|pair| Pair {
             first: pair.first.clone(),
             second: pair.second.clone(),
@@ -460,6 +461,7 @@ mod tests {
             fill: 0.42.into(),
             text: "42 %".into(),
             second: None,
+            full: None,
             pair: None,
             background: None,
         };
@@ -511,6 +513,7 @@ mod tests {
             fill: 0.88.into(),
             text: "190 °F".into(),
             second: None,
+            full: None,
             pair: None,
             background: Some("#b91c1c".into()),
         };

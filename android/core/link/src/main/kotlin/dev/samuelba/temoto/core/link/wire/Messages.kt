@@ -283,6 +283,7 @@ internal sealed interface WireState {
         val fill: Float,
         val text: String,
         val second: Float? = null,
+        val full: Float? = null,
         val pair: WirePair? = null,
         val background: String? = null,
     ) : WireState

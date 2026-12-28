@@ -62,6 +62,7 @@ class FixturesTest {
         assertEquals(listOf(Rgb(0xB91C1C)), heated)
         val pairs = states.mapNotNull { (it.state.toModel(NOW) as? ComponentState.Gauge)?.pair }
         assertEquals(listOf(ValuePair("15.5", "1.0", "GB")), pairs)
+        assertEquals(listOf(1.5e9f), states.mapNotNull { (it.state.toModel(NOW) as? ComponentState.Gauge)?.full })
         val actions = states.mapNotNull { it.state.toModel(NOW) as? ComponentState.Action }
         assertEquals(listOf(true), actions.mapNotNull { it.isOn })
         assertEquals(listOf("21 °C"), actions.mapNotNull { it.text })

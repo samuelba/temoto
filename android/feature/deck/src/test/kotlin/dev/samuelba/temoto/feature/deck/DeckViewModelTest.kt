@@ -294,12 +294,12 @@ class DeckViewModelTest {
 
     @Test
     fun `graphs go on when nothing changes, but not while the desktop is gone`() = test { viewModel ->
-        deck.states.value = mapOf(graph.id to ComponentState.Gauge(0.5f, "50 %", second = 0.1f))
+        deck.states.value = mapOf(graph.id to ComponentState.Gauge(0.5f, "50 %", second = 0.1f, full = 8f))
         viewModel.onEvent(DeckEvent.PageShown(PageId(1)))
         assertEquals(listOf(PageId(1)), deck.shown)
         val looking = backgroundScope.launch { viewModel.state.collect { } }
         advanceTimeBy(6_100)
-        assertEquals(List(3) { GraphPoint(0.5f, 0.1f) }, viewModel.state.value.history[graph.id])
+        assertEquals(List(3) { GraphPoint(0.5f, 0.1f, 8f) }, viewModel.state.value.history[graph.id])
         deck.status.value = LinkStatus.Connecting
         advanceTimeBy(6_000)
         assertEquals(3, viewModel.state.value.history[graph.id]?.size)

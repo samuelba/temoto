@@ -345,6 +345,10 @@ pub enum State {
         /// For a gauge that shows two things at once.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second: Option<Fraction>,
+        /// What a full gauge is, if that changes with the recent peak. Always in the same unit, so
+        /// that a graph can show earlier points on the same scale.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full: Option<f32>,
         /// What `text` consists of if it tells two values, to show them in two colors.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pair: Option<Pair>,

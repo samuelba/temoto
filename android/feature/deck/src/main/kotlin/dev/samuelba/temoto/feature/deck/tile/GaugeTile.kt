@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -44,6 +45,7 @@ import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.feature.deck.GraphPoint
+import dev.samuelba.temoto.feature.deck.onOneScale
 
 /** As many points as a graph has when it is full. */
 internal const val GRAPH_POINTS = 60
@@ -82,7 +84,7 @@ internal fun GaugeTile(
                 if (view == GaugeView.BAR) {
                     Bars(face, gauge, accent, fitsOneLine)
                 } else {
-                    Graph(history, accent, face, Modifier.weight(1f).fillMaxWidth())
+                    Graph(remember(history) { history.onOneScale() }, accent, face, Modifier.weight(1f).fillMaxWidth())
                 }
             }
         }

@@ -363,6 +363,7 @@
         "component": 5,
         "state": {
           "fill": 0.5,
+          "full": 1500000000.0,
           "pair": {
             "first": "15.5",
             "second": "1.0",
