@@ -5,9 +5,9 @@ use std::time::Duration;
 use temoto::service::request::Request;
 use temoto_deck::{Component, ComponentId, Kind, Shell, Step};
 use temoto_link::identity::Identity;
-use temoto_protocol::{Control, FromDesktop, FromPhone, Gesture};
+use temoto_protocol::{Control, FromPhone, Gesture};
 
-use crate::desktop::{Desktop, add, command, connect_with, empty, hear, layout, pair};
+use crate::desktop::{Desktop, add, command, connect_with, empty, layout, pair, turned};
 
 fn run(script: String) -> Step {
     let shell = Shell::Plain;
@@ -84,14 +84,6 @@ async fn a_long_press_turns_the_phone_that_was_pressed() {
         gesture: Gesture::Hold,
     };
     phone.say(&held).await.unwrap();
-    loop {
-        if let FromDesktop::States {
-            page: Some(page), ..
-        } = hear(&mut phone).await
-        {
-            assert_eq!(page, media.0);
-            break;
-        }
-    }
+    assert_eq!(turned(&mut phone).await, media);
     desktop.quit().await;
 }

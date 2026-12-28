@@ -323,7 +323,7 @@ impl App {
     /// Draws the icons that an open list of apps needs.
     pub fn draw_dialog(&mut self) -> Task<Message> {
         match self.dialog {
-            Some(Dialog::Apps(_)) => self.pictures.draw_apps().map(Message::Drawn),
+            Some(Dialog::Apps(..)) => self.pictures.draw_apps().map(Message::Drawn),
             _ => Task::none(),
         }
     }

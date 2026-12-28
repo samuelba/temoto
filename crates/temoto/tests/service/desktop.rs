@@ -10,7 +10,7 @@ use temoto::service::running::{Parts, run};
 use temoto::service::updates::Updates;
 use temoto::service::websites::Websites;
 use temoto::storage::Storage;
-use temoto_deck::{Area, ComponentId, Deck, Grid, Kind, Orientation, Shell, Style};
+use temoto_deck::{Area, ComponentId, Deck, Grid, Kind, Orientation, PageId, Shell, Style};
 use temoto_link::hub::{Config, Event, Hub};
 use temoto_link::identity::{Fingerprint, Identity};
 use temoto_link::phone::{Greeting, TestPhone};
@@ -19,6 +19,7 @@ use temoto_protocol::{
 };
 use temoto_system::audio::Audio;
 use temoto_system::favicon::FaviconError;
+use temoto_system::focused::Focused;
 use temoto_system::media::Media;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -42,6 +43,7 @@ pub struct Desktop {
     pub events: mpsc::Sender<Event>,
     pub alerts: mpsc::Receiver<Alert>,
     pub locked: watch::Sender<bool>,
+    pub focused: watch::Sender<Focused>,
 }
 
 impl Desktop {
@@ -91,6 +93,7 @@ impl Desktop {
         let (changes, status) = watch::channel(Status::default());
         let (alert, alerts) = mpsc::channel(8);
         let (locked, is_locked) = watch::channel(false);
+        let (focused, in_front) = watch::channel(Focused::Unknown);
         let updates = Updates::start(storage.clone(), alert.clone(), || async { Ok(None) });
         let websites = Websites::start(storage.website_icons(), |origin| async move {
             (origin == "https://example.com")
@@ -112,6 +115,7 @@ impl Desktop {
             audio: Audio::at(folder.join("no-sound")),
             media: Media::at(format!("unix:path={}/no-bus", folder.display())),
             locked: is_locked,
+            focused: in_front,
             requests: asked,
             changes,
             alerts: alert,
@@ -130,6 +134,7 @@ impl Desktop {
             events: tell,
             alerts,
             locked,
+            focused,
         }
     }
 
@@ -221,6 +226,18 @@ pub async fn state(phone: &mut TestPhone<TcpStream>, id: ComponentId) -> State {
                 states.into_iter().find(|state| state.component == id.0)
         {
             return state;
+        }
+    }
+}
+
+/// The page that the computer turns the phone to next.
+pub async fn turned(phone: &mut TestPhone<TcpStream>) -> PageId {
+    loop {
+        if let FromDesktop::States {
+            page: Some(page), ..
+        } = hear(phone).await
+        {
+            return PageId(page);
         }
     }
 }

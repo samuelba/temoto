@@ -53,6 +53,8 @@ pub enum Edit {
     Change(Component, Option<Field>),
     AddPage,
     RenamePage(String),
+    /// The apps that phones turn to the shown page for.
+    FollowApps(Vec<String>),
     MovePage(usize),
     DeletePage,
     AddProfile,
@@ -272,6 +274,7 @@ impl Draft {
                 (deck, place, None)
             }
             Edit::RenamePage(name) => stay(deck.rename_page(profile, page, name)?),
+            Edit::FollowApps(apps) => stay(deck.set_page_apps(profile, page, &apps)?),
             Edit::MovePage(to) => stay(deck.move_page(profile, page, to)?),
             Edit::DeletePage => {
                 let index = self.page_index();

@@ -6,6 +6,7 @@ pub mod art;
 pub mod audio;
 pub mod battery;
 pub mod favicon;
+pub mod focused;
 pub mod icons;
 pub mod keys;
 pub mod launch;

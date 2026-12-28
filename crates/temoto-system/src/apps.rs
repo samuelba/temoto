@@ -51,6 +51,33 @@ pub fn find(id: &str) -> Option<App> {
     entry(id).map(|entry| app(&entry, &languages))
 }
 
+/// The ID of the app that a window belongs to, by what the window calls it.
+pub fn of_window(name: &str) -> Option<String> {
+    let entries = Iter::new(default_paths()).entries(None::<&[&str]>);
+    belonging(name, entries.filter(|entry| !entry.hidden()))
+}
+
+/// Most windows use the ID. Some have a name that the entry tells, or leave out who made the app.
+fn belonging(name: &str, entries: impl Iterator<Item = DesktopEntry>) -> Option<String> {
+    let is_same = |other: &str| other.eq_ignore_ascii_case(name);
+    let fits = |entry: &DesktopEntry| {
+        let id = entry.id();
+        if id == name {
+            Some(0)
+        } else if is_same(id) {
+            Some(1)
+        } else if entry.startup_wm_class().is_some_and(is_same) {
+            Some(2)
+        } else {
+            id.rsplit('.').next().is_some_and(is_same).then_some(3)
+        }
+    };
+    entries
+        .filter_map(|entry| Some((fits(&entry)?, entry.no_display(), entry.id().to_owned())))
+        .min_by_key(|(rank, is_helper, _)| (*rank, *is_helper))
+        .map(|(.., id)| id)
+}
+
 /// Starts an app and returns once it seems to run.
 pub async fn start(id: &str) -> Result<(), LaunchError> {
     let entry = entry(id).ok_or_else(|| LaunchError::NoSuchApp(id.to_owned()))?;
@@ -150,6 +177,28 @@ mod tests {
         ] {
             assert!(!shown(hidden), "{hidden}");
         }
+    }
+
+    #[test]
+    fn a_window_finds_its_app() {
+        let entry = |id: &str, lines: &str| {
+            let text = format!("[Desktop Entry]\nName=App\nExec=true\n{lines}");
+            let path = format!("/a/{id}.desktop");
+            DesktopEntry::from_str(path, &text, None::<&[&str]>).unwrap()
+        };
+        let all = || {
+            [
+                entry("org.mozilla.firefox", ""),
+                entry("code-links", "StartupWMClass=Code - OSS\nNoDisplay=true"),
+                entry("code", "StartupWMClass=Code - OSS"),
+                entry("com.example.code", ""),
+            ]
+        };
+        let found = |name| belonging(name, all().into_iter());
+        assert_eq!(found("firefox").as_deref(), Some("org.mozilla.firefox"));
+        assert_eq!(found("code - oss").as_deref(), Some("code"));
+        assert_eq!(found("Code").as_deref(), Some("code"));
+        assert_eq!(found("gimp"), None);
     }
 
     #[test]

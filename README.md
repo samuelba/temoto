@@ -119,6 +119,16 @@ have its own label, icon and colours. Icons come from the app or the website, fr
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
 
+### Pages that follow your apps
+
+Under **Follows apps** in the settings of a page, choose the apps it is for. While one of them is in
+front on the computer, connected phones show that page. Afterwards they return to the page before,
+unless you turned to another one yourself.
+
+This needs a desktop that tells which app is in front: COSMIC, or one with the protocol
+`wlr-foreign-toplevel-management`, such as Sway and Hyprland. GNOME and KDE Plasma do not tell, so
+the setting is hidden there.
+
 ### Export and import
 
 With no component selected, **Export** under **Profile** saves the profile as a `.temoto` file, with

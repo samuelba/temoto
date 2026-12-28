@@ -399,6 +399,22 @@ fn single_rows_and_two_memories_draw() {
 }
 
 #[test]
+fn a_page_shows_the_apps_it_follows() {
+    let mut app = app();
+    app.status.knows_front = true;
+    render(&app, "unfollowed");
+    let found = ["Firefox", "VLC media player"].map(|name| temoto_system::apps::App {
+        id: name.to_owned(),
+        name: name.to_owned(),
+        icon: None,
+    });
+    let _ = app.update(Message::AppsFound(found.to_vec()));
+    let apps = found.map(|app| app.id).to_vec();
+    edit(&mut app, Edit::FollowApps(apps));
+    render(&app, "followed");
+}
+
+#[test]
 fn a_lost_deck_offers_an_earlier_version() {
     let folder = tempfile::tempdir().unwrap();
     let storage = Storage::at(folder.path());

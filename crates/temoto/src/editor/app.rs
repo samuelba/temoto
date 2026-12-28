@@ -16,6 +16,7 @@ use temoto_ui::{Palette, Scheme};
 use zbus::Connection;
 
 use super::devices::{self, Devices};
+use super::dialogs::AppFor;
 use super::draft::{Draft, Edit, Field};
 use super::keys::{self, Recorded};
 use super::pictures::{self, Drawn, Pictures};
@@ -62,14 +63,13 @@ pub struct Carry {
 #[derive(Debug, Clone)]
 pub enum Dialog {
     Devices(Devices),
-    Apps(Chooser),
-    Icons(Chooser),
+    Apps(AppFor, Chooser),
+    Icons(ComponentId, Chooser),
 }
 
-/// A list to choose from, for one component or step.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A list to choose from.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Chooser {
-    pub of: Slot,
     pub search: String,
     /// The entry that the keys are at.
     pub at: usize,
@@ -105,7 +105,7 @@ pub enum Message {
     OpenColor(Option<(Field, Hsv)>),
     PickColor(Field, Hsv),
     ClearColor(Field),
-    ChooseApp(Slot),
+    ChooseApp(AppFor),
     ChooseIcon(ComponentId),
     SearchDialog(String),
     AppChosen(String),

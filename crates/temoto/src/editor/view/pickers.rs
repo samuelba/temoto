@@ -24,8 +24,8 @@ impl App {
     /// How many entries an open list has.
     pub fn choices(&self) -> usize {
         match &self.dialog {
-            Some(Dialog::Apps(chooser)) => self.pictures.apps(&chooser.search).len(),
-            Some(Dialog::Icons(chooser)) => icons::search(&chooser.search).len().min(MOST_ICONS),
+            Some(Dialog::Apps(_, chooser)) => self.pictures.apps(&chooser.search).len(),
+            Some(Dialog::Icons(_, chooser)) => icons::search(&chooser.search).len().min(MOST_ICONS),
             _ => 0,
         }
     }
@@ -33,11 +33,11 @@ impl App {
     /// Chooses the entry that the keys are at.
     pub fn highlighted(&self) -> Option<Message> {
         match self.dialog.as_ref()? {
-            Dialog::Apps(chooser) => {
+            Dialog::Apps(_, chooser) => {
                 let apps = self.pictures.apps(&chooser.search);
                 Some(Message::AppChosen(apps.get(chooser.at)?.id.clone()))
             }
-            Dialog::Icons(chooser) => {
+            Dialog::Icons(_, chooser) => {
                 let found = icons::search(&chooser.search);
                 let name = found.get(chooser.at)?.name.to_owned();
                 Some(Message::IconChosen(IconSource::Library(name)))

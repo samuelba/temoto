@@ -5,7 +5,7 @@ use temoto_link::hub::{Config, Hub};
 use temoto_link::network::DEFAULT_PORT;
 use temoto_system::audio::Audio;
 use temoto_system::media::Media;
-use temoto_system::{favicon, screen_lock};
+use temoto_system::{favicon, focused, screen_lock};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 use zbus::Connection;
@@ -81,6 +81,7 @@ pub async fn serve() -> anyhow::Result<()> {
         audio: Audio::start(),
         media: Media::start(),
         locked: screen_lock::follow(),
+        focused: focused::follow(),
         requests: asked,
         changes,
         alerts,

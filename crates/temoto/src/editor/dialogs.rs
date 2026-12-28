@@ -21,13 +21,17 @@ pub const DIALOG_LIST: &str = "dialog-list";
 /// How many rows stay visible above the one that the keys are at.
 const ROWS_ABOVE: usize = 4;
 
-impl Chooser {
-    fn new(of: impl Into<Slot>) -> Self {
-        Self {
-            of: of.into(),
-            search: String::new(),
-            at: 0,
-        }
+/// What an app is chosen for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppFor {
+    Press(Slot),
+    /// The shown page, which then follows the app.
+    Page,
+}
+
+impl<T: Into<Slot>> From<T> for AppFor {
+    fn from(slot: T) -> Self {
+        Self::Press(slot.into())
     }
 }
 
@@ -47,34 +51,35 @@ impl App {
     pub fn update_dialog(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ChooseApp(of) => {
-                self.dialog = Some(Dialog::Apps(Chooser::new(of)));
+                self.dialog = Some(Dialog::Apps(of, Chooser::default()));
                 Task::batch([self.draw_dialog(), operation::focus(DIALOG_SEARCH)])
             }
             Message::ChooseIcon(of) => {
-                self.dialog = Some(Dialog::Icons(Chooser::new(of)));
+                self.dialog = Some(Dialog::Icons(of, Chooser::default()));
                 operation::focus(DIALOG_SEARCH)
             }
             Message::SearchDialog(text) => {
-                if let Some(Dialog::Apps(chooser) | Dialog::Icons(chooser)) = &mut self.dialog {
+                if let Some(Dialog::Apps(_, chooser) | Dialog::Icons(_, chooser)) = &mut self.dialog
+                {
                     chooser.search = text;
                     chooser.at = 0;
                 }
                 scroll_to_row(0, 0.0)
             }
-            Message::AppChosen(app) => {
-                let Some(Dialog::Apps(Chooser { of, .. })) = self.dialog.take() else {
-                    return Task::none();
-                };
-                self.change_component(of.component, |component| {
-                    of.filled(&component, Step::App { id: app })
-                })
-            }
+            Message::AppChosen(app) => match self.dialog.take() {
+                Some(Dialog::Apps(AppFor::Press(slot), _)) => self
+                    .change_component(slot.component, |component| {
+                        slot.filled(&component, Step::App { id: app })
+                    }),
+                Some(Dialog::Apps(AppFor::Page, _)) => self.follow_app(app),
+                _ => Task::none(),
+            },
             Message::IconChosen(icon) => match self.dialog.take() {
-                Some(Dialog::Icons(Chooser { of, .. })) => self.set_icon(of.component, icon),
+                Some(Dialog::Icons(of, _)) => self.set_icon(of, icon),
                 _ => Task::none(),
             },
             Message::ChooseFile => match self.dialog.take() {
-                Some(Dialog::Icons(Chooser { of, .. })) => choose_file(of.component),
+                Some(Dialog::Icons(of, _)) => choose_file(of),
                 _ => Task::none(),
             },
             Message::FileChosen(of, Ok(Some(path))) => self.set_icon(of, IconSource::File(path)),
@@ -116,8 +121,8 @@ impl App {
     fn step(&mut self, across: isize, down: isize) -> Task<Message> {
         let count = self.choices();
         let (chooser, columns, height) = match &mut self.dialog {
-            Some(Dialog::Apps(chooser)) => (chooser, 1, pickers::ROW),
-            Some(Dialog::Icons(chooser)) => (chooser, pickers::COLUMNS, pickers::ICON),
+            Some(Dialog::Apps(_, chooser)) => (chooser, 1, pickers::ROW),
+            Some(Dialog::Icons(_, chooser)) => (chooser, pickers::COLUMNS, pickers::ICON),
             _ => return Task::none(),
         };
         if count == 0 || (columns == 1 && across != 0) {
@@ -140,7 +145,7 @@ impl App {
 
     /// Goes back to typing.
     fn search_on(&mut self, typed: impl FnOnce(String) -> String) -> Task<Message> {
-        let Some(Dialog::Apps(chooser) | Dialog::Icons(chooser)) = &self.dialog else {
+        let Some(Dialog::Apps(_, chooser) | Dialog::Icons(_, chooser)) = &self.dialog else {
             return Task::none();
         };
         let search = typed(chooser.search.clone());
@@ -149,6 +154,17 @@ impl App {
             operation::focus(DIALOG_SEARCH),
             operation::move_cursor_to_end(DIALOG_SEARCH),
         ])
+    }
+
+    fn follow_app(&mut self, app: String) -> Task<Message> {
+        let Some(draft) = &self.draft else {
+            return Task::none();
+        };
+        let mut apps = draft.page().apps.clone();
+        if !apps.contains(&app) {
+            apps.push(app);
+        }
+        self.edit(Edit::FollowApps(apps))
     }
 
     fn set_icon(&mut self, of: ComponentId, icon: IconSource) -> Task<Message> {

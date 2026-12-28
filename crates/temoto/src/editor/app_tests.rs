@@ -142,7 +142,7 @@ fn press(app: &mut App, key: Named) {
 
 fn at(app: &App) -> usize {
     match &app.dialog {
-        Some(Dialog::Apps(chooser) | Dialog::Icons(chooser)) => chooser.at,
+        Some(Dialog::Apps(_, chooser) | Dialog::Icons(_, chooser)) => chooser.at,
         _ => panic!("no list is open"),
     }
 }
@@ -178,6 +178,23 @@ fn an_app_is_chosen_with_the_keys() {
         draft(&app).selected().unwrap().kind,
         Kind::App { id: app_id }
     );
+}
+
+#[test]
+fn a_page_follows_the_apps_that_were_chosen() {
+    let mut app = app();
+    with_apps(&mut app, &["Files", "Firefox"]);
+    for steps in [0, 1, 1] {
+        let _ = app.update(Message::ChooseApp(AppFor::Page));
+        for _ in 0..steps {
+            press(&mut app, Named::ArrowDown);
+        }
+        press(&mut app, Named::Enter);
+        assert!(app.dialog.is_none());
+    }
+    assert_eq!(draft(&app).page().apps, ["org.Files", "org.Firefox"]);
+    let _ = app.update(Message::Undo);
+    assert_eq!(draft(&app).page().apps, ["org.Files"]);
 }
 
 #[test]
@@ -230,7 +247,7 @@ fn typing_goes_on_after_a_walk_through_the_icons() {
     ] {
         press(&mut app, key);
     }
-    let Some(Dialog::Icons(chooser)) = &app.dialog else {
+    let Some(Dialog::Icons(_, chooser)) = &app.dialog else {
         panic!("the dialog closed");
     };
     assert_eq!((&*chooser.search, chooser.at), ("ligh", 0));

@@ -252,8 +252,8 @@ impl App {
                 let view = devices.view(&self.status, &self.updates, profiles, palette);
                 ("Phones", 620.0, view.map(Message::Devices))
             }
-            Dialog::Apps(chooser) => ("Choose an app", 520.0, self.apps_view(chooser)),
-            Dialog::Icons(chooser) => ("Choose an icon", 560.0, self.icons_view(chooser)),
+            Dialog::Apps(_, chooser) => ("Choose an app", 520.0, self.apps_view(chooser)),
+            Dialog::Icons(_, chooser) => ("Choose an icon", 560.0, self.icons_view(chooser)),
         };
         let head = row![
             text(title).size(18).font(style::BOLD).width(Length::Fill),

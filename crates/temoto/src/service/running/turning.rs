@@ -63,14 +63,19 @@ fn turned<'a>(pages: impl Iterator<Item = (&'a Connected, PageId)>) -> Option<Re
 }
 
 impl Connected {
+    /// Whether the phone has its pages, and an app that lets the computer turn them.
+    pub(super) fn can_turn(&self) -> bool {
+        self.phone.knows.contains(TURN) && self.told.is_some()
+    }
+
     /// Whether the phone will do so.
-    fn turn_to(&self, page: PageId) -> bool {
+    pub(super) fn turn_to(&self, page: PageId) -> bool {
         let turn = FromDesktop::States {
             states: Vec::new(),
             locked: None,
             page: Some(page.0),
         };
-        self.phone.knows.contains(TURN) && self.told.is_some() && self.link.say(&turn).is_ok()
+        self.can_turn() && self.link.say(&turn).is_ok()
     }
 }
 

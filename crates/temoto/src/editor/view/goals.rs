@@ -27,7 +27,7 @@ impl App {
             "" => "Choose an app…".to_owned(),
             id => self.pictures.app_name(id).unwrap_or_else(|| id.to_owned()),
         };
-        secondary_button(name, self.palette, Message::ChooseApp(slot))
+        secondary_button(name, self.palette, Message::ChooseApp(slot.into()))
     }
 
     pub(super) fn website_view<'a>(

@@ -76,6 +76,9 @@ pub struct Status {
     /// Whether components can press keys.
     #[serde(default)]
     pub keys: KeyAccess,
+    /// Whether the desktop tells which app is in front.
+    #[serde(default)]
+    pub knows_front: bool,
     /// Goes up whenever the icon of a website is new.
     #[serde(default)]
     pub website_icons: u64,

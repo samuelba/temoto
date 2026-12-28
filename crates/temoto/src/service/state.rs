@@ -8,6 +8,7 @@ use temoto_deck::{
 };
 use temoto_protocol::{ActionStatus, BlobId, ComponentState, State};
 use temoto_system::audio::{Level, Sound};
+use temoto_system::focused::Focused;
 use temoto_system::launch::Found;
 use temoto_system::media::Players;
 use temoto_system::metrics::Reading;
@@ -28,6 +29,8 @@ pub struct World {
     pub found: HashMap<ComponentId, Option<Found>>,
     /// Whether the screen is locked.
     pub locked: bool,
+    /// The app that is used right now.
+    pub front: Focused,
 }
 
 impl World {

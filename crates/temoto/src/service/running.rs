@@ -1,6 +1,7 @@
 //! The service itself: one loop that hears the phones, the desktop and the editor, and tells the
 //! phones what is new.
 
+mod following;
 mod status;
 mod turning;
 
@@ -14,10 +15,13 @@ use temoto_link::pairing::Digits;
 use temoto_protocol::{FromDesktop, FromPhone};
 use temoto_system::art;
 use temoto_system::audio::{Audio, Change};
+use temoto_system::focused::Focused;
 use temoto_system::media::Media;
 use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 use tokio::time::{Instant, sleep};
+
+use following::Followed;
 
 use super::countdowns::{self, Alert, Countdowns, Over, since_boot};
 use super::keyboard::Keyboard;
@@ -53,6 +57,7 @@ pub struct Parts {
     pub media: Media,
     /// Whether the screen is locked.
     pub locked: watch::Receiver<bool>,
+    pub focused: watch::Receiver<Focused>,
     pub requests: mpsc::Receiver<Request>,
     pub changes: watch::Sender<Status>,
     /// Hears what to tell the user.
@@ -73,6 +78,8 @@ struct Service {
     locked: watch::Receiver<bool>,
     changes: watch::Sender<Status>,
     phones: HashMap<ConnectionId, Connected>,
+    /// Also of phones that lost their connection for a moment.
+    followed: HashMap<Fingerprint, Followed>,
     world: World,
     pictures: Pictures,
     covers: Covers,
@@ -133,6 +140,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         locked: parts.locked.clone(),
         changes: parts.changes,
         phones: HashMap::new(),
+        followed: HashMap::new(),
         world: World::default(),
         pictures: Pictures::default(),
         covers: Covers::default(),
@@ -152,7 +160,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
     };
     let mut sound = service.audio.sound();
     let mut players = service.media.players();
-    let mut locked = parts.locked;
+    let (mut locked, mut focused) = (parts.locked, parts.focused);
     let mut measuring = Measuring::start();
     let mut updates = service.updates.status();
     let mut website_icons = service.websites.changes();
@@ -164,14 +172,11 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         service.world.sound = sound.borrow_and_update().clone();
         service.world.players = players.borrow_and_update().clone();
         service.world.locked = *locked.borrow_and_update();
+        service.world.front = focused.borrow_and_update().clone();
         service.world.actions = service.programs.statuses().clone();
         service.load_covers();
-        let measured = service.measured();
-        service
-            .world
-            .readings
-            .retain(|metric, _| measured.contains(metric));
-        measuring.want(measured);
+        service.follow();
+        measuring.want(service.measured());
         service.watch();
         service.tell();
         service.publish();
@@ -188,6 +193,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             Ok(()) = sound.changed() => {}
             Ok(()) = players.changed() => {}
             Ok(()) = locked.changed() => {}
+            Ok(()) = focused.changed() => {}
             Ok(()) = updates.changed() => {}
             Ok(()) = keys.changed() => {}
             Ok(()) = website_icons.changed() => service.draw(),
@@ -440,6 +446,7 @@ impl Service {
             Request::Forget(phone, answer) => {
                 self.hub.forget(phone);
                 self.countdowns.forget(phone);
+                self.followed.remove(&phone);
                 // What it said before may still be waiting to be heard.
                 self.phones
                     .retain(|_, connected| connected.phone.fingerprint != phone);
@@ -600,8 +607,12 @@ impl Service {
         }
     }
 
-    fn measured(&self) -> HashSet<temoto_deck::Metric> {
-        self.on_screen(state::measured)
+    /// Forgets the readings of everything else.
+    fn measured(&mut self) -> HashSet<temoto_deck::Metric> {
+        let measured: HashSet<_> = self.on_screen(state::measured);
+        let readings = &mut self.world.readings;
+        readings.retain(|metric, _| measured.contains(metric));
+        measured
     }
 
     /// Status commands stop while the screen is locked, as all commands do.

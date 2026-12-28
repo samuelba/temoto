@@ -15,8 +15,8 @@ pub use component::{
     StatusCommand, StatusShown, Style, VolumeControl,
 };
 pub use deck::{
-    Deck, DeckError, MAX_PAGES, MAX_SHOWN, MAX_TEXT, Orientation, Page, PageId, Placement, Profile,
-    ProfileId, Theme,
+    Deck, DeckError, MAX_APPS, MAX_PAGES, MAX_SHOWN, MAX_TEXT, Orientation, Page, PageId,
+    Placement, Profile, ProfileId, Theme,
 };
 pub use grid::{Area, Grid, GridError, Size};
 pub use keys::{Key, MAX_TYPED, Modifier, Shortcut};

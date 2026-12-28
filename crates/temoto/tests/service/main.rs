@@ -2,6 +2,7 @@
 //! real phone.
 
 mod desktop;
+mod following;
 #[path = "../../../temoto-system/tests/portal/mod.rs"]
 mod portal;
 mod steps;
@@ -9,8 +10,8 @@ mod steps;
 use std::time::Duration;
 
 use desktop::{
-    Desktop, ICON, add, command, connect, connect_with, done, empty, hear, layout, locked, pair,
-    state, tap,
+    Desktop, ICON, add, command, connect, connect_with, done, empty, layout, locked, pair, state,
+    tap, turned,
 };
 use portal::{Bus, Known, Portal};
 use temoto::service::request::{KeyAccess, Request, Way};
@@ -22,7 +23,7 @@ use temoto_deck::{
 use temoto_link::hub::Event;
 use temoto_link::identity::Identity;
 use temoto_link::phone::Greeting;
-use temoto_protocol::{ActionStatus, Control, Countdown, FromDesktop, FromPhone, Layout, State};
+use temoto_protocol::{ActionStatus, Control, Countdown, FromPhone, Layout, State};
 use tokio::time::timeout;
 
 #[tokio::test]
@@ -396,15 +397,7 @@ async fn the_computer_turns_the_pages_of_phones_that_can() {
     let mut phone = connect_with(&desktop, &identity, &["turn"]).await.0;
     layout(&mut phone).await;
     turn("media", Some("test phone")).await.unwrap();
-    loop {
-        if let FromDesktop::States {
-            page: Some(page), ..
-        } = hear(&mut phone).await
-        {
-            assert_eq!(page, media.0);
-            break;
-        }
-    }
+    assert_eq!(turned(&mut phone).await, media);
     assert!(turn("Media", Some("Tablet")).await.is_err());
     let error = turn("Video", None).await.unwrap_err();
     assert!(error.ends_with("a page called Video"), "{error}");
