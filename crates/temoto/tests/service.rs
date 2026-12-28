@@ -169,12 +169,21 @@ impl Desktop {
 }
 
 async fn connect(desktop: &Desktop, identity: &Identity) -> (TestPhone<TcpStream>, Greeting) {
+    connect_with(desktop, identity, &[]).await
+}
+
+async fn connect_with(
+    desktop: &Desktop,
+    identity: &Identity,
+    knows: &[&str],
+) -> (TestPhone<TcpStream>, Greeting) {
     let stream = TcpStream::connect(("127.0.0.1", desktop.port))
         .await
         .unwrap();
     let mut phone = TestPhone::connect(stream, identity, Some(desktop.fingerprint))
         .await
         .unwrap();
+    phone.knows = knows.iter().map(|name| (*name).to_owned()).collect();
     let greeting = phone.greet().await.unwrap();
     (phone, greeting)
 }
@@ -615,6 +624,48 @@ async fn a_press_on_the_computer_tells_why_it_failed() {
     let set = |answer| Request::SetDeck(fixed, answer);
     desktop.ask(set).await.unwrap();
     desktop.until(|now| now.failures.is_empty()).await;
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn the_computer_turns_the_pages_of_phones_that_can() {
+    let folder = tempfile::tempdir().unwrap();
+    let deck = empty();
+    let (deck, media) = deck.add_page(deck.profiles[0].id, "Media").unwrap();
+    let desktop = Desktop::start(folder.path(), deck).await;
+    let turn = |page: &str, phone: Option<&str>| {
+        let (page, phone) = (page.to_owned(), phone.map(str::to_owned));
+        desktop.ask(|answer| Request::Turn {
+            page,
+            phone,
+            answer,
+        })
+    };
+    let error = turn("Media", None).await.unwrap_err();
+    assert_eq!(error, "no phone is connected");
+
+    let (identity, _) = Identity::generate().unwrap();
+    let mut old = pair(&desktop, &identity).await;
+    layout(&mut old).await;
+    let error = turn("Media", None).await.unwrap_err();
+    assert!(error.contains("too old"), "{error}");
+    drop(old);
+
+    let mut phone = connect_with(&desktop, &identity, &["turn"]).await.0;
+    layout(&mut phone).await;
+    turn("media", Some("test phone")).await.unwrap();
+    loop {
+        if let FromDesktop::States {
+            page: Some(page), ..
+        } = hear(&mut phone).await
+        {
+            assert_eq!(page, media.0);
+            break;
+        }
+    }
+    assert!(turn("Media", Some("Tablet")).await.is_err());
+    let error = turn("Video", None).await.unwrap_err();
+    assert!(error.ends_with("a page called Video"), "{error}");
     desktop.quit().await;
 }
 

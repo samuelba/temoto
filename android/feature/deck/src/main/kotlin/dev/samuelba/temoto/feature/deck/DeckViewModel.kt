@@ -62,6 +62,9 @@ class DeckViewModel @Inject constructor(
     private val _effects = Channel<DeckEffect>(Channel.CONFLATED)
     val effects: Flow<DeckEffect> = _effects.receiveAsFlow()
 
+    /** The pages that the desktop wants to be shown, each once. */
+    val turns: Flow<PageId> = deck.turns
+
     private val layout = combine(deck.layout, timers.times) { layout, times -> layout?.with(times) }
     private val decoder = PictureDecoder()
     private var page: PageId? = null

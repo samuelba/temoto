@@ -19,6 +19,12 @@ pub enum Request {
     SetDeck(Box<Deck>, Answer<()>),
     /// Does what a tap on the phone would, and answers how it went.
     Press(ComponentId, Answer<()>),
+    /// Turns connected phones to the page with this name, or only the phone with this one.
+    Turn {
+        page: String,
+        phone: Option<String>,
+        answer: Answer<()>,
+    },
     Status(Answer<Status>),
     /// Answers with what the QR code says.
     OpenPairing(Answer<String>),

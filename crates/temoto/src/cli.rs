@@ -1,5 +1,7 @@
 //! The command line. Without a command, Temoto opens its editor.
 
+mod pressing;
+
 use std::io::{self, BufRead as _, IsTerminal as _, Write as _};
 use std::time::Duration;
 
@@ -38,6 +40,23 @@ enum Command {
     Serve,
     /// Show the paired phones and those on USB.
     Status,
+    /// Do what a tap on a component does.
+    Press {
+        /// The label or the ID of the component.
+        #[arg(required_unless_present = "list")]
+        component: Option<String>,
+        /// Show what can be pressed.
+        #[arg(long, conflicts_with = "component")]
+        list: bool,
+    },
+    /// Turn the connected phones to a page.
+    Page {
+        /// The name of the page, or such as "Page 2" if it has none.
+        name: String,
+        /// Only the phone with this name.
+        #[arg(long)]
+        phone: Option<String>,
+    },
     /// Pair a phone from this terminal.
     Pair,
     /// Use a phone over USB, or stop doing so.
@@ -94,6 +113,14 @@ async fn execute(command: Command) -> anyhow::Result<()> {
     match command {
         Command::Serve => service::start::serve().await,
         Command::Status => status().await,
+        Command::Press { component, .. } => {
+            let client = client().await?;
+            match component {
+                Some(component) => pressing::press(&client, &component).await,
+                None => pressing::list(&client).await,
+            }
+        }
+        Command::Page { name, phone } => Ok(client().await?.turn(&name, phone.as_deref()).await?),
         Command::Pair => pair().await,
         Command::Usb { serial, off } => use_usb(serial, !off).await,
         Command::UsbSetup { show } => usb_setup(show).await,
@@ -264,5 +291,10 @@ mod tests {
     #[test]
     fn the_command_line_is_sound() {
         Arguments::command().debug_assert();
+        let is_right = |line: &str| Arguments::try_parse_from(line.split(' ')).is_ok();
+        assert!(is_right("temoto press Lamp"));
+        assert!(is_right("temoto press --list"));
+        assert!(!is_right("temoto press"));
+        assert!(!is_right("temoto press Lamp --list"));
     }
 }

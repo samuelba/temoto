@@ -63,6 +63,8 @@ import dev.samuelba.temoto.core.model.Placed
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
 import dev.samuelba.temoto.core.model.Way
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 import dev.samuelba.temoto.core.designsystem.R as Design
@@ -93,7 +95,7 @@ fun DeckRoute(
     // The cable needs no permission, so there is a moment for it to be found first.
     if (state.status == LinkStatus.Connecting) AskForNetwork(after = 4.seconds)
     CompositionLocalProvider(LocalFeel provides feel) {
-        DeckScreen(state, viewModel::onEvent, onPair, onGetApp, onSettings)
+        DeckScreen(state, viewModel::onEvent, onPair, onGetApp, onSettings, viewModel.turns)
     }
 }
 
@@ -104,6 +106,7 @@ internal fun DeckScreen(
     onPair: () -> Unit,
     onGetApp: () -> Unit,
     onSettings: () -> Unit,
+    turns: Flow<PageId> = emptyFlow(),
 ) {
     val layout = state.layout
     if (layout == null || state.status == LinkStatus.NotPaired) {
@@ -111,7 +114,7 @@ internal fun DeckScreen(
         return
     }
     TemotoTheme(isLight = layout.isLight, accent = layout.accent?.toColor()) {
-        Deck(state, layout, onEvent, onPair, onGetApp, onSettings)
+        Deck(state, layout, turns, onEvent, onPair, onGetApp, onSettings)
         state.confirming?.let { ConfirmDialog(it, onEvent) }
         state.timed?.let { key(it.control) { TimeDialog(it, onEvent) } }
     }
@@ -123,6 +126,7 @@ internal fun Rgb.toColor() = Color(0xFF000000 or value.toLong())
 private fun Deck(
     state: DeckUiState,
     layout: Layout,
+    turns: Flow<PageId>,
     onEvent: (DeckEvent) -> Unit,
     onPair: () -> Unit,
     onGetApp: () -> Unit,
@@ -140,6 +144,7 @@ private fun Deck(
         snapshotFlow { pages.getOrNull(pager.settledPage)?.id }
             .collect { page -> if (page != null) report(DeckEvent.PageShown(page)) }
     }
+    LaunchedEffect(turns) { turns.collect { goTo(it) } }
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.background).safeDrawingPadding()) {
         val isWide = maxWidth > maxHeight
         val content = @Composable { modifier: Modifier ->

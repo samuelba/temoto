@@ -50,6 +50,9 @@ import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.feature.deck.tile.LocalNow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -184,10 +187,10 @@ class DeckScreenshotTest {
     )
 
     /** The clock never stands still, so the test moves it by hand. */
-    private fun show(state: DeckUiState) {
+    private fun show(state: DeckUiState, turns: Flow<PageId> = emptyFlow()) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, events::add, {}, { gets++ }, {}) }
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, events::add, {}, { gets++ }, {}, turns) }
         }
         compose.mainClock.advanceTimeBy(1_000)
     }
@@ -355,6 +358,18 @@ class DeckScreenshotTest {
         compose.mainClock.advanceTimeBy(2_000)
         assertEquals(DeckEvent.PageShown(PageId(2)), events.last())
         assertTrue("only the pages are told of", events.all { it is DeckEvent.PageShown })
+    }
+
+    @Test
+    fun `the computer turns the pages that there are`() {
+        val turns = MutableSharedFlow<PageId>(extraBufferCapacity = 2)
+        show(state(layout(*rows)), turns)
+        turns.tryEmit(PageId(99))
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(listOf(DeckEvent.PageShown(PageId(1))), events)
+        turns.tryEmit(PageId(2))
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(DeckEvent.PageShown(PageId(2)), events.last())
     }
 
     @Test

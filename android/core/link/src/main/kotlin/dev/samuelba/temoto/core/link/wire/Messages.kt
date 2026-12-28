@@ -22,7 +22,7 @@ internal val WireJson = Json {
 }
 
 /** What this app can do beyond the first version of the protocol. A newer desktop asks for no more than that. */
-internal val KNOWS = setOf("on", "text")
+internal val KNOWS = setOf("on", "text", "turn")
 
 @Serializable
 internal sealed interface FromPhone {
@@ -138,7 +138,12 @@ internal sealed interface FromDesktop {
     /** [locked] is whether the computer's screen is locked, if that is new. */
     @Serializable
     @SerialName("states")
-    data class States(val states: List<WireComponentState>, val locked: Boolean? = null) : FromDesktop
+    data class States(
+        val states: List<WireComponentState>,
+        val locked: Boolean? = null,
+        /** A page to turn to, once. */
+        val page: Long? = null,
+    ) : FromDesktop
 
     @Serializable
     @SerialName("alive")

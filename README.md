@@ -200,12 +200,17 @@ session, turn that on under **Phones**, or run `temoto autostart on`.
 ```sh
 temoto status              # paired phones, and phones on USB
 temoto pair                # pair from the terminal
+temoto press "Lamp"        # do what a tap on a component does; --list shows them all
+temoto page Media          # turn the connected phones to a page; --phone NAME for only one
 temoto usb SERIAL          # use a phone over USB; --off to stop
 temoto usb-setup --show    # the udev rule, without installing it
 temoto self-update         # install the latest release
 temoto restart
 temoto quit
 ```
+
+With `temoto press` and `temoto page`, shortcuts of your desktop and scripts can use the deck too.
+Such a press does not ask first.
 
 ## Security
 

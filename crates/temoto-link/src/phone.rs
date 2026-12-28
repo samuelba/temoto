@@ -41,6 +41,8 @@ pub struct TestPhone<S> {
     wire: Wire<TlsStream<S>>,
     phone: Fingerprint,
     desktop: Fingerprint,
+    /// What it says that it can do.
+    pub knows: BTreeSet<String>,
 }
 
 impl<S: ByteStream> TestPhone<S> {
@@ -55,6 +57,7 @@ impl<S: ByteStream> TestPhone<S> {
             wire: Wire::new(stream, Codec::default()),
             phone: identity.fingerprint(),
             desktop,
+            knows: BTreeSet::new(),
         })
     }
 
@@ -69,7 +72,7 @@ impl<S: ByteStream> TestPhone<S> {
             device: "Test phone".to_owned(),
             width: 411,
             height: 914,
-            knows: BTreeSet::new(),
+            knows: self.knows.clone(),
         })
         .await?;
         match self.hear().await? {

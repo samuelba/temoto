@@ -222,10 +222,17 @@ fn from_desktop() -> Vec<FromDesktop> {
                 .map(|(component, state)| ComponentState { component, state })
                 .collect(),
             locked: None,
+            page: None,
         },
         FromDesktop::States {
             states: vec![],
             locked: Some(true),
+            page: None,
+        },
+        FromDesktop::States {
+            states: Vec::new(),
+            locked: None,
+            page: Some(2),
         },
         FromDesktop::Alive,
     ]

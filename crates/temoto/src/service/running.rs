@@ -1,11 +1,14 @@
 //! The service itself: one loop that hears the phones, the desktop and the editor, and tells the
 //! phones what is new.
 
+mod status;
+mod turning;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use temoto_deck::{ComponentId, Deck, PageId, Profile, ProfileId};
-use temoto_link::hub::{ConnectionId, Event, Hub, Link, PAIRING_OPEN, Phone, Transport};
+use temoto_link::hub::{ConnectionId, Event, Hub, Link, PAIRING_OPEN, Phone};
 use temoto_link::identity::Fingerprint;
 use temoto_link::pairing::Digits;
 use temoto_protocol::{FromDesktop, FromPhone};
@@ -23,7 +26,7 @@ use super::measuring::{Measuring, Readings};
 use super::pace::Pace;
 use super::pictures::{Covers, Pictures};
 use super::programs::Programs;
-use super::request::{Answer, Comparing, PhoneStatus, Request, Status, Way};
+use super::request::{Answer, Request, Status};
 use super::state::{self, Told, World};
 use super::touch::{self, Action};
 use super::updates::Updates;
@@ -387,6 +390,11 @@ impl Service {
             Request::Deck(answer) => reply(answer, Ok(self.deck.clone())),
             Request::SetDeck(deck, answer) => reply(answer, self.set_deck(*deck)),
             Request::Press(component, answer) => self.press(component, answer),
+            Request::Turn {
+                page,
+                phone,
+                answer,
+            } => reply(answer, self.turn(&page, phone.as_deref())),
             Request::Status(answer) => reply(answer, Ok(self.status())),
             Request::OpenPairing(answer) => reply(answer, self.open_pairing()),
             Request::ClosePairing => {
@@ -549,7 +557,11 @@ impl Service {
             let states = told.news(&self.deck, profile, &self.world);
             let locked = told.lock_news(&self.world);
             if !states.is_empty() || locked.is_some() {
-                let _ = connected.link.say(&FromDesktop::States { states, locked });
+                let _ = connected.link.say(&FromDesktop::States {
+                    states,
+                    locked,
+                    page: None,
+                });
             }
         }
     }
@@ -612,61 +624,6 @@ impl Service {
             let load = self.work.spawn(load_cover(url.clone()));
             self.loading.insert(url, load);
         }
-    }
-
-    fn status(&self) -> Status {
-        let connected = |phone: &PairedPhone| {
-            self.phones
-                .values()
-                .map(|connected| &connected.phone)
-                .find(|connected| connected.fingerprint.to_string() == phone.fingerprint)
-        };
-        let way = |phone: &Phone| match phone.transport {
-            Transport::Network(_) => Way::Network,
-            Transport::Usb => Way::Usb,
-        };
-        Status {
-            phones: self
-                .devices
-                .phones
-                .iter()
-                .map(|phone| PhoneStatus {
-                    fingerprint: phone.fingerprint.clone(),
-                    name: phone.name.clone(),
-                    profile: chosen(&self.deck, phone.profile).id,
-                    width: phone.width,
-                    height: phone.height,
-                    connected: connected(phone).map(way),
-                    knows: connected(phone)
-                        .map(|phone| phone.knows.clone())
-                        .unwrap_or_default(),
-                })
-                .collect(),
-            usb: self.devices.usb.clone(),
-            usb_blocked: self.usb_blocked.iter().cloned().collect(),
-            pairing: self.pairing_until.is_some(),
-            comparing: self.comparing.as_ref().map(|(name, digits)| Comparing {
-                name: name.clone(),
-                digits: digits.to_string(),
-            }),
-            version: Some(temoto_update::current()),
-            updates: self.updates.status().borrow().clone(),
-            deck_lost: self.deck_lost.clone(),
-            failures: self.programs.failures().clone(),
-            outputs: self.world.sound.outputs.clone(),
-            playing: self.world.sound.apps.keys().cloned().collect(),
-            keys: *self.keyboard.access().borrow(),
-            website_icons: *self.websites.changes().borrow(),
-        }
-    }
-
-    fn publish(&self) {
-        let status = self.status();
-        self.changes.send_if_modified(|published| {
-            let changed = *published != status;
-            *published = status;
-            changed
-        });
     }
 }
 

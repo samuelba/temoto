@@ -9,6 +9,7 @@ import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.Picture
 import dev.samuelba.temoto.core.model.PictureId
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /** The deck as the paired desktop describes it. What was heard last stays while the connection is gone. */
@@ -20,6 +21,9 @@ interface DeckRepository {
 
     /** Whether the desktop's screen is locked, so that it refuses what needs an unlocked one. */
     val isLocked: StateFlow<Boolean>
+
+    /** The pages that the desktop wants to be shown, each once. Only one can listen. */
+    val turns: Flow<PageId>
 
     /** Connects to the paired desktop, and again whenever that ends, until cancelled. */
     suspend fun stayConnected(): Nothing

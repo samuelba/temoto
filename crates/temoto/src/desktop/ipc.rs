@@ -72,6 +72,17 @@ impl Service {
             .await
     }
 
+    /// Turns the phone with this name to a page, or every connected one if the name is empty.
+    async fn turn(&self, page: String, phone: String) -> fdo::Result<()> {
+        let phone = Some(phone).filter(|phone| !phone.is_empty());
+        self.ask(|answer| Request::Turn {
+            page,
+            phone,
+            answer,
+        })
+        .await
+    }
+
     async fn status(&self) -> fdo::Result<String> {
         json(&self.ask(Request::Status).await?)
     }
@@ -165,6 +176,7 @@ trait Running {
     fn deck(&self) -> zbus::Result<String>;
     fn set_deck(&self, deck: &str) -> zbus::Result<()>;
     fn press(&self, component: u32) -> zbus::Result<()>;
+    fn turn(&self, page: &str, phone: &str) -> zbus::Result<()>;
     fn status(&self) -> zbus::Result<String>;
     fn open_pairing(&self) -> zbus::Result<String>;
     fn close_pairing(&self) -> zbus::Result<()>;
@@ -229,6 +241,10 @@ impl Client {
 
     pub async fn press(&self, component: ComponentId) -> Result<(), ClientError> {
         Ok(self.0.press(component.0).await?)
+    }
+
+    pub async fn turn(&self, page: &str, phone: Option<&str>) -> Result<(), ClientError> {
+        Ok(self.0.turn(page, phone.unwrap_or_default()).await?)
     }
 
     pub async fn status(&self) -> Result<Status, ClientError> {

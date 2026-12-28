@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
@@ -54,6 +56,9 @@ internal class LinkedDeckRepository @Inject constructor(
     override val states = MutableStateFlow<Map<ComponentId, ComponentState>>(emptyMap())
     override val pictures = MutableStateFlow<Map<PictureId, Picture>>(emptyMap())
     override val isLocked = MutableStateFlow(false)
+
+    private val turnTo = Channel<PageId>(Channel.CONFLATED)
+    override val turns = turnTo.receiveAsFlow()
 
     /** What is sent to while connected. */
     private val talk = MutableStateFlow<Talk?>(null)
@@ -201,6 +206,7 @@ internal class LinkedDeckRepository @Inject constructor(
                 }
                 is FromDesktop.States -> {
                     message.locked?.let { isLocked.value = it }
+                    message.page?.let { turnTo.trySend(PageId(it)) }
                     states.update { before ->
                         val said = message.states.associate { ComponentId(it.component) to it.state.toModel() }
                         (before + said).of(layout.value)

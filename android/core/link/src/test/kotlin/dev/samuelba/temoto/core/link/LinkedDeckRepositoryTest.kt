@@ -34,9 +34,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -164,6 +166,24 @@ class LinkedDeckRepositoryTest {
         deck.connected {
             assertEquals(setOf(ComponentId(1)), deck.states.first { it.isNotEmpty() }.keys)
             assertTrue(deck.pictures.value.isEmpty())
+        }
+        desktop.close()
+    }
+
+    @Test
+    fun `turns to a page that the computer asks for once`() {
+        val desktop = FakeDesktop(folder.identity("desktop")) {
+            hear()
+            welcome()
+            say(FromDesktop.States(emptyList(), page = 7))
+            say(FromDesktop.States(emptyList(), locked = true))
+            while (true) hear()
+        }
+        val (_, deck) = desktop.paired().repository()
+        deck.connected {
+            assertEquals(PageId(7), deck.turns.first())
+            deck.isLocked.first { it }
+            assertNull(withTimeoutOrNull(100) { deck.turns.first() })
         }
         desktop.close()
     }

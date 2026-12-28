@@ -3,7 +3,7 @@
 mod app;
 mod backups;
 mod board;
-mod catalog;
+pub(crate) mod catalog;
 mod devices;
 mod dialogs;
 mod draft;

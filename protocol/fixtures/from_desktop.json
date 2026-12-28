@@ -415,6 +415,11 @@
     "type": "states"
   },
   {
+    "page": 2,
+    "states": [],
+    "type": "states"
+  },
+  {
     "type": "alive"
   }
 ]

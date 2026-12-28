@@ -168,6 +168,9 @@ pub enum FromDesktop {
         /// an unlocked computer works: buttons and the microphone.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         locked: Option<bool>,
+        /// A page to turn to, once. The phone answers with [`FromPhone::PageShown`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page: Option<u32>,
     },
     /// As [`FromPhone::Alive`].
     Alive,
