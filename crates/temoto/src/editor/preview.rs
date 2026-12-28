@@ -26,6 +26,7 @@ use super::{backups, board};
 use crate::service::request::{Comparing, KeyAccess, PhoneStatus, Status, Way};
 use crate::starter;
 use crate::storage::{Backups, Storage, UsbDevice};
+use crate::templates::Template;
 
 /// The headless renderer is not safe to use from several tests at once.
 static RENDERER: Mutex<()> = Mutex::new(());
@@ -103,6 +104,24 @@ fn several_selected_components_draw_while_they_are_dragged() {
     let dragged = board::Dragged::All((0, 1));
     let _ = app.update(Message::Board(board::Touch::Dragged(dragged)));
     render(&app, "several-dragged");
+}
+
+#[test]
+fn templates_and_their_choice_draw() {
+    let mut app = app();
+    let _ = app.update(Message::NewPage);
+    render(&app, "new-page");
+    let _ = app.update(Message::CloseDialog);
+    for turned in [false, true] {
+        for template in [Template::Meeting, Template::Media, Template::Coding] {
+            let _ = app.update(Message::PageChosen(Some(template)));
+            let held = if turned { "sideways" } else { "upright" };
+            render(&app, &format!("template-{}-{held}", template.icon()));
+        }
+        if !turned {
+            edit(&mut app, Edit::Turn(Orientation::Landscape));
+        }
+    }
 }
 
 #[test]

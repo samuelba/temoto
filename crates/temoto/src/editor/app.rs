@@ -28,6 +28,7 @@ use crate::desktop::window::Present;
 use crate::desktop::{activation, appearance, launch, portal};
 use crate::service::request::Status;
 use crate::storage::{Backup, Geometry, Storage};
+use crate::templates::Template;
 
 pub const SEARCH: &str = "search";
 const TOAST_STAYS: Duration = Duration::from_secs(6);
@@ -65,6 +66,8 @@ pub enum Dialog {
     Devices(Devices),
     Apps(AppFor, Chooser),
     Icons(ComponentId, Chooser),
+    /// What a new page starts with.
+    Pages(Chooser),
 }
 
 /// A list to choose from.
@@ -107,6 +110,9 @@ pub enum Message {
     ClearColor(Field),
     ChooseApp(AppFor),
     ChooseIcon(ComponentId),
+    NewPage,
+    /// Nothing for an empty page.
+    PageChosen(Option<Template>),
     SearchDialog(String),
     AppChosen(String),
     IconChosen(IconSource),
@@ -329,6 +335,8 @@ impl App {
             Message::AllowKeys => self.ask(|client| async move { client.allow_keys().await }),
             Message::ChooseApp(_)
             | Message::ChooseIcon(_)
+            | Message::NewPage
+            | Message::PageChosen(_)
             | Message::SearchDialog(_)
             | Message::AppChosen(_)
             | Message::IconChosen(_)

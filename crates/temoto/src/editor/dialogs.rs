@@ -58,6 +58,14 @@ impl App {
                 self.dialog = Some(Dialog::Icons(of, Chooser::default()));
                 operation::focus(DIALOG_SEARCH)
             }
+            Message::NewPage => {
+                self.dialog = Some(Dialog::Pages(Chooser::default()));
+                Task::none()
+            }
+            Message::PageChosen(template) => {
+                self.dialog = None;
+                self.edit(template.map_or(Edit::AddPage, Edit::AddPageFrom))
+            }
             Message::SearchDialog(text) => {
                 if let Some(Dialog::Apps(_, chooser) | Dialog::Icons(_, chooser)) = &mut self.dialog
                 {
@@ -123,6 +131,7 @@ impl App {
         let (chooser, columns, height) = match &mut self.dialog {
             Some(Dialog::Apps(_, chooser)) => (chooser, 1, pickers::ROW),
             Some(Dialog::Icons(_, chooser)) => (chooser, pickers::COLUMNS, pickers::ICON),
+            Some(Dialog::Pages(chooser)) => (chooser, 1, 0.0),
             _ => return Task::none(),
         };
         if count == 0 || (columns == 1 && across != 0) {

@@ -138,6 +138,9 @@ Copies are independent: changing one leaves the other alone. Ctrl+C and Ctrl+V a
 to another page or profile, arranged as they were if there is room. A page and a profile have
 **Duplicate** in their settings.
 
+**+** above the phone adds a page: an empty one, or one for meetings, media, coding or the system,
+which you change like any other. The keys on the page for coding are those of VS Code.
+
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
 

@@ -257,6 +257,7 @@ impl App {
             }
             Dialog::Apps(_, chooser) => ("Choose an app", 520.0, self.apps_view(chooser)),
             Dialog::Icons(_, chooser) => ("Choose an icon", 560.0, self.icons_view(chooser)),
+            Dialog::Pages(chooser) => ("New page", 440.0, self.pages_view(chooser)),
         };
         let head = row![
             text(title).size(18).font(style::BOLD).width(Length::Fill),

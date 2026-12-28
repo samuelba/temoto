@@ -7,4 +7,5 @@ pub mod profile_file;
 pub mod service;
 pub mod starter;
 pub mod storage;
+pub mod templates;
 pub mod website_icons;

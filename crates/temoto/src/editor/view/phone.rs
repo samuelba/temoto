@@ -10,7 +10,7 @@ use temoto_ui::{Palette, radius, space};
 use super::over;
 use crate::editor::app::{App, Message};
 use crate::editor::board::Board;
-use crate::editor::draft::{Draft, Edit};
+use crate::editor::draft::Draft;
 use crate::editor::geometry::{BAR, Cells, Screen};
 use crate::editor::sheet::sheet;
 use crate::editor::style;
@@ -58,12 +58,7 @@ impl App {
                 .style(tab(palette, is_shown))
                 .into()
         });
-        let add = small_icon_button(
-            Icon::Plus,
-            "New page",
-            palette,
-            Some(Message::Edit(Box::new(Edit::AddPage))),
-        );
+        let add = small_icon_button(Icon::Plus, "New page", palette, Some(Message::NewPage));
         container(
             Row::from_iter(tabs)
                 .push(add)

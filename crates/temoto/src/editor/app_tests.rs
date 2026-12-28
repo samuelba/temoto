@@ -567,3 +567,26 @@ fn keys_copy_cut_and_paste_what_is_selected() {
     command(&mut app, "v");
     assert_eq!(draft(&app).deck().library.len(), count + 1);
 }
+
+#[test]
+fn a_page_starts_from_a_template_chosen_with_the_keys() {
+    let mut app = app();
+    let count = draft(&app).profile().pages.len();
+    let _ = app.update(Message::NewPage);
+    let _ = app.update(Message::CloseDialog);
+    assert_eq!(draft(&app).profile().pages.len(), count);
+
+    let _ = app.update(Message::NewPage);
+    press(&mut app, Named::ArrowDown);
+    press(&mut app, Named::Enter);
+    assert!(app.dialog.is_none());
+    assert_eq!(draft(&app).page().name, Template::Meeting.name());
+    assert!(!draft(&app).page().placements.is_empty());
+    let _ = app.update(Message::Undo);
+    assert_eq!(draft(&app).profile().pages.len(), count, "it is one step");
+
+    let _ = app.update(Message::NewPage);
+    press(&mut app, Named::Enter);
+    assert!(draft(&app).page().placements.is_empty());
+    assert_eq!(draft(&app).page_index(), count);
+}

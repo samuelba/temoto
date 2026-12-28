@@ -13,6 +13,7 @@ pub use copies::Clip;
 
 use super::board::Dragged;
 use super::steps::{StepAt, presses_keys};
+use crate::templates::Template;
 
 const STEPS: usize = 200;
 
@@ -69,6 +70,7 @@ pub enum Edit {
     Change(Component, Option<Field>),
     ChangeAll(Vec<Component>, Option<Field>),
     AddPage,
+    AddPageFrom(Template),
     RenamePage(String),
     /// The apps that phones turn to the shown page for.
     FollowApps(Vec<String>),
@@ -333,22 +335,18 @@ impl Draft {
             }
             Edit::AddPage => {
                 let (deck, page) = deck.add_page(profile, "")?;
-                let place = Place {
-                    page,
-                    ..self.unselected()
-                };
-                (deck, place, None)
+                (deck, self.on(page), None)
+            }
+            Edit::AddPageFrom(template) => {
+                let (deck, page) = template.add_to(deck, profile)?;
+                (deck, self.on(page), None)
             }
             Edit::RenamePage(name) => stay(deck.rename_page(profile, page, name)?),
             Edit::FollowApps(apps) => stay(deck.set_page_apps(profile, page, &apps)?),
             Edit::MovePage(to) => stay(deck.move_page(profile, page, to)?),
             Edit::DuplicatePage => {
                 let (deck, page) = deck.duplicate_page(profile, page)?;
-                let place = Place {
-                    page,
-                    ..self.unselected()
-                };
-                (deck, place, None)
+                (deck, self.on(page), None)
             }
             Edit::DeletePage => self.without_page()?,
             Edit::AddProfile => {
@@ -404,10 +402,7 @@ impl Draft {
         let index = self.page_index();
         let deck = self.deck.delete_page(profile, page)?;
         let pages = &deck.profile(profile).ok_or(DeckError::NoProfile)?.pages;
-        let place = Place {
-            page: pages[index.min(pages.len() - 1)].id,
-            ..self.unselected()
-        };
+        let place = self.on(pages[index.min(pages.len() - 1)].id);
         Ok((deck, place, Some(lost("Page deleted."))))
     }
 
@@ -427,6 +422,13 @@ impl Draft {
             .iter()
             .position(|page| page.id == self.place.page)
             .unwrap_or_default()
+    }
+
+    fn on(&self, page: PageId) -> Place {
+        Place {
+            page,
+            ..self.unselected()
+        }
     }
 
     fn unselected(&self) -> Place {
