@@ -1,5 +1,7 @@
 //! What the editor and the command line ask of the service.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use temoto_deck::{Deck, ProfileId};
 use temoto_link::identity::Fingerprint;
@@ -69,6 +71,9 @@ pub struct PhoneStatus {
     pub width: u16,
     pub height: u16,
     pub connected: Option<Way>,
+    /// What the app of a connected phone can do, as it says.
+    #[serde(default)]
+    pub knows: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

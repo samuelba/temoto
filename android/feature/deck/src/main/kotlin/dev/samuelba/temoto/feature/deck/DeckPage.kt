@@ -39,6 +39,7 @@ import dev.samuelba.temoto.feature.deck.tile.SliderTile
 import dev.samuelba.temoto.feature.deck.tile.StepTile
 import dev.samuelba.temoto.feature.deck.tile.StopwatchTile
 import dev.samuelba.temoto.feature.deck.tile.TileFace
+import dev.samuelba.temoto.feature.deck.tile.UnknownTile
 import dev.samuelba.temoto.feature.deck.tile.tileFace
 
 private val EDGE = 12.dp
@@ -134,6 +135,7 @@ private fun Component(
             }
             GaugeTile(face, battery, control.view, state.history[placed.id].orEmpty(), modifier)
         }
+        Control.Unknown -> UnknownTile(face, modifier)
         is Control.Clock -> ClockTile(face, control, modifier)
         is Control.Countdown -> CountdownTile(
             face,

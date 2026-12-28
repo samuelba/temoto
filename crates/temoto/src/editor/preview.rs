@@ -1,6 +1,7 @@
 //! Draws the window without a desktop. With `TEMOTO_PREVIEW` set to a folder, the pictures are
 //! kept there to look at.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
@@ -43,6 +44,7 @@ fn app() -> App {
             width: 393,
             height: 873,
             connected: Some(Way::Usb),
+            knows: BTreeSet::new(),
         }],
         ..Status::default()
     };

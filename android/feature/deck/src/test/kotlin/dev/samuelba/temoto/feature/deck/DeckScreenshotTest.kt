@@ -355,6 +355,13 @@ class DeckScreenshotTest {
     }
 
     @Test
+    fun `what the app cannot draw asks for an update`() {
+        show(state(layout(placed(41, Control.Unknown, Area(0, 0, 2, 2), "New thing", "monitor"))))
+        compose.onNodeWithText("New thing").assertExists()
+        compose.onNodeWithText("Update the app").assertExists()
+    }
+
+    @Test
     fun `a gauge says what it measures even where its name has no room`() {
         show(state(layout(*rows)))
         compose.onAllNodesWithContentDescription("RAM + swap, 12.4 + 1.2 GB").assertCountEquals(6)

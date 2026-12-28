@@ -48,8 +48,8 @@ with its key. Phones reconnect by themselves. To look only when you want to, tur
 under **Phones**.
 
 The app on the phone does not look for updates itself. When the computer has a newer Temoto, the
-app's settings offer the download, or open Google Play if the app came from there. Update both
-together, as a new version of one may not understand an old version of the other.
+app's settings offer the download, or open Google Play if the app came from there. The two need not
+have the same version: what an app is too old for says **Update the app** in its place.
 
 ### Uninstall
 

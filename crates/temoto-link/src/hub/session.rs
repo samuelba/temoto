@@ -66,7 +66,7 @@ async fn listen<S: ByteStream>(
             Ok(Ok(Some(Heard::Message(message)))) => message,
         };
         match message {
-            FromPhone::Alive => {}
+            FromPhone::Alive | FromPhone::Unknown => {}
             FromPhone::PageShown { .. }
             | FromPhone::Touched { .. }
             | FromPhone::WantBlobs { .. }

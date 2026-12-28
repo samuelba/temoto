@@ -1,6 +1,7 @@
 package dev.samuelba.temoto.core.link.wire
 
 import dev.samuelba.temoto.core.model.ComponentState
+import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.Rgb
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
@@ -55,5 +56,21 @@ class FixturesTest {
         val states = messages.filterIsInstance<FromDesktop.States>().flatMap { it.states }
         val heated = states.mapNotNull { (it.state.toModel() as? ComponentState.Gauge)?.background }
         assertEquals(listOf(Rgb(0xB91C1C)), heated)
+    }
+
+    @Test
+    fun `what only a newer desktop says breaks nothing`() {
+        fun hear(json: String) = WireJson.decodeFromString(FromDesktop.serializer(), json)
+        assertEquals(FromDesktop.Unknown, hear("""{"type":"later","some":[1]}"""))
+        val layout = hear(
+            """{"type":"layout","columns":4,"rows":6,"orientation":"portrait","light":false,"accent":"#e4572e",
+            "pages":[{"id":1,"name":"","components":[{"id":2,"area":{"column":0,"row":0,"width":1,"height":1},
+            "control":{"type":"later","some":{"a":1}},"face":{"label":"New"}}]}]}""",
+        ) as FromDesktop.Layout
+        val placed = layout.toModel().components.single()
+        assertEquals(Control.Unknown, placed.control)
+        assertEquals("New", placed.face.label)
+        val states = hear("""{"type":"states","states":[{"component":2,"state":{"type":"later","some":1}}]}""")
+        assertEquals(ComponentState.Unavailable, (states as FromDesktop.States).states.single().state.toModel())
     }
 }

@@ -1,6 +1,7 @@
 //! A phone without the phone, to test the desktop with. The Android app does the same in
 //! `android/core/link`.
 
+use std::collections::BTreeSet;
 use std::io;
 
 use temoto_protocol::{BlobId, Codec, FromDesktop, FromPhone, Hex, Refusal, Secret, VERSION};
@@ -68,6 +69,7 @@ impl<S: ByteStream> TestPhone<S> {
             device: "Test phone".to_owned(),
             width: 411,
             height: 914,
+            knows: BTreeSet::new(),
         })
         .await?;
         match self.hear().await? {

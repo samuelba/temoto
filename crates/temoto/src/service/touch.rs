@@ -59,7 +59,7 @@ fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
                 Gesture::Tap | Gesture::PlayPause => Button::PlayPause,
                 Gesture::Previous => Button::Previous,
                 Gesture::Next => Button::Next,
-                Gesture::Set { .. } => return None,
+                Gesture::Set { .. } | Gesture::Unknown => return None,
             },
         },
         (Kind::App { id }, Gesture::Tap) => Action::Start(Program::App(id.clone())),

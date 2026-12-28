@@ -80,6 +80,9 @@ sealed interface Control {
     data class Button(val mustConfirm: Boolean) : Control
     data class Gauge(val view: GaugeView) : Control
     data class PhoneBattery(val view: GaugeView) : Control
+
+    /** Something that only a newer app can draw. */
+    data object Unknown : Control
 }
 
 enum class VolumeControl { SLIDER, UP, DOWN, MUTE }

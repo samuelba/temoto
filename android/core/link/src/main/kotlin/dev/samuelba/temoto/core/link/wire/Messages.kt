@@ -1,8 +1,11 @@
 package dev.samuelba.temoto.core.link.wire
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.modules.SerializersModule
 
 /** The desktop's side of these is in `crates/temoto-protocol/src/message.rs`; both are tested against `protocol/fixtures`. */
 internal const val PROTOCOL_VERSION = 2
@@ -11,18 +14,28 @@ internal val WireJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
     explicitNulls = false
+    serializersModule = SerializersModule {
+        polymorphicDefaultDeserializer(FromDesktop::class) { FromDesktop.Unknown.serializer() }
+        polymorphicDefaultDeserializer(WireControl::class) { WireControl.Unknown.serializer() }
+        polymorphicDefaultDeserializer(WireState::class) { WireState.Unknown.serializer() }
+    }
 }
+
+/** What this app can do beyond the first version of the protocol. A newer desktop asks for no more than that. */
+internal val KNOWS = emptySet<String>()
 
 @Serializable
 internal sealed interface FromPhone {
     @Serializable
     @SerialName("hello")
+    @OptIn(ExperimentalSerializationApi::class)
     data class Hello(
         val version: Int,
         val app: String,
         val device: String,
         val width: Int,
         val height: Int,
+        @EncodeDefault(EncodeDefault.Mode.NEVER) val knows: Set<String> = emptySet(),
     ) : FromPhone
 
     /** Answers [FromDesktop.PairFirst] with what the QR code said. */
@@ -130,6 +143,10 @@ internal sealed interface FromDesktop {
     @Serializable
     @SerialName("alive")
     data object Alive : FromDesktop
+
+    /** Something only a newer desktop says. */
+    @Serializable
+    data object Unknown : FromDesktop
 }
 
 @Serializable
@@ -209,6 +226,10 @@ internal sealed interface WireControl {
     @Serializable
     @SerialName("phone_battery")
     data class PhoneBattery(val view: WireView) : WireControl
+
+    /** Something only a newer app can draw. */
+    @Serializable
+    data object Unknown : WireControl
 }
 
 @Serializable
@@ -262,6 +283,10 @@ internal sealed interface WireState {
     @Serializable
     @SerialName("unavailable")
     data object Unavailable : WireState
+
+    /** Something only a newer app can show. */
+    @Serializable
+    data object Unknown : WireState
 }
 
 @Serializable

@@ -112,6 +112,7 @@ async fn greet<S: ByteStream>(
         device,
         width,
         height,
+        knows,
     } = hear(wire, promptly).await?
     else {
         return Err(WireError::Unexpected.into());
@@ -125,6 +126,7 @@ async fn greet<S: ByteStream>(
         app: clean(&app),
         width,
         height,
+        knows,
         transport,
     };
     if !shared.is_paired(fingerprint) {

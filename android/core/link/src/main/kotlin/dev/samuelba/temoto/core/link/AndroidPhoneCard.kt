@@ -7,6 +7,7 @@ import android.os.Build
 import android.view.Display
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.samuelba.temoto.core.link.wire.FromPhone
+import dev.samuelba.temoto.core.link.wire.KNOWS
 import dev.samuelba.temoto.core.link.wire.PROTOCOL_VERSION
 import java.security.KeyStore
 import javax.inject.Inject
@@ -26,6 +27,7 @@ internal class AndroidPhoneCard @Inject constructor(@ApplicationContext private 
             device = name(),
             width = minOf(screen.x, screen.y),
             height = maxOf(screen.x, screen.y),
+            knows = KNOWS,
         )
     }
 

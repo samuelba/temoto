@@ -624,14 +624,15 @@ impl Service {
     }
 
     fn status(&self) -> Status {
-        let way = |phone: &PairedPhone| {
+        let connected = |phone: &PairedPhone| {
             self.phones
                 .values()
-                .find(|connected| connected.phone.fingerprint.to_string() == phone.fingerprint)
-                .map(|connected| match connected.phone.transport {
-                    Transport::Network(_) => Way::Network,
-                    Transport::Usb => Way::Usb,
-                })
+                .map(|connected| &connected.phone)
+                .find(|connected| connected.fingerprint.to_string() == phone.fingerprint)
+        };
+        let way = |phone: &Phone| match phone.transport {
+            Transport::Network(_) => Way::Network,
+            Transport::Usb => Way::Usb,
         };
         Status {
             phones: self
@@ -644,7 +645,10 @@ impl Service {
                     profile: chosen(&self.deck, phone.profile).id,
                     width: phone.width,
                     height: phone.height,
-                    connected: way(phone),
+                    connected: connected(phone).map(way),
+                    knows: connected(phone)
+                        .map(|phone| phone.knows.clone())
+                        .unwrap_or_default(),
                 })
                 .collect(),
             usb: self.devices.usb.clone(),

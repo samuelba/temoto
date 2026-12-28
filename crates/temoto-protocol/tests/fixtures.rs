@@ -19,6 +19,7 @@ fn from_phone() -> Vec<FromPhone> {
             device: "Pixel 6".into(),
             width: 411,
             height: 914,
+            knows: ["hold".to_owned()].into(),
         },
         FromPhone::PairWithSecret {
             secret: Secret(Hex([1; 16])),
@@ -251,7 +252,22 @@ fn what_the_desktop_says_matches_the_fixtures() {
 fn fields_a_newer_side_adds_are_ignored() {
     let alive = FromDesktop::from_json(br#"{"type":"alive","later":true}"#).unwrap();
     assert_eq!(alive, FromDesktop::Alive);
-    assert!(FromPhone::from_json(br#"{"type":"run","script":"reboot"}"#).is_err());
+}
+
+#[test]
+fn what_only_a_newer_phone_says_means_nothing() {
+    let run = FromPhone::from_json(br#"{"type":"run","script":"reboot"}"#).unwrap();
+    assert_eq!(run, FromPhone::Unknown);
+    let swiped = br#"{"type":"touched","component":1,"gesture":{"type":"swiped","by":2}}"#;
+    let gesture = Gesture::Unknown;
+    assert_eq!(
+        FromPhone::from_json(swiped).unwrap(),
+        FromPhone::Touched {
+            component: 1,
+            gesture
+        }
+    );
+    assert!(FromPhone::from_json(br#"{"type":"touched"}"#).is_err());
 }
 
 #[test]

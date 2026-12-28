@@ -20,5 +20,7 @@ pub use message::{
 
 /// Raised when an old phone app and a new desktop, or the reverse, would misunderstand each
 /// other. Both ignore fields they do not know, so adding one is fine. Adding a kind of message,
-/// gesture, control or state is not: a side that does not know it refuses the whole message.
+/// gesture, control or state needs care, as either side up to 0.3.1 refuses the whole message: the
+/// phone may only say it when the layout asked for it, and the desktop only to a phone whose hello
+/// says that it knows it. A new value of a plain enum, such as [`View`], is still refused.
 pub const VERSION: u16 = 2;

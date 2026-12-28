@@ -67,6 +67,10 @@ pub enum FromPhone {
         /// The screen in density-independent pixels, for the editor's preview.
         width: u16,
         height: u16,
+        /// What the app can do beyond the first version of the protocol, by name. Older apps say
+        /// nothing.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        knows: BTreeSet<String>,
     },
     /// Pairs with what the QR code said. Answers [`FromDesktop::PairFirst`].
     PairWithSecret {
@@ -104,6 +108,9 @@ pub enum FromPhone {
     /// Said every few seconds, unasked. A side that hears nothing for a while, not even part of a
     /// message, takes the connection for broken.
     Alive,
+    /// Something only a newer app says.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +135,9 @@ pub enum Gesture {
     Previous,
     PlayPause,
     Next,
+    /// Something only a newer app does.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// What the desktop says.

@@ -65,3 +65,10 @@ internal fun PageTile(face: TileFace, onTap: (() -> Unit)?, modifier: Modifier) 
         PictureAndText(face) { side -> FaceIcon(face, side) }
     }
 }
+
+/** Something that a newer app is needed for. */
+@Composable
+internal fun UnknownTile(face: TileFace, modifier: Modifier) =
+    Tile(face, action = null, modifier.alpha(0.45f)) {
+        PictureAndText(face, detail = stringResource(R.string.tile_unknown)) { side -> FaceIcon(face, side) }
+    }

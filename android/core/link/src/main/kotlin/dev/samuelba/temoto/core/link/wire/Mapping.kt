@@ -61,6 +61,7 @@ private fun WireControl.toModel(): Control = when (this) {
     is WireControl.Button -> Control.Button(mustConfirm = confirm)
     is WireControl.Gauge -> Control.Gauge(view.toModel())
     is WireControl.PhoneBattery -> Control.PhoneBattery(view.toModel())
+    WireControl.Unknown -> Control.Unknown
 }
 
 private fun WireView.toModel() = when (this) {
@@ -83,7 +84,7 @@ internal fun WireState.toModel(): ComponentState = when (this) {
             WireActionStatus.FAILED -> ActionStatus.FAILED
         },
     )
-    WireState.Unavailable -> ComponentState.Unavailable
+    WireState.Unavailable, WireState.Unknown -> ComponentState.Unavailable
 }
 
 internal fun Gesture.toWire(): WireGesture = when (this) {
