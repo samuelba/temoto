@@ -2,7 +2,7 @@
 
 use temoto_deck::{Component, ComponentId, Deck, Kind, Profile, Shell, VolumeControl};
 use temoto_protocol::Gesture;
-use temoto_system::audio::Change;
+use temoto_system::audio::{Change, Source};
 use temoto_system::media::Button;
 
 use super::keyboard::Strokes;
@@ -50,17 +50,23 @@ pub fn press(deck: &Deck, pressed: ComponentId) -> Option<Action> {
 
 fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
     let action = match (&component.kind, gesture) {
-        (Kind::Volume(VolumeControl::Slider), Gesture::Set { value }) => {
-            Action::Sound(Change::SetVolume(value.get()))
+        (Kind::Volume(control), gesture) => {
+            let change = match (control, gesture) {
+                (VolumeControl::Slider, gesture) => return slide(Source::Output, gesture),
+                (VolumeControl::Mute, Gesture::Tap) => Change::Toggle(Source::Output),
+                (VolumeControl::Up, Gesture::Tap) => Change::StepVolume(Source::Output, STEP),
+                (VolumeControl::Down, Gesture::Tap) => Change::StepVolume(Source::Output, -STEP),
+                _ => return None,
+            };
+            Action::Sound(change)
         }
-        (Kind::Volume(VolumeControl::Slider | VolumeControl::Mute), Gesture::Tap) => {
-            Action::Sound(Change::ToggleOutput)
+        (Kind::Microphone, Gesture::Tap) => Action::Sound(Change::Toggle(Source::Microphone)),
+        (Kind::MicrophoneLevel, gesture) => return slide(Source::Microphone, gesture),
+        (Kind::AppVolume { app }, gesture) => return slide(Source::App(app.clone()), gesture),
+        (Kind::Output { device }, Gesture::Tap) => {
+            let id = device.as_ref().map(|device| device.id.clone());
+            Action::Sound(Change::UseOutput(id))
         }
-        (Kind::Volume(VolumeControl::Up), Gesture::Tap) => Action::Sound(Change::StepVolume(STEP)),
-        (Kind::Volume(VolumeControl::Down), Gesture::Tap) => {
-            Action::Sound(Change::StepVolume(-STEP))
-        }
-        (Kind::Microphone, Gesture::Tap) => Action::Sound(Change::ToggleMicrophone),
         (Kind::Media { player }, gesture) => Action::Media {
             player: player.clone(),
             button: match gesture {
@@ -89,9 +95,17 @@ fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
     Some(action)
 }
 
+fn slide(source: Source, gesture: Gesture) -> Option<Action> {
+    match gesture {
+        Gesture::Set { value } => Some(Action::Sound(Change::SetVolume(source, value.get()))),
+        Gesture::Tap => Some(Action::Sound(Change::Toggle(source))),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use temoto_deck::{Area, Grid, Modifier, Orientation, Shortcut, Style};
+    use temoto_deck::{Area, Grid, Modifier, Orientation, OutputDevice, Shortcut, Style};
     use temoto_protocol::Fraction;
 
     use super::*;
@@ -111,21 +125,48 @@ mod tests {
         };
         assert_eq!(
             volume(VolumeControl::Slider, half),
-            sound(Change::SetVolume(0.5))
+            sound(Change::SetVolume(Source::Output, 0.5))
         );
         assert_eq!(
             volume(VolumeControl::Slider, Gesture::Tap),
-            sound(Change::ToggleOutput)
+            sound(Change::Toggle(Source::Output))
         );
         assert_eq!(
             volume(VolumeControl::Down, Gesture::Tap),
-            sound(Change::StepVolume(-STEP))
+            sound(Change::StepVolume(Source::Output, -STEP))
         );
         assert_eq!(volume(VolumeControl::Up, half), None);
         assert_eq!(
             touch(Kind::Microphone, Gesture::Tap),
-            sound(Change::ToggleMicrophone)
+            sound(Change::Toggle(Source::Microphone))
         );
+    }
+
+    #[test]
+    fn touches_control_single_apps_outputs_and_the_microphone_level() {
+        let sound = |change| Some(Action::Sound(change));
+        let half = Gesture::Set {
+            value: Fraction::from(0.5),
+        };
+        let radio = || Kind::AppVolume {
+            app: "Radio".into(),
+        };
+        let app = || Source::App("Radio".into());
+        assert_eq!(touch(radio(), half), sound(Change::SetVolume(app(), 0.5)));
+        assert_eq!(touch(radio(), Gesture::Tap), sound(Change::Toggle(app())));
+        assert_eq!(
+            touch(Kind::MicrophoneLevel, half),
+            sound(Change::SetVolume(Source::Microphone, 0.5))
+        );
+        let output = |device| touch(Kind::Output { device }, Gesture::Tap);
+        assert_eq!(output(None), sound(Change::UseOutput(None)));
+        let desk = OutputDevice {
+            id: "desk".into(),
+            name: "Desk".into(),
+        };
+        let use_desk = Change::UseOutput(Some("desk".into()));
+        assert_eq!(output(Some(desk)), sound(use_desk));
+        assert_eq!(touch(Kind::Output { device: None }, half), None);
     }
 
     #[test]

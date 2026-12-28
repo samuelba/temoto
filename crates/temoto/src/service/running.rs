@@ -155,7 +155,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
     service.draw();
     tokio::pin!(stop);
     loop {
-        service.world.sound = *sound.borrow_and_update();
+        service.world.sound = sound.borrow_and_update().clone();
         service.world.players = players.borrow_and_update().clone();
         service.world.locked = *locked.borrow_and_update();
         service.world.actions = service.programs.statuses().clone();
@@ -328,7 +328,13 @@ impl Service {
                 self.programs.refuse(component);
                 Err(LOCKED.to_owned())
             }
-            Action::Sound(Change::ToggleMicrophone) if is_locked => Err(LOCKED.to_owned()),
+            Action::Sound(change) if is_locked && change.is_for_microphone() => {
+                Err(LOCKED.to_owned())
+            }
+            Action::Sound(Change::UseOutput(Some(id))) if !self.world.sound.has_output(&id) => {
+                self.programs.refuse(component);
+                Err("that output is not connected".to_owned())
+            }
             Action::Sound(change) => {
                 self.audio.change(change);
                 Ok(())
@@ -647,6 +653,8 @@ impl Service {
             updates: self.updates.status().borrow().clone(),
             deck_lost: self.deck_lost.clone(),
             failures: self.programs.failures().clone(),
+            outputs: self.world.sound.outputs.clone(),
+            playing: self.world.sound.apps.keys().cloned().collect(),
             keys: *self.keyboard.access().borrow(),
             website_icons: *self.websites.changes().borrow(),
         }

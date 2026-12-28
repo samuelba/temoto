@@ -55,6 +55,9 @@ pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::L
 
 fn control(kind: &Kind, profile: &Profile) -> protocol::Control {
     match kind {
+        Kind::MicrophoneLevel | Kind::AppVolume { .. } => protocol::Control::Volume {
+            control: protocol::VolumeControl::Slider,
+        },
         Kind::Volume(control) => protocol::Control::Volume {
             control: match control {
                 VolumeControl::Slider => protocol::VolumeControl::Slider,
@@ -77,9 +80,11 @@ fn control(kind: &Kind, profile: &Profile) -> protocol::Control {
                 .filter(|page| profile.page(*page).is_some())
                 .map(|page| page.0),
         },
-        Kind::App { .. } | Kind::Website { .. } | Kind::Shortcut(_) | Kind::Text { .. } => {
-            protocol::Control::Button { confirm: false }
-        }
+        Kind::App { .. }
+        | Kind::Website { .. }
+        | Kind::Shortcut(_)
+        | Kind::Text { .. }
+        | Kind::Output { .. } => protocol::Control::Button { confirm: false },
         Kind::Command { confirm, .. } => protocol::Control::Button { confirm: *confirm },
         Kind::System { metric, view } => {
             let view = match view {
@@ -138,6 +143,13 @@ pub fn usual_label(
         Kind::Shortcut(shortcut) => {
             return Some(shortcut.to_string().chars().take(MAX_TEXT).collect());
         }
+        // A slider shows no label, but the phone reads it out.
+        Kind::MicrophoneLevel => "Microphone",
+        Kind::AppVolume { app } => return Some(app.chars().take(MAX_TEXT).collect()),
+        Kind::Output { device } => {
+            let name = &device.as_ref()?.name;
+            return Some(name.chars().take(MAX_TEXT).collect());
+        }
         Kind::System { metric, .. } => match metric {
             Metric::Cpu | Metric::CpuTemperature => "CPU",
             Metric::Memory => "RAM",
@@ -161,7 +173,9 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
         Kind::Volume(VolumeControl::Slider | VolumeControl::Up) => "volume-2",
         Kind::Volume(VolumeControl::Down) => "volume-1",
         Kind::Volume(VolumeControl::Mute) => "volume-x",
-        Kind::Microphone => "mic",
+        Kind::Microphone | Kind::MicrophoneLevel => "mic",
+        Kind::AppVolume { .. } => "audio-lines",
+        Kind::Output { .. } => "speaker",
         Kind::Media { .. } => "eighth-notes",
         Kind::Countdown { .. } => "hourglass",
         Kind::Stopwatch | Kind::PreciseStopwatch => "timer",
@@ -350,6 +364,9 @@ mod tests {
         .map(Kind::Volume);
         let others = [
             Kind::Microphone,
+            Kind::MicrophoneLevel,
+            Kind::AppVolume { app: String::new() },
+            Kind::Output { device: None },
             Kind::Media { player: None },
             Kind::countdown(60),
             Kind::Stopwatch,

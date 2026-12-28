@@ -17,7 +17,7 @@ use temoto::service::websites::Websites;
 use temoto::storage::{Storage, StoredDeck};
 use temoto_deck::{
     Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Modifier, Orientation,
-    PageId, Shell, Shortcut, StatusCommand, StatusShown, Style,
+    OutputDevice, PageId, Shell, Shortcut, StatusCommand, StatusShown, Style,
 };
 use temoto_link::hub::{Config, Event, Hub};
 use temoto_link::identity::{Fingerprint, Identity};
@@ -615,6 +615,26 @@ async fn a_press_on_the_computer_tells_why_it_failed() {
     let set = |answer| Request::SetDeck(fixed, answer);
     desktop.ask(set).await.unwrap();
     desktop.until(|now| now.failures.is_empty()).await;
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn sound_that_cannot_change_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Some(OutputDevice {
+        id: "gone".into(),
+        name: "Headset".into(),
+    });
+    let (deck, output) = add(&empty(), Kind::Output { device }, 0);
+    let (deck, level) = add(&deck, Kind::MicrophoneLevel, 1);
+    let desktop = Desktop::start(folder.path(), deck).await;
+    let press = |id| move |answer| Request::Press(id, answer);
+    let error = desktop.ask(press(output)).await.unwrap_err();
+    assert!(error.contains("not connected"), "{error}");
+    desktop.ask(press(level)).await.unwrap();
+    desktop.locked.send(true).unwrap();
+    let error = desktop.ask(press(level)).await.unwrap_err();
+    assert!(error.contains("locked"), "{error}");
     desktop.quit().await;
 }
 

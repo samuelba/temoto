@@ -96,7 +96,10 @@ are left alone.
 | | |
 |---|---|
 | **Volume** | A slider, upright or lying, that mutes with a tap. Or buttons for up, down and mute. |
+| **App volume** | The same slider for a single app, such as the browser. Apps can be picked while they play something. |
+| **Sound output** | Lets the sound go to the speakers or headphones you pick, and is lit while it does. Or goes to the next one with every press, and shows which it is. |
 | **Microphone** | Mutes and unmutes, and shows which it is. |
+| **Microphone level** | A slider for how loud the microphone is. |
 | **Media** | Play, pause, previous and next for the player used last, or one you pick. A single row of three cells already has room for title, artist and cover. |
 | **App** | Starts an installed app. |
 | **Website** | Opens an address in the computer's browser, and shows the [website's own icon](#icons-of-websites). |
@@ -215,11 +218,11 @@ temoto quit
 - Temoto presses keys only after you allowed it on the computer. The desktop's token for that is in
   `~/.local/share/temoto/keyboard.ron`, readable only by you.
 - While the computer's screen is locked, it starts no apps, websites or commands for a phone,
-  presses no keys, and leaves the microphone as it is. The phone says that the computer is locked.
-  Volume and media still work, and the phone still shows what plays and the system stats. This works
-  on GNOME, KDE Plasma, COSMIC and other desktops that tell systemd-logind about their lock screen
-  (`LockedHint`). Some lock screens, such as swaylock, do not by themselves, and then nothing is held
-  back.
+  presses no keys, and leaves the microphone and its level as they are. The phone says that the
+  computer is locked. Volume and media still work, and the phone still shows what plays and the
+  system stats. This works on GNOME, KDE Plasma, COSMIC and other desktops that tell systemd-logind
+  about their lock screen (`LockedHint`). Some lock screens, such as swaylock, do not by themselves,
+  and then nothing is held back.
 
 ## Build from source
 

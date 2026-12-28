@@ -9,10 +9,11 @@ use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
-    Area, Component, Grid, Heat, Kind, Metric, MetricView, Modifier, Orientation, Rgb, Shell,
-    Shortcut, StatusCommand, StatusShown, Style, TemperatureUnit, Theme,
+    Area, Component, Grid, Heat, Kind, Metric, MetricView, Modifier, Orientation, OutputDevice,
+    Rgb, Shell, Shortcut, StatusCommand, StatusShown, Style, TemperatureUnit, Theme,
 };
 use temoto_link::hub::UsbPhone;
+use temoto_system::audio::Output;
 use temoto_ui::hsv::Hsv;
 use temoto_ui::{Palette, Scheme};
 
@@ -486,4 +487,34 @@ fn a_status_command_draws() {
     let _ = app.update(Message::Typed(Field::StatusScript(id), typed));
     app.status.phones[0].knows = ["on".to_owned()].into();
     render(&app, "newstatus");
+}
+
+#[test]
+fn apps_and_outputs_are_listed() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let volume = Kind::AppVolume {
+        app: "Firefox".to_owned(),
+    };
+    edit(&mut app, Edit::Create(volume, None));
+    render(&app, "appvolume");
+    let output = |id: &str, name: &str, description: &str| Output {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        description: description.to_owned(),
+    };
+    app.status.outputs = vec![
+        output(
+            "hdmi",
+            "DELL U2719DC",
+            "Digital Stereo (HDMI) [DELL U2719DC]",
+        ),
+        output("line", "Headphones", "Analog Stereo"),
+    ];
+    let device = Some(OutputDevice {
+        id: "hdmi".to_owned(),
+        name: "DELL U2719DC".to_owned(),
+    });
+    edit(&mut app, Edit::Create(Kind::Output { device }, None));
+    render(&app, "output");
 }

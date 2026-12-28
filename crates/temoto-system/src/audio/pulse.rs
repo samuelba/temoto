@@ -25,6 +25,7 @@ const SEQUENCE: usize = KIND + 5;
 /// What an event is about, and in which way it changed.
 const EVENT: usize = SEQUENCE + 5;
 const ABOUT: u32 = 0x0f;
+const SINK_INPUT: u32 = 0x02;
 const SERVER: u32 = 0x07;
 const WAY: u32 = 0x30;
 const CHANGE: u32 = 0x10;
@@ -172,7 +173,12 @@ impl Pulse {
         if number(message, KIND) == CommandTag::SubscribeEvent as u32 {
             let event = number(message, EVENT);
             self.changed = true;
-            self.devices_changed |= event & WAY != CHANGE || event & ABOUT == SERVER;
+            self.devices_changed |= match event & ABOUT {
+                SERVER => true,
+                // Apps start and stop playing all the time.
+                SINK_INPUT => false,
+                _ => event & WAY != CHANGE,
+            };
         }
     }
 

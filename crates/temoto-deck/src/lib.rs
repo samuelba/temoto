@@ -10,8 +10,8 @@ mod temperature;
 mod website;
 
 pub use component::{
-    Component, ComponentId, Heat, IconSource, Kind, Metric, MetricView, Rgb, Shell, StatusCommand,
-    StatusShown, Style, VolumeControl,
+    Component, ComponentId, Heat, IconSource, Kind, Metric, MetricView, OutputDevice, Rgb, Shell,
+    StatusCommand, StatusShown, Style, VolumeControl,
 };
 pub use deck::{
     Deck, DeckError, MAX_PAGES, MAX_SHOWN, MAX_TEXT, Orientation, Page, PageId, Placement, Profile,

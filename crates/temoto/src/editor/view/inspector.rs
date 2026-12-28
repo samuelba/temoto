@@ -133,7 +133,9 @@ impl App {
                 });
                 style::field("Control", Row::from_iter(pills), palette).into()
             }
-            Kind::Microphone => return None,
+            Kind::Microphone | Kind::MicrophoneLevel => return None,
+            Kind::AppVolume { app } => self.app_volume_view(component, app),
+            Kind::Output { device } => self.output_view(component, device.as_ref()),
             Kind::Stopwatch | Kind::PreciseStopwatch => {
                 let is_precise = component.kind == Kind::PreciseStopwatch;
                 style::switch("Show milliseconds", is_precise, palette, move |precise| {

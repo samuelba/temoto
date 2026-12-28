@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use temoto_deck::{ComponentId, Deck, ProfileId};
 use temoto_link::identity::Fingerprint;
+use temoto_system::audio::Output;
 use temoto_update::Version;
 use tokio::sync::oneshot;
 
@@ -60,6 +61,12 @@ pub struct Status {
     /// Why programs failed when they were last started.
     #[serde(default)]
     pub failures: BTreeMap<ComponentId, String>,
+    /// Where the sound can go.
+    #[serde(default)]
+    pub outputs: Vec<Output>,
+    /// The apps that play something.
+    #[serde(default)]
+    pub playing: Vec<String>,
     /// Whether components can press keys.
     #[serde(default)]
     pub keys: KeyAccess,

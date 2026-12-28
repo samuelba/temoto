@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use temoto_deck::{
-    Component, ComponentId, Deck, Kind, MAX_TEXT, Metric, PageId, Profile, StatusShown, Style,
-    TemperatureUnit,
+    Component, ComponentId, Deck, Kind, MAX_TEXT, Metric, OutputDevice, PageId, Profile,
+    StatusShown, Style, TemperatureUnit,
 };
 use temoto_protocol::{ActionStatus, BlobId, ComponentState, State};
 use temoto_system::audio::{Level, Sound};
@@ -36,7 +36,9 @@ impl World {
     pub fn state(&self, component: &Component, unit: TemperatureUnit) -> Option<State> {
         let state = match &component.kind {
             Kind::Volume(_) => audio(self.sound.output),
-            Kind::Microphone => audio(self.sound.microphone),
+            Kind::Microphone | Kind::MicrophoneLevel => audio(self.sound.microphone),
+            Kind::AppVolume { app } => audio(self.sound.apps.get(app).copied()),
+            Kind::Output { device } => self.output(component.id, device.as_ref()),
             Kind::Media { player } => self.media(player.as_deref()),
             Kind::App { .. }
             | Kind::Command { .. }
@@ -81,6 +83,18 @@ impl World {
             text: text
                 .filter(|text| !text.is_empty())
                 .map(|text| text.chars().take(MAX_TEXT).collect()),
+        }
+    }
+
+    fn output(&self, id: ComponentId, device: Option<&OutputDevice>) -> State {
+        let used = self.sound.used_output();
+        let status = self.actions.get(&id).copied();
+        State::Action {
+            status: status.unwrap_or(ActionStatus::Idle),
+            on: device.map(|device| used.is_some_and(|used| used.id == device.id)),
+            text: used
+                .filter(|_| device.is_none())
+                .map(|used| used.name.chars().take(MAX_TEXT).collect()),
         }
     }
 
@@ -209,6 +223,8 @@ mod tests {
         Area, Grid, Heat, MetricView, Orientation, Rgb, Shell, StatusCommand, VolumeControl,
     };
 
+    use temoto_system::audio::Output;
+
     use super::*;
 
     fn gauge(metric: Metric) -> Kind {
@@ -256,6 +272,56 @@ mod tests {
         };
         assert_eq!(news.len(), 1);
         assert_eq!(news[0].state, full);
+    }
+
+    #[test]
+    fn outputs_and_apps_show_how_they_are() {
+        let device = |id: &str| OutputDevice {
+            id: id.into(),
+            name: id.to_uppercase(),
+        };
+        let output = |device| Kind::Output { device };
+        let volume = |app: &str| Kind::AppVolume { app: app.into() };
+        let kinds = vec![
+            output(None),
+            output(Some(device("desk"))),
+            output(Some(device("tv"))),
+        ];
+        let deck = deck([kinds, vec![volume("Radio"), volume("Game")]]);
+        let level = Level {
+            volume: 0.5,
+            muted: false,
+        };
+        let mut world = World::default();
+        world.sound.apps = [("Radio".to_owned(), level)].into();
+        world.sound.used = Some("desk".into());
+        world.sound.outputs = vec![Output {
+            id: "desk".into(),
+            name: "Desk".into(),
+            description: "Desk speakers".into(),
+        }];
+        let shown = |on, text: Option<&str>| State::Action {
+            status: ActionStatus::Idle,
+            on,
+            text: text.map(str::to_owned),
+        };
+        let states: Vec<State> = deck
+            .library
+            .iter()
+            .filter_map(|component| world.state(component, TemperatureUnit::Celsius))
+            .collect();
+        let radio = State::Audio {
+            level: 0.5.into(),
+            muted: false,
+        };
+        let expected = [
+            shown(None, Some("Desk")),
+            shown(Some(true), None),
+            shown(Some(false), None),
+            radio,
+            State::Unavailable,
+        ];
+        assert_eq!(states, expected);
     }
 
     #[test]

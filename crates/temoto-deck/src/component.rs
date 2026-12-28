@@ -30,6 +30,15 @@ pub struct Component {
 pub enum Kind {
     Volume(VolumeControl),
     Microphone,
+    MicrophoneLevel,
+    /// The volume of all that an app plays, by the name it tells the sound server.
+    AppVolume {
+        app: String,
+    },
+    /// Lets the sound go to this output, or to the next one on every press.
+    Output {
+        device: Option<OutputDevice>,
+    },
     /// Controls the player with this MPRIS name, or the one used last.
     Media {
         player: Option<String>,
@@ -89,6 +98,13 @@ pub enum Kind {
 
 fn yes() -> bool {
     true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputDevice {
+    /// What the sound server calls it.
+    pub id: String,
+    pub name: String,
 }
 
 /// What runs a command.
@@ -172,7 +188,9 @@ impl Kind {
     /// The size a component gets when it is first put on a page.
     pub fn default_size(&self) -> Size {
         let (width, height) = match self {
-            Self::Volume(VolumeControl::Slider) => (1, 2),
+            Self::Volume(VolumeControl::Slider)
+            | Self::MicrophoneLevel
+            | Self::AppVolume { .. } => (1, 2),
             Self::Media { .. }
             | Self::Clock { .. }
             | Self::System {
@@ -344,6 +362,7 @@ mod tests {
             (size.width, size.height)
         };
         assert_eq!(size(Kind::Volume(VolumeControl::Slider)), (1, 2));
+        assert_eq!(size(Kind::MicrophoneLevel), (1, 2));
         assert_eq!(size(Kind::Media { player: None }), (2, 1));
         assert_eq!(size(Kind::Microphone), (1, 1));
     }

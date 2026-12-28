@@ -121,7 +121,9 @@ pub fn tile<'a, Message: 'a>(
 impl Face<'_> {
     fn draw<'a, Message: 'a>(&self, kind: &Kind) -> Element<'a, Message> {
         match kind {
-            Kind::Volume(VolumeControl::Slider) => self.slider(),
+            Kind::Volume(VolumeControl::Slider)
+            | Kind::MicrophoneLevel
+            | Kind::AppVolume { .. } => self.slider(),
             Kind::Microphone => {
                 let text = self.label.clone().or_else(|| Some("Live".to_owned()));
                 self.tile(self.picture_and_text(text, None))
@@ -132,6 +134,7 @@ impl Face<'_> {
             | Kind::Website { .. }
             | Kind::Shortcut(_)
             | Kind::Text { .. }
+            | Kind::Output { .. }
             | Kind::Page { .. } => self.tile(self.picture_and_text(self.label.clone(), None)),
             Kind::Media { .. } => media::media(self),
             Kind::Clock { seconds, date } => self.clock(*seconds, *date),
