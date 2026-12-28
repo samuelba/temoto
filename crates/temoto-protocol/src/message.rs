@@ -345,6 +345,9 @@ pub enum State {
         /// For a gauge that shows two things at once.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second: Option<Fraction>,
+        /// What `text` consists of if it tells two values, to show them in two colors.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pair: Option<Pair>,
         /// `#rrggbb`, in place of the face's while the gauge measures this much.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         background: Option<String>,
@@ -360,6 +363,15 @@ pub enum State {
     },
     /// There is nothing to show or control, such as no player or no such sensor.
     Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pair {
+    pub first: String,
+    pub second: String,
+    /// Of both.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
 }
 
 /// How far a track has got. The phone counts on by itself.

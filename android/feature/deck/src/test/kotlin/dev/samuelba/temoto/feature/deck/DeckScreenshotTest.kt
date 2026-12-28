@@ -52,6 +52,7 @@ import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
+import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.model.VolumeControl
@@ -142,13 +143,25 @@ class DeckScreenshotTest {
         placed(26, Control.Media, Area(0, 2, 3, 1), icon = "volume"),
         placed(27, Control.Page(PageId(2)), Area(3, 1, 1, 1), "More", "monitor"),
         placed(28, Control.Page(null), Area(3, 2, 1, 1), "Gone", "monitor"),
-        placed(31, Control.Gauge(GaugeView.BAR), Area(0, 3, 4, 1), "RAM + swap", "monitor"),
-        placed(32, Control.Gauge(GaugeView.BAR), Area(0, 4, 2, 1), "RAM + swap", "monitor"),
-        placed(33, Control.Gauge(GaugeView.VALUE), Area(2, 4, 2, 1), "RAM + swap", "monitor"),
-        placed(34, Control.Gauge(GaugeView.GRAPH), Area(0, 5, 4, 1), "RAM + swap", "monitor"),
-        placed(35, Control.Gauge(GaugeView.VALUE), Area(0, 6, 1, 1), "RAM + swap", "monitor"),
-        placed(36, Control.Gauge(GaugeView.BAR), Area(1, 6, 1, 1), "RAM + swap", "monitor"),
+        placed(31, Control.Gauge(GaugeView.BAR), Area(0, 3, 4, 1), "RAM / swap", "monitor"),
+        placed(32, Control.Gauge(GaugeView.BAR), Area(0, 4, 2, 1), "RAM / swap", "monitor"),
+        placed(33, Control.Gauge(GaugeView.VALUE), Area(2, 4, 2, 1), "RAM / swap", "monitor"),
+        placed(34, Control.Gauge(GaugeView.GRAPH), Area(0, 5, 4, 1), "RAM / swap", "monitor"),
+        placed(35, Control.Gauge(GaugeView.VALUE), Area(0, 6, 1, 1), "RAM / swap", "monitor"),
+        placed(36, Control.Gauge(GaugeView.BAR), Area(1, 6, 1, 1), "RAM / swap", "monitor"),
         placed(6, Control.Stopwatch(withMillis = true), Area(2, 6, 2, 1), icon = "timer"),
+    )
+
+    private val memory = ValuePair("12.4", "1.2", "GB")
+    private val network = ValuePair("↓ 12.4", "↑ 0.8", "MB/s")
+    private val pairs = arrayOf(
+        placed(51, Control.Gauge(GaugeView.GRAPH), Area(0, 0, 4, 2), "Network", "monitor"),
+        placed(52, Control.Gauge(GaugeView.BAR), Area(0, 2, 2, 1), "Network", "monitor"),
+        placed(53, Control.Gauge(GaugeView.VALUE), Area(2, 2, 2, 1), "Network", "monitor"),
+        placed(54, Control.Gauge(GaugeView.BAR), Area(0, 3, 1, 1), "Network", "monitor"),
+        placed(55, Control.Gauge(GaugeView.VALUE), Area(1, 3, 1, 1), "Network", "monitor"),
+        placed(56, Control.Gauge(GaugeView.BAR), Area(2, 3, 2, 1), "Disk", "monitor"),
+        placed(57, Control.Gauge(GaugeView.BAR), Area(0, 4, 1, 1), "Disk", "monitor"),
     )
 
     private val sideways = arrayOf(
@@ -184,7 +197,10 @@ class DeckScreenshotTest {
             put(23, ComponentState.Audio(0.42f, isMuted = false))
             put(24, media.copy(canNext = false, isPlaying = false))
             put(25, ComponentState.Audio(1f, isMuted = true))
-            (31..36).forEach { put(it, ComponentState.Gauge(0.39f, "12.4 + 1.2 GB", second = 0.15f)) }
+            (31..36).forEach { put(it, ComponentState.Gauge(0.39f, "12.4 | 1.2 GB", 0.15f, pair = memory)) }
+            (51..55).forEach { put(it, ComponentState.Gauge(0.7f, "↓ 12.4 | ↑ 0.8 MB/s", 0.05f, pair = network)) }
+            put(56, ComponentState.Gauge(0.88f, "1.6 TB used | 239 GB free", pair = ValuePair("1.6 TB used", "239 GB free", "")))
+            put(57, ComponentState.Gauge(0.88f, "1.6 TB used | 239 GB free", pair = ValuePair("1.6 TB used", "239 GB free", "")))
         }.mapKeys { (id, _) -> ComponentId(id.toLong()) },
         runs = mapOf(
             ComponentId(5) to Run(startedAt = now - 95_000),
@@ -192,6 +208,7 @@ class DeckScreenshotTest {
         ),
         history = mapOf(
             ComponentId(11) to List(48) { GraphPoint(0.4f + 0.25f * sin(it / 4f)) },
+            ComponentId(51) to List(48) { GraphPoint(0.5f + 0.2f * sin(it / 4f), second = 0.2f + 0.1f * sin(it / 3f)) },
             ComponentId(34) to List(48) { GraphPoint(0.5f + 0.1f * sin(it / 4f), second = 0.15f) },
         ),
         battery = Battery(charge = 0.8f, isCharging = false),
@@ -307,6 +324,12 @@ class DeckScreenshotTest {
     fun refused() = shoot("phone_refused", DeckUiState(status = LinkStatus.Refused(Refusal.NOT_PAIRED)))
 
     @Test
+    fun `two values`() = shoot("phone_pairs", state(layout(*pairs)))
+
+    @Test
+    fun `two values in light`() = shoot("phone_pairs_light", state(layout(*pairs).copy(isLight = true)))
+
+    @Test
     @Config(qualifiers = PHONE_TURNED)
     fun `phone turned`() = shoot("phone_turned", state(layout(*home)))
 
@@ -325,9 +348,9 @@ class DeckScreenshotTest {
             placed(1, Control.Clock(withSeconds = false, withDate = true), Area(0, 0, 2, 1)),
             placed(2, Control.Media, Area(0, 3, 3, 1)),
             placed(3, Control.Volume(VolumeControl.SLIDER), Area(7, 0, 1, 4), icon = "volume"),
-            placed(36, Control.Gauge(GaugeView.BAR), Area(3, 3, 1, 1), "RAM + swap", "monitor"),
-            placed(33, Control.Gauge(GaugeView.VALUE), Area(4, 3, 1, 1), "RAM + swap", "monitor"),
-            placed(32, Control.Gauge(GaugeView.BAR), Area(5, 3, 2, 1), "RAM + swap", "monitor"),
+            placed(36, Control.Gauge(GaugeView.BAR), Area(3, 3, 1, 1), "RAM / swap", "monitor"),
+            placed(33, Control.Gauge(GaugeView.VALUE), Area(4, 3, 1, 1), "RAM / swap", "monitor"),
+            placed(32, Control.Gauge(GaugeView.BAR), Area(5, 3, 2, 1), "RAM / swap", "monitor"),
             placed(6, Control.Stopwatch(withMillis = true), Area(6, 0, 1, 1), icon = "timer"),
             placed(27, Control.Page(PageId(2)), Area(5, 0, 1, 1), "More", "monitor"),
         )
@@ -436,7 +459,7 @@ class DeckScreenshotTest {
     @Test
     fun `a gauge says what it measures even where its name has no room`() {
         show(state(layout(*rows)))
-        compose.onAllNodesWithContentDescription("RAM + swap, 12.4 + 1.2 GB").assertCountEquals(6)
+        compose.onAllNodesWithContentDescription("RAM / swap, 12.4, 1.2 GB").assertCountEquals(6)
     }
 
     @Test

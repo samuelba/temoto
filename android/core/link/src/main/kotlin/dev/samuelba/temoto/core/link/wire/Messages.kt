@@ -283,6 +283,7 @@ internal sealed interface WireState {
         val fill: Float,
         val text: String,
         val second: Float? = null,
+        val pair: WirePair? = null,
         val background: String? = null,
     ) : WireState
 
@@ -310,6 +311,9 @@ internal enum class WireActionStatus {
     @SerialName("done") DONE,
     @SerialName("failed") FAILED,
 }
+
+@Serializable
+internal data class WirePair(val first: String, val second: String, val unit: String = "")
 
 /** Both times are in milliseconds. */
 @Serializable

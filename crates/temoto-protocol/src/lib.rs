@@ -14,7 +14,7 @@ pub use frame::{BlobId, Codec, Frame, FrameError, MAX_BLOB, MAX_MESSAGE};
 pub use hex::{BadHex, Hex};
 pub use message::{
     ActionStatus, Area, ComponentState, Control, Countdown, Face, Fraction, FromDesktop, FromPhone,
-    Gesture, Icon, Layout, MAX_COUNTDOWNS, MAX_WANTED, Message, Orientation, Page, Placed,
+    Gesture, Icon, Layout, MAX_COUNTDOWNS, MAX_WANTED, Message, Orientation, Page, Pair, Placed,
     Progress, Refusal, Secret, State, View, VolumeControl,
 };
 

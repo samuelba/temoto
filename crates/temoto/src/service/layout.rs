@@ -159,7 +159,7 @@ pub fn usual_label(
             Metric::Cpu | Metric::CpuTemperature => "CPU",
             Metric::Memory => "RAM",
             Metric::Swap => "Swap",
-            Metric::MemoryAndSwap => "RAM + swap",
+            Metric::MemoryAndSwap => "RAM / swap",
             Metric::Gpu | Metric::GpuTemperature => "GPU",
             Metric::GpuMemory => "VRAM",
             Metric::Network => "Network",

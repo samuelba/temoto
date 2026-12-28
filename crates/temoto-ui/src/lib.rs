@@ -102,6 +102,17 @@ impl Palette {
             Scheme::Light => Self::LIGHT,
         }
     }
+
+    /// For a second value beside one in the accent, which may be of any color.
+    pub fn second(self) -> Color {
+        if self.accent.b > self.accent.r {
+            return self.warning;
+        }
+        match self.scheme {
+            Scheme::Dark => rgb(0x5b, 0xa8, 0xf5),
+            Scheme::Light => rgb(0x2f, 0x74, 0xc0),
+        }
+    }
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
@@ -118,8 +129,8 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> Color {
     }
 }
 
-/// Black or white text, whichever reads better on `background` (WCAG relative luminance).
-pub fn readable_on(background: Color) -> Color {
+/// WCAG relative luminance.
+fn luminance(color: Color) -> f32 {
     let channel = |c: f32| {
         if c <= 0.039_28 {
             c / 12.92
@@ -127,10 +138,18 @@ pub fn readable_on(background: Color) -> Color {
             ((c + 0.055) / 1.055).powf(2.4)
         }
     };
-    let luminance = 0.2126 * channel(background.r)
-        + 0.7152 * channel(background.g)
-        + 0.0722 * channel(background.b);
-    if luminance > 0.4 {
+    0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
+}
+
+/// Whether large text in `color` can be read on `background`, by WCAG.
+pub fn is_readable(color: Color, background: Color) -> bool {
+    let (one, other) = (luminance(color) + 0.05, luminance(background) + 0.05);
+    one.max(other) / one.min(other) >= 3.0
+}
+
+/// Black or white text, whichever reads better on `background`.
+pub fn readable_on(background: Color) -> Color {
+    if luminance(background) > 0.4 {
         Palette::LIGHT.text
     } else {
         Palette::DARK.text
@@ -156,6 +175,22 @@ mod tests {
         assert_eq!(readable_on(Color::BLACK), Palette::DARK.text);
         assert_eq!(readable_on(Palette::DARK.background), Palette::DARK.text);
         assert_eq!(readable_on(Palette::LIGHT.background), Palette::LIGHT.text);
+    }
+
+    #[test]
+    fn a_second_value_differs_from_the_accent_and_can_be_read() {
+        for palette in [Palette::DARK, Palette::LIGHT] {
+            let blue = Palette {
+                accent: palette.second(),
+                ..palette
+            };
+            assert_ne!(palette.second(), palette.accent);
+            assert_ne!(blue.second(), blue.accent);
+            for color in [palette.accent, palette.second(), blue.second()] {
+                assert!(is_readable(color, palette.surface[0]), "{color:?}");
+            }
+        }
+        assert!(!is_readable(SHU, rgb(0xb9, 0x1c, 0x1c)));
     }
 
     #[test]

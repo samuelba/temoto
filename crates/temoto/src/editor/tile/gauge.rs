@@ -1,12 +1,14 @@
 //! Measurements, as a value, a bar or a graph.
 
 use iced::widget::canvas::{self, Fill, Frame, Geometry, Path, Stroke};
-use iced::widget::{Row, Space, canvas as canvas_widget, column, container, row, text};
+use iced::widget::{Row, Space, canvas as canvas_widget, column, container, row};
 use iced::{
     Alignment, Background, Border, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme,
     mouse,
 };
 use temoto_deck::{Kind, Metric, MetricView};
+use temoto_system::metrics::{Pair, Reading};
+use temoto_ui::is_readable;
 
 use super::{BOLD, Face, MEDIUM};
 
@@ -17,6 +19,9 @@ const HISTORY: [f32; 16] = [
 
 /// What is full, in degrees Celsius.
 const HOT: f32 = 100.0;
+
+/// Two values are on two lines on a tile narrower than this.
+const STACKED: f32 = 130.0;
 
 /// How warm a component is that measures a temperature, in degrees Celsius.
 pub(super) fn temperature(kind: &Kind) -> Option<f32> {
@@ -33,12 +38,21 @@ pub(super) fn temperature(kind: &Kind) -> Option<f32> {
     }
 }
 
-/// The text, how full it is, and how full a second bar or line is.
-fn sample(face: &Face<'_>, metric: &Metric) -> (String, f32, Option<f32>) {
+/// Two values, such as of the network, side by side.
+fn both(marks: [&str; 2], [first, second]: [&str; 2], unit: &str, fills: [f32; 2]) -> Reading {
+    let pair = Pair {
+        first: format!("{}{first}", marks[0]),
+        second: format!("{}{second}", marks[1]),
+        unit: unit.to_owned(),
+    };
+    Reading::pair(fills[0], Some(fills[1]), pair)
+}
+
+fn sample(face: &Face<'_>, metric: &Metric) -> Reading {
     let (text, fill) = match metric {
-        Metric::MemoryAndSwap => return ("12.4 + 1.2 GB".to_owned(), 0.39, Some(0.15)),
-        Metric::Network => return ("12.4 + 0.8 MB/s".to_owned(), 0.7, Some(0.05)),
-        Metric::DiskActivity => return ("48.0 + 3.1 MB/s".to_owned(), 0.6, Some(0.04)),
+        Metric::MemoryAndSwap => return both(["", ""], ["12.4", "1.2"], "GB", [0.39, 0.15]),
+        Metric::Network => return both(["↓ ", "↑ "], ["12.4", "0.8"], "MB/s", [0.7, 0.05]),
+        Metric::DiskActivity => return both(["R ", "W "], ["48.0", "3.1"], "MB/s", [0.6, 0.04]),
         Metric::Download => ("12.4 MB/s", 0.7),
         Metric::Upload => ("850 kB/s", 0.3),
         Metric::DiskSpace => ("412 GB", 0.44),
@@ -50,12 +64,19 @@ fn sample(face: &Face<'_>, metric: &Metric) -> (String, f32, Option<f32>) {
         Metric::GpuMemory => ("3.1 GB", 0.2),
         Metric::CpuTemperature | Metric::GpuTemperature => {
             let celsius = face.celsius.unwrap_or_default();
-            let text = format!("{:.0}°", face.unit.shown(celsius));
-            return (text, (celsius / HOT).clamp(0.0, 1.0), None);
+            return Reading {
+                fill: (celsius / HOT).clamp(0.0, 1.0),
+                text: format!("{:.0}°", face.unit.shown(celsius)),
+                ..Reading::default()
+            };
         }
         Metric::Battery | Metric::DeviceBattery(_) | Metric::PhoneBattery => ("80%", 0.8),
     };
-    (text.to_owned(), fill, None)
+    Reading {
+        fill,
+        text: text.to_owned(),
+        ..Reading::default()
+    }
 }
 
 pub(super) fn gauge<'a, Message: 'a>(
@@ -63,47 +84,27 @@ pub(super) fn gauge<'a, Message: 'a>(
     metric: &Metric,
     view: MetricView,
 ) -> Element<'a, Message> {
-    let (value, fill, second) = sample(face, metric);
-    let value = value.as_str();
+    let reading = sample(face, metric);
     // The accent may not show on a background that tells how warm it is.
     let accent = if face.is_heated {
         face.foreground
     } else {
         face.palette.accent
     };
-    let is_narrow = face.size.width < one_line(second);
+    let is_narrow = face.size.width < one_line(&reading);
     if view == MetricView::Value {
-        if !face.is_wide() {
-            let label = face.label.clone().filter(|_| second.is_none());
-            // Two lines of numbers need more height, so the unit is left out.
-            let is_low = second.is_some() && face.size.height < 96.0;
-            let value = value
-                .rsplit_once(' ')
-                .filter(|_| is_low)
-                .map_or(value, |(numbers, _)| numbers);
-            return face.tile(face.picture_and_text(Some(value.to_owned()), label));
-        }
-        if second.is_some() && is_narrow {
-            let content = column![
-                name(face).spacing(face.px(8.0)),
-                face.line(value, 18.0, face.foreground, BOLD)
-            ];
-            return face.tile_on(content, Background::Color(face.background), [0.0, 14.0]);
-        }
-        let content = name(face)
-            .push(face.line(value, 22.0, face.foreground, BOLD))
-            .spacing(face.px(10.0));
-        return face.tile_on(content, Background::Color(face.background), [0.0, 14.0]);
+        return value_only(face, &reading, is_narrow);
     }
-    let head = head(face, value, is_narrow);
+    let head = head(face, &reading, is_narrow);
+    let second = reading.second.map(|fill| (fill, face.palette.second()));
     let content = if view == MetricView::Bar {
         let bars = match second {
-            None => column![bar(face, fill, 8.0, accent)],
-            Some(second) => {
+            None => column![bar(face, reading.fill, 8.0, accent)],
+            Some((fill, color)) => {
                 let (height, gap) = if is_narrow { (3.0, 2.0) } else { (6.0, 4.0) };
                 column![
-                    bar(face, fill, height, accent),
-                    bar(face, second, height, face.quiet())
+                    bar(face, reading.fill, height, accent),
+                    bar(face, fill, height, color)
                 ]
                 .spacing(face.px(gap))
             }
@@ -112,7 +113,7 @@ pub(super) fn gauge<'a, Message: 'a>(
     } else {
         let graph = canvas_widget(Graph {
             color: accent,
-            second: second.map(|fill| (fill, face.quiet())),
+            second,
             grid: face.foreground.scale_alpha(0.12),
             scale: face.scale,
         })
@@ -127,25 +128,70 @@ pub(super) fn gauge<'a, Message: 'a>(
     )
 }
 
+fn value_only<'a, Message: 'a>(
+    face: &Face<'_>,
+    reading: &Reading,
+    is_narrow: bool,
+) -> Element<'a, Message> {
+    let background = Background::Color(face.background);
+    if !face.is_wide() {
+        let Some(pair) = &reading.pair else {
+            let text = Some(reading.text.clone());
+            return face.tile(face.picture_and_text(text, face.label.clone()));
+        };
+        let icon =
+            (face.size.height >= 64.0).then(|| face.icon(face.short_side() * 0.3, face.foreground));
+        let value = if face.size.width < STACKED {
+            stacked(face, reading, pair)
+        } else {
+            value(face, reading, 16.0)
+        };
+        let content = column![icon, value]
+            .spacing(face.px(4.0))
+            .align_x(Alignment::Center);
+        return face.tile(content);
+    }
+    if reading.pair.is_some() && is_narrow {
+        let content = column![name(face).spacing(face.px(8.0)), value(face, reading, 18.0)];
+        return face.tile_on(content, background, [0.0, 14.0]);
+    }
+    let content = name(face)
+        .push(value(face, reading, 22.0))
+        .spacing(face.px(10.0));
+    face.tile_on(content, background, [0.0, 14.0])
+}
+
 /// How wide a tile must be for its label beside the value.
-fn one_line(second: Option<f32>) -> f32 {
-    if second.is_some() { 250.0 } else { 160.0 }
+fn one_line(reading: &Reading) -> f32 {
+    if reading.pair.is_some() { 250.0 } else { 160.0 }
 }
 
 /// The label beside the value, or above it where there is little room, or none where there is
 /// even less.
-fn head<'a, Message: 'a>(face: &Face<'_>, value: &str, is_narrow: bool) -> Element<'a, Message> {
+fn head<'a, Message: 'a>(
+    face: &Face<'_>,
+    reading: &Reading,
+    is_narrow: bool,
+) -> Element<'a, Message> {
+    if let Some(pair) = &reading.pair
+        && face.size.width < STACKED
+    {
+        return stacked(face, reading, pair);
+    }
     if is_narrow && face.size.height < 88.0 {
-        return face.fitting(value, 16.0, Size::new(24.0, 40.0), face.foreground);
+        let margins = Size::new(24.0, 40.0);
+        return value(
+            face,
+            reading,
+            face.fitting_size(&reading.text, 16.0, margins),
+        );
     }
-    if is_narrow && face.size.width < 130.0 && value.contains(" + ") {
-        let whole = text(value.to_owned())
-            .size(face.px(14.0))
-            .font(BOLD)
-            .color(face.foreground);
-        return container(whole).width(Length::Fill).into();
-    }
-    let value = face.line(value, 16.0, face.foreground, BOLD);
+    let size = if is_narrow && reading.pair.is_some() {
+        face.fitting_size(&reading.text, 16.0, Size::new(24.0, 0.0))
+    } else {
+        16.0
+    };
+    let value = value(face, reading, size);
     if !is_narrow || face.label.is_none() {
         return name(face)
             .push(value)
@@ -154,6 +200,52 @@ fn head<'a, Message: 'a>(face: &Face<'_>, value: &str, is_narrow: bool) -> Eleme
             .into();
     }
     column![name(face).spacing(face.px(8.0)), value].into()
+}
+
+/// The colors of two values, which are those of their bars and lines.
+fn colors(face: &Face<'_>, reading: &Reading) -> [Color; 2] {
+    let second = reading
+        .second
+        .map_or(face.foreground, |_| face.palette.second());
+    [face.palette.accent, second].map(|color| {
+        if is_readable(color, face.background) {
+            color
+        } else {
+            face.foreground
+        }
+    })
+}
+
+fn value<'a, Message: 'a>(face: &Face<'_>, reading: &Reading, size: f32) -> Element<'a, Message> {
+    let line = |text: String, color| face.line(text, size, color, BOLD);
+    let Some(pair) = &reading.pair else {
+        return line(reading.text.clone(), face.foreground);
+    };
+    let [first, second] = colors(face, reading);
+    row![
+        line(pair.first.clone(), first),
+        line(" | ".to_owned(), face.quiet()),
+        line(pair.second.clone(), second),
+        line(format!(" {}", pair.unit), face.foreground),
+    ]
+    .into()
+}
+
+/// Two values on two lines, and their unit if there is height for it.
+fn stacked<'a, Message: 'a>(
+    face: &Face<'_>,
+    reading: &Reading,
+    pair: &Pair,
+) -> Element<'a, Message> {
+    let [first, second] = colors(face, reading);
+    let unit = (face.size.height >= 96.0 && !pair.unit.is_empty())
+        .then(|| face.line(pair.unit.clone(), 11.0, face.quiet(), MEDIUM));
+    column![
+        face.line(pair.first.clone(), 14.0, first, BOLD),
+        face.line(pair.second.clone(), 14.0, second, BOLD),
+        unit
+    ]
+    .into()
 }
 
 fn name<'a, Message: 'a>(face: &Face<'_>) -> Row<'a, Message> {

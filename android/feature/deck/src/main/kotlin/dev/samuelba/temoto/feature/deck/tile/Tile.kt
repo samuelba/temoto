@@ -238,6 +238,17 @@ internal fun FittingText(
     max: TextUnit = 72.sp,
     align: TextAlign = TextAlign.Center,
     style: TextStyle = MaterialTheme.typography.displaySmall,
+) = FittingText(AnnotatedString(text), color, modifier, min, max, align, style)
+
+@Composable
+internal fun FittingText(
+    text: AnnotatedString,
+    color: Color,
+    modifier: Modifier = Modifier,
+    min: TextUnit = 10.sp,
+    max: TextUnit = 72.sp,
+    align: TextAlign = TextAlign.Center,
+    style: TextStyle = MaterialTheme.typography.displaySmall,
 ) = Text(
     text,
     modifier,

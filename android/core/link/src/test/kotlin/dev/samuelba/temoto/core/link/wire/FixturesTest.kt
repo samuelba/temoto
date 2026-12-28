@@ -4,6 +4,7 @@ import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Rgb
+import dev.samuelba.temoto.core.model.ValuePair
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
@@ -59,12 +60,23 @@ class FixturesTest {
         val states = messages.filterIsInstance<FromDesktop.States>().flatMap { it.states }
         val heated = states.mapNotNull { (it.state.toModel(NOW) as? ComponentState.Gauge)?.background }
         assertEquals(listOf(Rgb(0xB91C1C)), heated)
+        val pairs = states.mapNotNull { (it.state.toModel(NOW) as? ComponentState.Gauge)?.pair }
+        assertEquals(listOf(ValuePair("15.5", "1.0", "GB")), pairs)
         val actions = states.mapNotNull { it.state.toModel(NOW) as? ComponentState.Action }
         assertEquals(listOf(true), actions.mapNotNull { it.isOn })
         assertEquals(listOf("21 °C"), actions.mapNotNull { it.text })
         val tracks = states.mapNotNull { it.state.toModel(NOW) as? ComponentState.Media }
         val progress = Progress(position = 61_500, length = 245_000, speed = 1.5f, canSeek = true, since = NOW)
         assertEquals(listOf(progress, null), tracks.map { it.progress })
+    }
+
+    @Test
+    fun `two values of an older desktop are told apart as well`() {
+        fun pairOf(text: String, second: Float?) =
+            (WireState.Gauge(0.4f, text, second).toModel(NOW) as ComponentState.Gauge).pair
+        assertEquals(ValuePair("12.4", "1.2", "GB"), pairOf("12.4 + 1.2 GB", second = 0.1f))
+        assertEquals(null, pairOf("12.4 GB", second = 0.1f))
+        assertEquals(null, pairOf("12.4 + 1.2 GB", second = null))
     }
 
     @Test

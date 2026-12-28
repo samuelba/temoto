@@ -363,8 +363,13 @@
         "component": 5,
         "state": {
           "fill": 0.5,
+          "pair": {
+            "first": "15.5",
+            "second": "1.0",
+            "unit": "GB"
+          },
           "second": 0.25,
-          "text": "15.5 + 1.0 GB",
+          "text": "15.5 | 1.0 GB",
           "type": "gauge"
         }
       },

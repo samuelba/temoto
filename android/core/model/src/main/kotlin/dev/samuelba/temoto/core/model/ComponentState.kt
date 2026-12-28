@@ -16,13 +16,15 @@ sealed interface ComponentState {
 
     /**
      * Some measure two things at once, such as memory and swap; [second] is how full the other one is.
-     * A temperature may have a [background] of its own, in place of the face's.
+     * A temperature may have a [background] of its own, in place of the face's. [pair] is what [text] consists of if it
+     * tells two values.
      */
     data class Gauge(
         val fill: Float,
         val text: String,
         val second: Float? = null,
         val background: Rgb? = null,
+        val pair: ValuePair? = null,
     ) : ComponentState
 
     /** [isOn] and [text] tell of what the button is for, if the computer looks at that. */
@@ -30,6 +32,9 @@ sealed interface ComponentState {
 
     data object Unavailable : ComponentState
 }
+
+/** Two values in the same [unit], which may be empty. */
+data class ValuePair(val first: String, val second: String, val unit: String)
 
 /**
  * How far a track was at [since], in milliseconds since 1970. All times are in milliseconds. A [speed] of 1 is normal,

@@ -7,7 +7,7 @@ use temoto_deck::{
     Component, ComponentId, Deck, Kind, MAX_TEXT, Metric, OutputDevice, PageId, Profile,
     StatusShown, Style, TemperatureUnit,
 };
-use temoto_protocol::{ActionStatus, BlobId, ComponentState, Progress, State};
+use temoto_protocol::{ActionStatus, BlobId, ComponentState, Pair, Progress, State};
 use temoto_system::audio::{Level, Sound};
 use temoto_system::focused::Focused;
 use temoto_system::launch::Found;
@@ -154,6 +154,11 @@ fn gauge(reading: &Reading, style: &Style, unit: TemperatureUnit) -> State {
             .celsius
             .map_or_else(|| reading.text.clone(), |celsius| unit.text(celsius)),
         second: reading.second.map(Into::into),
+        pair: reading.pair.as_ref().map(|pair| Pair {
+            first: pair.first.clone(),
+            second: pair.second.clone(),
+            unit: pair.unit.clone(),
+        }),
         background: background.map(|color| color.to_string()),
     }
 }
@@ -462,6 +467,7 @@ mod tests {
             fill: 0.42.into(),
             text: "42 %".into(),
             second: None,
+            pair: None,
             background: None,
         };
         assert_eq!(world.state(component, unit), Some(shown));
@@ -484,8 +490,8 @@ mod tests {
             let reading = Reading {
                 fill: celsius / 100.0,
                 text: TemperatureUnit::Celsius.text(celsius),
-                second: None,
                 celsius: Some(celsius),
+                ..Reading::default()
             };
             world.readings.insert(Metric::CpuTemperature, Some(reading));
             match world.state(&component, unit) {
@@ -510,6 +516,7 @@ mod tests {
             fill: 0.88.into(),
             text: "190 °F".into(),
             second: None,
+            pair: None,
             background: Some("#b91c1c".into()),
         };
         assert_eq!(news[0].state, told);

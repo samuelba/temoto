@@ -18,6 +18,7 @@ import dev.samuelba.temoto.core.model.Placed
 import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
+import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.core.model.VolumeControl
 
 internal fun FromDesktop.Layout.toModel() = Layout(
@@ -85,7 +86,13 @@ internal fun WireState.toModel(now: Long): ComponentState = when (this) {
             progress?.takeIf { it.length > 0 }?.run { Progress(position, length, speed, canSeek, since = now) },
         )
     is WireState.Gauge ->
-        ComponentState.Gauge(fill.coerceIn(0f, 1f), text, second?.coerceIn(0f, 1f), background?.let(Rgb::parse))
+        ComponentState.Gauge(
+            fill.coerceIn(0f, 1f),
+            text,
+            second?.coerceIn(0f, 1f),
+            background?.let(Rgb::parse),
+            pair = pair?.run { ValuePair(first, second, unit) } ?: second?.let { pairIn(text) },
+        )
     is WireState.Action -> ComponentState.Action(
         when (status) {
             WireActionStatus.IDLE -> ActionStatus.IDLE
@@ -97,6 +104,12 @@ internal fun WireState.toModel(now: Long): ComponentState = when (this) {
         text = text,
     )
     WireState.Unavailable, WireState.Unknown -> ComponentState.Unavailable
+}
+
+/** Desktops up to 0.3.1 only say "12.4 + 1.2 GB". */
+private fun pairIn(text: String): ValuePair? {
+    val (first, rest) = text.split(" + ").takeIf { it.size == 2 } ?: return null
+    return ValuePair(first, rest.substringBefore(' '), rest.substringAfter(' ', missingDelimiterValue = ""))
 }
 
 internal fun Gesture.toWire(): WireGesture = when (this) {

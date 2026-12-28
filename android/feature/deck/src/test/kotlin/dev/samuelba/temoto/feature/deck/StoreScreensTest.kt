@@ -22,6 +22,7 @@ import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Placed
 import dev.samuelba.temoto.core.model.Run
+import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.feature.deck.tile.GRAPH_POINTS
@@ -89,7 +90,7 @@ class StoreScreensTest {
     private val system = arrayOf(
         placed(31, Control.Gauge(GaugeView.GRAPH), Area(0, 0, 4, 2), "CPU", "cpu"),
         placed(32, Control.Gauge(GaugeView.GRAPH), Area(0, 2, 4, 2), "GPU", "gpu"),
-        placed(33, Control.Gauge(GaugeView.BAR), Area(0, 4, 4, 1), "RAM + swap", "memory-stick"),
+        placed(33, Control.Gauge(GaugeView.BAR), Area(0, 4, 4, 1), "RAM / swap", "memory-stick"),
         placed(34, Control.Gauge(GaugeView.BAR), Area(0, 5, 2, 1), "VRAM", "memory-stick"),
         placed(35, Control.Gauge(GaugeView.VALUE), Area(2, 5, 2, 1), "CPU", "thermometer"),
         placed(36, Control.PhoneBattery(GaugeView.BAR), Area(0, 6, 2, 1), "Phone", "smartphone"),
@@ -100,7 +101,7 @@ class StoreScreensTest {
         placed(3, Control.Volume(VolumeControl.SLIDER), Area(0, 0, 1, 4), icon = "volume-2"),
         placed(1, Control.Clock(withSeconds = false, withDate = true), Area(1, 0, 3, 1)),
         placed(2, Control.Media, Area(1, 1, 3, 2)),
-        placed(33, Control.Gauge(GaugeView.BAR), Area(1, 3, 3, 1), "RAM + swap", "memory-stick"),
+        placed(33, Control.Gauge(GaugeView.BAR), Area(1, 3, 3, 1), "RAM / swap", "memory-stick"),
         placed(4, Control.Microphone, Area(4, 0, 2, 2), icon = "mic"),
         placed(5, Control.Button(false), Area(6, 0, 1, 1), "Browser", "globe", BLUE),
         placed(15, Control.Button(false), Area(6, 1, 1, 1), "Editor", "code", PURPLE),
@@ -125,7 +126,7 @@ class StoreScreensTest {
             24L to ComponentState.Media(true, "Clair de lune", "Claude Debussy", PictureId("cover"), true, true),
             31L to ComponentState.Gauge(0.38f, "38 %"),
             32L to ComponentState.Gauge(0.54f, "54 %"),
-            33L to ComponentState.Gauge(0.39f, "12.4 + 1.2 GB", second = 0.15f),
+            33L to ComponentState.Gauge(0.39f, "12.4 | 1.2 GB", second = 0.15f, pair = ValuePair("12.4", "1.2", "GB")),
             34L to ComponentState.Gauge(0.35f, "5.6 GB"),
             35L to ComponentState.Gauge(0.52f, "52 °C"),
             37L to ComponentState.Gauge(0.48f, "48 °C"),

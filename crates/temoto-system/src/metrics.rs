@@ -4,6 +4,7 @@ mod gpu;
 mod rates;
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,26 @@ const LOOK_AGAIN: Duration = Duration::from_secs(30);
 const HOT: f32 = 100.0;
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-#[derive(Debug, Clone, PartialEq)]
+/// Two values side by side, the first one of which is what comes first in bars and graphs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pair {
+    pub first: String,
+    pub second: String,
+    /// Of both, or empty.
+    pub unit: String,
+}
+
+impl fmt::Display for Pair {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} | {}", self.first, self.second)?;
+        if self.unit.is_empty() {
+            return Ok(());
+        }
+        write!(f, " {}", self.unit)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Reading {
     /// From 0 to 1, for a bar or a graph.
     pub fill: f32,
@@ -27,6 +47,8 @@ pub struct Reading {
     pub text: String,
     /// The fill of a second bar or line.
     pub second: Option<f32>,
+    /// What `text` consists of when it tells two values.
+    pub pair: Option<Pair>,
     /// What a temperature is, to show it in another unit than `text` does.
     pub celsius: Option<f32>,
 }
@@ -41,8 +63,7 @@ impl Reading {
         Self {
             fill,
             text: format!("{:.0} %", fill * 100.0),
-            second: None,
-            celsius: None,
+            ..Self::default()
         }
     }
 
@@ -50,8 +71,8 @@ impl Reading {
         Self {
             fill: (celsius / HOT).clamp(0.0, 1.0),
             text: TemperatureUnit::Celsius.text(celsius),
-            second: None,
             celsius: Some(celsius),
+            ..Self::default()
         }
     }
 
@@ -69,8 +90,7 @@ impl Reading {
         Self {
             fill: share.clamp(0.0, 1.0) as f32,
             text: format!("{:.1} GB", used as f64 / GIB),
-            second: None,
-            celsius: None,
+            ..Self::default()
         }
     }
 
@@ -90,15 +110,25 @@ impl Reading {
         }
     }
 
-    /// Shows both, which are in the same unit.
-    fn and(self, other: &Self) -> Self {
-        let first = self.text.trim_end_matches(" GB");
+    pub fn pair(fill: f32, second: Option<f32>, pair: Pair) -> Self {
         Self {
-            fill: self.fill,
-            text: format!("{first} + {}", other.text),
-            second: Some(other.fill),
+            fill,
+            text: pair.to_string(),
+            second,
+            pair: Some(pair),
             celsius: None,
         }
+    }
+
+    /// Shows both, which are in the same unit.
+    fn and(&self, other: &Self) -> Self {
+        let number = |reading: &Self| reading.text.trim_end_matches(" GB").to_owned();
+        let pair = Pair {
+            first: number(self),
+            second: number(other),
+            unit: "GB".to_owned(),
+        };
+        Self::pair(self.fill, Some(other.fill), pair)
     }
 }
 
@@ -224,7 +254,8 @@ impl Meter {
         let direction = match metric {
             Metric::Download => Direction::In,
             Metric::Upload => Direction::Out,
-            _ => Direction::Both,
+            Metric::DiskActivity => Direction::Both(rates::DISK),
+            _ => Direction::Both(rates::NETWORK),
         };
         let rates = self.rates.entry(metric.clone()).or_default();
         rates.next(Instant::now(), counters, direction)
@@ -397,8 +428,7 @@ mod tests {
             Reading {
                 fill: 0.25,
                 text: "8.0 GB".into(),
-                second: None,
-                celsius: None,
+                ..Reading::default()
             }
         );
     }
@@ -413,7 +443,7 @@ mod tests {
         let swap = meter.read(&Metric::Swap).unwrap();
         assert_eq!((swap.fill, &*swap.text), (0.5, "4.0 GB"));
         let both = meter.read(&Metric::MemoryAndSwap).unwrap();
-        assert_eq!(&*both.text, "8.0 + 4.0 GB");
+        assert_eq!(&*both.text, "8.0 | 4.0 GB");
         assert_eq!((both.fill, both.second), (0.25, Some(0.5)));
         let none = info.replace("8388608", "0").replace("4194304", "0");
         write(folder.path(), &[("proc/meminfo", &none)]);

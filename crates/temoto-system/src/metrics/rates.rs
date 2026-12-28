@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
-use super::Reading;
+use super::{Pair, Reading};
 
 /// The kernel counts in these, whatever the disk has.
 const SECTOR: u64 = 512;
@@ -88,11 +88,17 @@ impl Default for Rates {
     }
 }
 
+/// Received and sent.
+pub const NETWORK: [&str; 2] = ["↓", "↑"];
+/// Read and written.
+pub const DISK: [&str; 2] = ["R", "W"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     In,
     Out,
-    Both,
+    /// With what tells them apart.
+    Both([&'static str; 2]),
 }
 
 impl Rates {
@@ -122,19 +128,21 @@ impl Rates {
         let largest = match direction {
             Direction::In => into,
             Direction::Out => out,
-            Direction::Both => into.max(out),
+            Direction::Both(_) => into.max(out),
         };
         self.peak = self.peak.after(largest, seconds, LEAST);
         Some(match direction {
             Direction::In | Direction::Out => reading(self.peak.share(largest), speed(largest)),
-            Direction::Both => Reading {
-                second: Some(self.peak.share(out)),
-                ..reading(
-                    self.peak.share(into),
-                    // Small components leave out the unit, so it is always the same.
-                    format!("{:.1} + {:.1} MB/s", into / MB, out / MB),
-                )
-            },
+            Direction::Both([in_mark, out_mark]) => {
+                let pair = Pair {
+                    first: format!("{in_mark} {:.1}", into / MB),
+                    second: format!("{out_mark} {:.1}", out / MB),
+                    // Small components leave it out, so it is always the same.
+                    unit: "MB/s".to_owned(),
+                };
+                let (fill, second) = (self.peak.share(into), self.peak.share(out));
+                Reading::pair(fill, Some(second), pair)
+            }
         })
     }
 }
@@ -148,8 +156,7 @@ fn reading(fill: f32, text: String) -> Reading {
     Reading {
         fill,
         text,
-        second: None,
-        celsius: None,
+        ..Reading::default()
     }
 }
 
@@ -208,20 +215,20 @@ mod tests {
         let mut rates = Rates::default();
         let mut read = |seconds, all: &[(&str, u64, u64)]| {
             let now = start + Duration::from_secs(seconds);
-            rates.next(now, counters(all), Direction::Both)
+            rates.next(now, counters(all), Direction::Both(NETWORK))
         };
         assert_eq!(read(0, &[("a", 1_000_000, 0)]), None);
         let busy = read(2, &[("a", 21_000_000, 5_000_000)]).unwrap();
-        assert_eq!(busy.text, "10.0 + 2.5 MB/s");
+        assert_eq!(busy.text, "↓ 10.0 | ↑ 2.5 MB/s");
         assert_eq!((busy.fill, busy.second), (1.0, Some(0.25)));
         let new = read(4, &[("a", 21_000_000, 5_000_000), ("b", 9_000_000, 0)]);
         assert_eq!(
             new.unwrap().text,
-            "0.0 + 0.0 MB/s",
+            "↓ 0.0 | ↑ 0.0 MB/s",
             "one that was plugged in"
         );
         let anew = read(6, &[("a", 0, 0)]).unwrap();
-        assert_eq!(anew.text, "0.0 + 0.0 MB/s", "one that counts anew");
+        assert_eq!(anew.text, "↓ 0.0 | ↑ 0.0 MB/s", "one that counts anew");
     }
 
     #[test]

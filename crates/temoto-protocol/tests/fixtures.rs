@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use serde_json::Value;
 use temoto_protocol::{
     ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Face, FromDesktop, FromPhone,
-    Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Placed,
-    Progress, Refusal, Secret, State, VERSION, View, VolumeControl,
+    Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Pair,
+    Placed, Progress, Refusal, Secret, State, VERSION, View, VolumeControl,
 };
 
 fn from_phone() -> Vec<FromPhone> {
@@ -97,18 +97,25 @@ fn states() -> Vec<State> {
             fill: 0.5.into(),
             text: "61 °C".into(),
             second: None,
+            pair: None,
             background: None,
         },
         State::Gauge {
             fill: 0.5.into(),
-            text: "15.5 + 1.0 GB".into(),
+            text: "15.5 | 1.0 GB".into(),
             second: Some(0.25.into()),
+            pair: Some(Pair {
+                first: "15.5".into(),
+                second: "1.0".into(),
+                unit: "GB".into(),
+            }),
             background: None,
         },
         State::Gauge {
             fill: 0.75.into(),
             text: "190 °F".into(),
             second: None,
+            pair: None,
             background: Some("#b91c1c".into()),
         },
         action(ActionStatus::Idle),
@@ -318,6 +325,7 @@ fn odd_numbers_never_break_a_message() {
             fill: value.into(),
             text: String::new(),
             second: None,
+            pair: None,
             background: None,
         };
         let json = serde_json::to_value(&state).unwrap();
