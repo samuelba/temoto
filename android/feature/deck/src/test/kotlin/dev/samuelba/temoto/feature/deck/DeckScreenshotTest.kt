@@ -75,6 +75,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.sin
 import dev.samuelba.temoto.core.designsystem.R as Design
@@ -563,7 +566,8 @@ class DeckScreenshotTest {
         var isDim = false
         shootAfter("phone_clock", minutes = 30) { isDim = it }
         assertTrue(isDim)
-        compose.onAllNodesWithText("9:10", substring = true).assertCountEquals(2)
+        val time = DateTimeFormatter.ofPattern("h:mm").format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
+        compose.onAllNodesWithText(time, substring = true).assertCountEquals(2)
         events.clear()
         compose.onNodeWithContentDescription("Next").performTouchInput { click() }
         compose.mainClock.advanceTimeBy(2_000)
