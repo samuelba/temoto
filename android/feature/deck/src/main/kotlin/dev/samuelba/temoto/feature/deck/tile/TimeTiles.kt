@@ -58,7 +58,7 @@ internal val LocalNow = staticCompositionLocalOf<() -> Long> { System::currentTi
 
 /** The time, looked at again just after every full second counted from [phase]. */
 @Composable
-private fun secondsFrom(phase: Long, isRunning: Boolean = true): Long {
+internal fun secondsFrom(phase: Long, isRunning: Boolean = true): Long {
     val clock = LocalNow.current
     val now by key(phase, isRunning, clock) {
         produceState(clock()) {

@@ -41,6 +41,8 @@
     <string name="tile_pause">Pause</string>
     <string name="tile_previous">Previous</string>
     <string name="tile_next">Next</string>
+    <string name="tile_position">Position</string>
+    <string name="tile_position_of">%1$s of %2$s</string>
     <string name="tile_countdown">Countdown</string>
     <string name="tile_stopwatch">Stopwatch</string>
     <string name="tile_reset">Reset</string>

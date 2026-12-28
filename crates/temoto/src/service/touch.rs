@@ -82,7 +82,8 @@ pub fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
                 Gesture::Tap | Gesture::PlayPause => Button::PlayPause,
                 Gesture::Previous => Button::Previous,
                 Gesture::Next => Button::Next,
-                Gesture::Set { .. } | Gesture::Hold | Gesture::Unknown => return None,
+                Gesture::Set { value } => Button::Seek(value.get()),
+                Gesture::Hold | Gesture::Unknown => return None,
             },
         },
         (Kind::App { id }, Gesture::Tap) => Action::Start(Program::App(id.clone())),
@@ -228,7 +229,12 @@ mod tests {
             player: Some("vlc".into()),
             button: Button::Next,
         };
-        assert_eq!(touch(media, Gesture::Next), Some(next));
+        assert_eq!(touch(media.clone(), Gesture::Next), Some(next));
+        let half = Gesture::Set { value: 0.5.into() };
+        let Some(Action::Media { button, .. }) = touch(media, half) else {
+            panic!("it goes elsewhere in the track");
+        };
+        assert_eq!(button, Button::Seek(0.5));
     }
 
     #[test]

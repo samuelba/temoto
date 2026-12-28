@@ -2,6 +2,7 @@ package dev.samuelba.temoto.core.link.wire
 
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Rgb
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
@@ -17,6 +18,8 @@ import org.junit.Test
 import java.io.File
 
 /** Reads and writes the messages the desktop's tests use, so the two sides cannot drift apart. */
+private const val NOW = 1_766_779_800_000L
+
 class FixturesTest {
 
     private fun fixture(name: String) = File(System.getProperty("temoto.fixtures"), name).readText()
@@ -54,11 +57,14 @@ class FixturesTest {
         assertEquals("Grüezi", layout.pages.first().components.first().face.label)
         assertTrue(layout.pages.last().components.isEmpty())
         val states = messages.filterIsInstance<FromDesktop.States>().flatMap { it.states }
-        val heated = states.mapNotNull { (it.state.toModel() as? ComponentState.Gauge)?.background }
+        val heated = states.mapNotNull { (it.state.toModel(NOW) as? ComponentState.Gauge)?.background }
         assertEquals(listOf(Rgb(0xB91C1C)), heated)
-        val actions = states.mapNotNull { it.state.toModel() as? ComponentState.Action }
+        val actions = states.mapNotNull { it.state.toModel(NOW) as? ComponentState.Action }
         assertEquals(listOf(true), actions.mapNotNull { it.isOn })
         assertEquals(listOf("21 °C"), actions.mapNotNull { it.text })
+        val tracks = states.mapNotNull { it.state.toModel(NOW) as? ComponentState.Media }
+        val progress = Progress(position = 61_500, length = 245_000, speed = 1.5f, canSeek = true, since = NOW)
+        assertEquals(listOf(progress, null), tracks.map { it.progress })
     }
 
     @Test
@@ -74,6 +80,6 @@ class FixturesTest {
         assertEquals(Control.Unknown, placed.control)
         assertEquals("New", placed.face.label)
         val states = hear("""{"type":"states","states":[{"component":2,"state":{"type":"later","some":1}}]}""")
-        assertEquals(ComponentState.Unavailable, (states as FromDesktop.States).states.single().state.toModel())
+        assertEquals(ComponentState.Unavailable, (states as FromDesktop.States).states.single().state.toModel(NOW))
     }
 }

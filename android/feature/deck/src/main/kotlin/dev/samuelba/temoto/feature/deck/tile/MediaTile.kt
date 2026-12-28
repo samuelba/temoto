@@ -68,6 +68,7 @@ internal fun MediaTile(
                     Cover(face, cover, Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true))
                 }
                 Track(face, media, TextAlign.Center, Modifier.fillMaxWidth())
+                if (height >= 270.dp) SeekBar(face, media?.progress, onGesture)
                 Buttons(media, onGesture, 48.dp, face.foreground)
             }
             height >= 120.dp -> Row(
@@ -78,6 +79,7 @@ internal fun MediaTile(
                 if (width >= 260.dp) Cover(face, cover, Modifier.size(minOf(height - 28.dp, width / 2)))
                 Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
                     Track(face, media, TextAlign.Center, Modifier.fillMaxWidth())
+                    if (height >= 160.dp) SeekBar(face, media?.progress, onGesture)
                     Buttons(media, onGesture, 48.dp, face.foreground)
                 }
             }

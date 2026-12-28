@@ -131,7 +131,8 @@ pub enum Gesture {
     Set {
         value: Fraction,
     },
-    /// The buttons of a media component.
+    /// The buttons of a media component. It also takes [`Gesture::Set`], to go to a share of the
+    /// track's length.
     Previous,
     PlayPause,
     Next,
@@ -333,6 +334,9 @@ pub enum State {
         cover: Option<BlobId>,
         can_previous: bool,
         can_next: bool,
+        /// Left out for streams, and for players that do not tell.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        progress: Option<Progress>,
     },
     Gauge {
         fill: Fraction,
@@ -356,6 +360,17 @@ pub enum State {
     },
     /// There is nothing to show or control, such as no player or no such sensor.
     Unavailable,
+}
+
+/// How far a track has got. The phone counts on by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    /// In milliseconds, as the length.
+    pub position: u32,
+    pub length: u32,
+    /// 1 is normal, and 0 while it does not play.
+    pub speed: f32,
+    pub can_seek: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

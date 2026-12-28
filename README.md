@@ -100,7 +100,7 @@ are left alone.
 | **Sound output** | Lets the sound go to the speakers or headphones you pick, and is lit while it does. Or goes to the next one with every press, and shows which it is. |
 | **Microphone** | Mutes and unmutes, and shows which it is. |
 | **Microphone level** | A slider for how loud the microphone is. |
-| **Media** | Play, pause, previous and next for the player used last, or one you pick. A single row of three cells already has room for title, artist and cover. |
+| **Media** | Play, pause, previous and next for the player used last, or one you pick. With enough room it shows how far the track is, and a drag goes elsewhere in it. A single row of three cells already has room for title, artist and cover. |
 | **App** | Starts an installed app. |
 | **Website** | Opens an address in the computer's browser, and shows the [website's own icon](#icons-of-websites). |
 | **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first, and [show how things are](#showing-how-things-are), such as whether the light is on. |

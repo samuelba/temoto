@@ -11,6 +11,7 @@ sealed interface ComponentState {
         val cover: PictureId?,
         val canPrevious: Boolean,
         val canNext: Boolean,
+        val progress: Progress? = null,
     ) : ComponentState
 
     /**
@@ -28,6 +29,21 @@ sealed interface ComponentState {
     data class Action(val status: ActionStatus, val isOn: Boolean? = null, val text: String? = null) : ComponentState
 
     data object Unavailable : ComponentState
+}
+
+/**
+ * How far a track was at [since], in milliseconds since 1970. All times are in milliseconds. A [speed] of 1 is normal,
+ * and 0 means that it does not play.
+ */
+data class Progress(
+    val position: Long,
+    val length: Long,
+    val speed: Float,
+    val canSeek: Boolean,
+    val since: Long,
+) {
+    fun at(now: Long): Long =
+        (position + ((now - since).coerceAtLeast(0) * speed.toDouble()).toLong()).coerceIn(0, length)
 }
 
 enum class ActionStatus { IDLE, RUNNING, DONE, FAILED }

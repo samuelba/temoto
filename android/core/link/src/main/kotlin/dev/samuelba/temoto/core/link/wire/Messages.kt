@@ -274,6 +274,7 @@ internal sealed interface WireState {
         val cover: String? = null,
         @SerialName("can_previous") val canPrevious: Boolean,
         @SerialName("can_next") val canNext: Boolean,
+        val progress: WireProgress? = null,
     ) : WireState
 
     @Serializable
@@ -309,3 +310,12 @@ internal enum class WireActionStatus {
     @SerialName("done") DONE,
     @SerialName("failed") FAILED,
 }
+
+/** Both times are in milliseconds. */
+@Serializable
+internal data class WireProgress(
+    val position: Long,
+    val length: Long,
+    val speed: Float,
+    @SerialName("can_seek") val canSeek: Boolean,
+)

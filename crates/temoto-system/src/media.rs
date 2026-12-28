@@ -1,5 +1,7 @@
 //! What is playing, and the buttons for it, through MPRIS.
 
+mod progress;
+
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
@@ -13,6 +15,8 @@ use tokio_util::task::AbortOnDropHandle;
 use zbus::fdo::{DBusProxy, PropertiesProxy};
 use zbus::names::{BusName, InterfaceName};
 use zbus::{Connection, MatchRule, Message, MessageStream, OwnedVariant, Variant};
+
+pub use progress::Progress;
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 /// Stands in for whichever player was used last, so it would only show that one twice.
@@ -32,7 +36,7 @@ const MAX_URL: usize = 4096;
 
 type Presses = mpsc::UnboundedReceiver<(Option<String>, Button)>;
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Track {
     pub playing: bool,
     pub title: String,
@@ -41,9 +45,22 @@ pub struct Track {
     pub art: Option<String>,
     pub can_previous: bool,
     pub can_next: bool,
+    /// Nothing for streams, and for players that do not tell.
+    pub progress: Option<Progress>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl Track {
+    /// Whether it is the same, however far it has got.
+    fn is_same(&self, other: &Self) -> bool {
+        let without = |track: &Self| Self {
+            progress: None,
+            ..track.clone()
+        };
+        without(self) == without(other)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Player {
     /// Such as `spotify` or `firefox.instance_1_23`.
     pub name: String,
@@ -51,8 +68,14 @@ pub struct Player {
 }
 
 /// The players, the one used last first.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Players(Vec<Player>);
+
+impl FromIterator<Player> for Players {
+    fn from_iter<I: IntoIterator<Item = Player>>(players: I) -> Self {
+        Self(players.into_iter().collect())
+    }
+}
 
 impl Players {
     /// The wanted player, also when it is one of several instances, or the one used last.
@@ -72,21 +95,13 @@ impl Players {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Button {
     Previous,
     PlayPause,
     Next,
-}
-
-impl Button {
-    const fn method(self) -> &'static str {
-        match self {
-            Self::Previous => "Previous",
-            Self::PlayPause => "PlayPause",
-            Self::Next => "Next",
-        }
-    }
+    /// Goes to a share of the whole length, from 0 to 1.
+    Seek(f32),
 }
 
 /// Follows all players on the session bus, and connects again when that restarts.
@@ -188,11 +203,19 @@ impl Following {
             return;
         }
         known.asked = false;
-        let Some(track) = track else {
+        let Some(mut track) = track else {
             return;
         };
+        let before = known.track.as_ref();
+        track.progress = track.progress.map(|progress| {
+            let before = before.filter(|before| before.title == track.title);
+            progress.or_before(before.and_then(|before| before.progress))
+        });
+        // Some players say where the next track is only after they said that there is one.
+        known.outdated |= before.is_some_and(|before| before.title != track.title);
         let was_playing = known.track.as_ref().is_some_and(|track| track.playing);
-        if known.track.as_ref() != Some(&track) && (track.playing || was_playing) {
+        let is_same = before.is_some_and(|before| before.is_same(&track));
+        if !is_same && (track.playing || was_playing) {
             self.uses += 1;
             known.used = self.uses;
         }
@@ -255,6 +278,8 @@ enum Answer {
         owner: String,
         track: Option<Track>,
     },
+    /// Somebody went elsewhere in the track of this owner, which not all players tell.
+    Sought(String),
 }
 
 /// Runs until nobody can press a button any more. Never waits for an answer without taking
@@ -278,8 +303,16 @@ async fn follow(
         .path(PATH)
         .arg(0, PLAYER)
         .build()?;
+    let seeks = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(PLAYER)
+        .member("Seeked")
+        .path(PATH)
+        .build()?;
     let mut owners = MessageStream::for_match_rule(owners, bus, None).await?;
-    let mut changes = MessageStream::for_match_rule(changes, bus, None).await?;
+    let changes = MessageStream::for_match_rule(changes, bus, None).await?;
+    let seeks = MessageStream::for_match_rule(seeks, bus, None).await?;
+    let mut changes = futures_util::stream::select(changes, seeks);
 
     let mut following = Following::default();
     let mut answers = JoinSet::new();
@@ -316,6 +349,7 @@ async fn follow(
                 Ok(Answer::Track { name, owner, track }) => {
                     following.answered(&name, &owner, track);
                 }
+                Ok(Answer::Sought(owner)) => following.outdate(&owner),
                 Err(error) => tracing::error!(%error, "asking a player failed"),
             },
             pressed = presses.recv() => {
@@ -323,7 +357,8 @@ async fn follow(
                     return Ok(());
                 };
                 if let Some(player) = following.sorted().pick(wanted.as_deref()) {
-                    press(bus.clone(), player.name.clone(), button);
+                    let owner = following.players[&player.name].owner.clone();
+                    answers.spawn(press(bus.clone(), player.name.clone(), owner, button));
                 } else {
                     tracing::debug!(?wanted, "no player to control");
                 }
@@ -415,35 +450,50 @@ fn player_name(bus_name: &str) -> Option<&str> {
         .filter(|name| *name != PLAYERCTL)
 }
 
-/// Without waiting, as a player may take its time.
-fn press(bus: Connection, player: String, button: Button) {
-    tokio::spawn(async move {
-        let name = format!("{PREFIX}{player}");
-        let pressed = bus.call_method(
-            Some(name.as_str()),
-            PATH,
-            Some(PLAYER),
-            button.method(),
-            &(),
-        );
-        match timeout(ANSWERS_WITHIN, pressed).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => tracing::warn!(player, %error, "a player refused"),
-            Err(_) => tracing::warn!(player, "a player does not answer"),
-        }
-    });
+async fn press(bus: Connection, player: String, owner: String, button: Button) -> Answer {
+    let pressed = async {
+        let method = match button {
+            Button::Previous => "Previous",
+            Button::PlayPause => "PlayPause",
+            Button::Next => "Next",
+            Button::Seek(share) => return progress::seek(&bus, &owner, share).await,
+        };
+        bus.call_method(Some(owner.as_str()), PATH, Some(PLAYER), method, &())
+            .await
+            .map(drop)
+    };
+    match timeout(ANSWERS_WITHIN, pressed).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(player, %error, "a player refused"),
+        Err(_) => tracing::warn!(player, "a player does not answer"),
+    }
+    sleep(PAUSE).await;
+    Answer::Sought(owner)
 }
 
 async fn read_track(bus: &Connection, owner: &str) -> zbus::Result<Track> {
+    Ok(read(&all_properties(bus, owner).await?))
+}
+
+async fn all_properties(
+    bus: &Connection,
+    owner: &str,
+) -> zbus::Result<HashMap<String, OwnedVariant>> {
     let properties = PropertiesProxy::builder(bus)
         .destination(owner)
         .path(PATH)
         .build()
         .await?;
-    let all = properties
-        .get_all(InterfaceName::from_static_str(PLAYER)?)
-        .await?;
-    Ok(read(&all))
+    let all = properties.get_all(InterfaceName::from_static_str(PLAYER)?);
+    Ok(all.await?)
+}
+
+fn metadata(properties: &HashMap<String, OwnedVariant>) -> HashMap<String, OwnedVariant> {
+    properties
+        .get("Metadata")
+        .and_then(|value| value.try_clone().ok())
+        .and_then(|value| value.try_into().ok())
+        .unwrap_or_default()
 }
 
 fn read(properties: &HashMap<String, OwnedVariant>) -> Track {
@@ -453,33 +503,32 @@ fn read(properties: &HashMap<String, OwnedVariant>) -> Track {
             Some(Variant::Bool(true))
         )
     };
-    let metadata: HashMap<String, OwnedVariant> = properties
-        .get("Metadata")
-        .and_then(|value| value.try_clone().ok())
-        .and_then(|value| value.try_into().ok())
-        .unwrap_or_default();
+    let metadata = metadata(properties);
     let tell = |name: &str| {
         metadata
             .get(name)
             .map(|value| text(value))
             .unwrap_or_default()
     };
+    let playing = properties
+        .get("PlaybackStatus")
+        .is_some_and(|status| text(status) == "Playing");
     Track {
-        playing: properties
-            .get("PlaybackStatus")
-            .is_some_and(|status| text(status) == "Playing"),
+        playing,
         title: tell("xesam:title").chars().take(MAX_TEXT).collect(),
         artist: tell("xesam:artist").chars().take(MAX_TEXT).collect(),
         art: Some(tell("mpris:artUrl")).filter(|url| (1..=MAX_URL).contains(&url.len())),
         can_previous: is("CanGoPrevious"),
         can_next: is("CanGoNext"),
+        progress: Progress::read(properties, playing),
     }
 }
 
-/// Text, or a list of it: some players send one artist where there should be a list.
+/// Text, or a list of it: some players send one artist where there should be a list. Also a path.
 fn text(value: &Variant<'_>) -> String {
     match value {
         Variant::Str(text) => text.to_string(),
+        Variant::ObjectPath(path) => path.to_string(),
         Variant::Array(all) => all
             .iter()
             .map(text)

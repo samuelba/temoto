@@ -207,8 +207,9 @@ internal class LinkedDeckRepository @Inject constructor(
                 is FromDesktop.States -> {
                     message.locked?.let { isLocked.value = it }
                     message.page?.let { turnTo.trySend(PageId(it)) }
+                    val now = clock.now()
                     states.update { before ->
-                        val said = message.states.associate { ComponentId(it.component) to it.state.toModel() }
+                        val said = message.states.associate { ComponentId(it.component) to it.state.toModel(now) }
                         (before + said).of(layout.value)
                     }
                 }

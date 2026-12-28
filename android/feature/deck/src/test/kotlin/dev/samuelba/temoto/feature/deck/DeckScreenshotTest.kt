@@ -20,6 +20,7 @@ import androidx.compose.ui.test.SemanticsMatcher.Companion.keyNotDefined
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -46,6 +47,7 @@ import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PictureId
+import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
 import dev.samuelba.temoto.core.model.Run
@@ -158,7 +160,9 @@ class DeckScreenshotTest {
         layout = layout,
         pictures = pictures,
         states = buildMap {
-            val media = ComponentState.Media(true, "Clair de lune", "Claude Debussy", PictureId("cover"), true, true)
+            val progress = Progress(position = 60_000, length = 300_000, speed = 1f, canSeek = true, since = now - 15_000)
+            val media =
+                ComponentState.Media(true, "Clair de lune", "Claude Debussy", PictureId("cover"), true, true, progress)
             put(2, media)
             put(3, ComponentState.Audio(0.42f, isMuted = false))
             put(4, ComponentState.Audio(1f, isMuted = false))
@@ -446,6 +450,24 @@ class DeckScreenshotTest {
         feel.press()
         val attributes = motor.vibrationAttributesFromLastVibration as VibrationAttributes
         assertEquals("not as touch feedback, which the phone may ignore", VibrationAttributes.USAGE_MEDIA, attributes.usage)
+    }
+
+    @Test
+    fun `a track goes on where the finger is lifted`() {
+        show(state(layout(*home)))
+        val bar = compose.onNodeWithContentDescription("Position")
+        bar.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1:15 of 5:00"))
+        bar.performTouchInput { swipe(centerLeft, center, durationMillis = 300) }
+        compose.mainClock.advanceTimeBy(100)
+        bar.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2:30 of 5:00"))
+        bar.performTouchInput { click(center.copy(x = width * 0.75f)) }
+        compose.mainClock.advanceTimeBy(100)
+        val said = events.mapNotNull { ((it as? DeckEvent.Touched)?.gesture as? Gesture.Set)?.value }
+        assertEquals(2, said.size)
+        assertEquals(0.5f, said.first(), 0.01f)
+        assertEquals(0.75f, said.last(), 0.01f)
+        compose.mainClock.advanceTimeBy(2_000)
+        bar.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1:15 of 5:00"))
     }
 
     @Test

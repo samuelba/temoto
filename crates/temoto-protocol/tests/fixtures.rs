@@ -7,7 +7,7 @@ use serde_json::Value;
 use temoto_protocol::{
     ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Face, FromDesktop, FromPhone,
     Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Placed,
-    Refusal, Secret, State, VERSION, View, VolumeControl,
+    Progress, Refusal, Secret, State, VERSION, View, VolumeControl,
 };
 
 fn from_phone() -> Vec<FromPhone> {
@@ -77,6 +77,12 @@ fn states() -> Vec<State> {
             cover: Some(Hex([0xcd; 16])),
             can_previous: false,
             can_next: true,
+            progress: Some(Progress {
+                position: 61_500,
+                length: 245_000,
+                speed: 1.5,
+                can_seek: true,
+            }),
         },
         State::Media {
             playing: false,
@@ -85,6 +91,7 @@ fn states() -> Vec<State> {
             cover: None,
             can_previous: false,
             can_next: false,
+            progress: None,
         },
         State::Gauge {
             fill: 0.5.into(),

@@ -1,12 +1,13 @@
 //! What the components show right now.
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use temoto_deck::{
     Component, ComponentId, Deck, Kind, MAX_TEXT, Metric, OutputDevice, PageId, Profile,
     StatusShown, Style, TemperatureUnit,
 };
-use temoto_protocol::{ActionStatus, BlobId, ComponentState, State};
+use temoto_protocol::{ActionStatus, BlobId, ComponentState, Progress, State};
 use temoto_system::audio::{Level, Sound};
 use temoto_system::focused::Focused;
 use temoto_system::launch::Found;
@@ -66,6 +67,20 @@ impl World {
         Some(state)
     }
 
+    /// Lets the time pass since the player was asked. Only for what is sent, as it would always be
+    /// new otherwise.
+    fn as_of_now(&self, component: &Component, mut state: State) -> State {
+        if let (Kind::Media { player }, State::Media { progress, .. }) =
+            (&component.kind, &mut state)
+            && let Some(said) = progress
+            && let Some(player) = self.players.pick(player.as_deref())
+            && let Some(progress) = player.track.progress
+        {
+            said.position = millis(progress.position_at(Instant::now()));
+        }
+        state
+    }
+
     fn action(&self, component: &Component) -> State {
         let found = self.found.get(&component.id).and_then(Option::as_ref);
         let shows = match &component.kind {
@@ -115,8 +130,18 @@ impl World {
             cover,
             can_previous: track.can_previous,
             can_next: track.can_next,
+            progress: track.progress.map(|progress| Progress {
+                position: millis(progress.position),
+                length: millis(progress.length),
+                speed: progress.speed,
+                can_seek: progress.can_seek,
+            }),
         }
     }
+}
+
+fn millis(time: Duration) -> u32 {
+    u32::try_from(time.as_millis()).unwrap_or(u32::MAX)
 }
 
 fn gauge(reading: &Reading, style: &Style, unit: TemperatureUnit) -> State {
@@ -166,7 +191,7 @@ impl Told {
                 self.states.insert(component.id, state.clone());
                 Some(ComponentState {
                     component: component.id.0,
-                    state,
+                    state: world.as_of_now(component, state),
                 })
             })
             .collect()
@@ -228,6 +253,7 @@ mod tests {
     };
 
     use temoto_system::audio::Output;
+    use temoto_system::media;
 
     use super::*;
 
@@ -276,6 +302,41 @@ mod tests {
         };
         assert_eq!(news.len(), 1);
         assert_eq!(news[0].state, full);
+    }
+
+    #[test]
+    fn a_track_is_told_once_and_as_far_as_it_got() {
+        let deck = deck([vec![Kind::Media { player: None }], vec![]]);
+        let asked = Instant::now().checked_sub(Duration::from_secs(30));
+        let progress = media::Progress {
+            position: Duration::from_secs(10),
+            length: Duration::from_secs(200),
+            speed: 1.0,
+            can_seek: true,
+            asked: asked.unwrap(),
+        };
+        let track = media::Track {
+            playing: true,
+            progress: Some(progress),
+            ..media::Track::default()
+        };
+        let name = "vlc".to_owned();
+        let world = World {
+            players: [media::Player { name, track }].into_iter().collect(),
+            ..World::default()
+        };
+        let mut told = Told::default();
+        let news = told.news(&deck, &deck.profiles[0], &world);
+        let State::Media {
+            progress: Some(progress),
+            ..
+        } = &news[0].state
+        else {
+            panic!("{news:?}");
+        };
+        assert_eq!(progress.position / 1000, 40);
+        assert_eq!(progress.length, 200_000);
+        assert!(told.news(&deck, &deck.profiles[0], &world).is_empty());
     }
 
     #[test]

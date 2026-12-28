@@ -15,6 +15,7 @@ import dev.samuelba.temoto.core.model.Page
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Placed
+import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
 import dev.samuelba.temoto.core.model.VolumeControl
@@ -70,10 +71,19 @@ private fun WireView.toModel() = when (this) {
     WireView.GRAPH -> GaugeView.GRAPH
 }
 
-internal fun WireState.toModel(): ComponentState = when (this) {
+/** [now] is when it was heard, in milliseconds since 1970. */
+internal fun WireState.toModel(now: Long): ComponentState = when (this) {
     is WireState.Audio -> ComponentState.Audio(level.coerceIn(0f, 1f), muted)
     is WireState.Media ->
-        ComponentState.Media(playing, title, artist, cover?.let(::PictureId), canPrevious, canNext)
+        ComponentState.Media(
+            playing,
+            title,
+            artist,
+            cover?.let(::PictureId),
+            canPrevious,
+            canNext,
+            progress?.takeIf { it.length > 0 }?.run { Progress(position, length, speed, canSeek, since = now) },
+        )
     is WireState.Gauge ->
         ComponentState.Gauge(fill.coerceIn(0f, 1f), text, second?.coerceIn(0f, 1f), background?.let(Rgb::parse))
     is WireState.Action -> ComponentState.Action(
