@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.4.0](https://github.com/samuelba/temoto/compare/v0.3.1...v0.4.0) (2026-12-28)
+
+
+### Features
+
+* choose the unit, the disk and the fan ([396919f](https://github.com/samuelba/temoto/commit/396919f8afbe2739297632a693c763c0233d6bea))
+* control the sound output, single apps and the microphone level ([ba4d186](https://github.com/samuelba/temoto/commit/ba4d1869aa98eff3535f04e165f8b130a2a37131))
+* copy, paste and duplicate pages and profiles ([e49fb85](https://github.com/samuelba/temoto/commit/e49fb85d411433d973f9e91715c947e3cf0748c5))
+* dim the phone when nobody touches it ([f02848c](https://github.com/samuelba/temoto/commit/f02848cd73cfaa9c7bb39f7d14e7989426935daf))
+* do several things with one button ([fde5619](https://github.com/samuelba/temoto/commit/fde5619c72004579715c527c069480425b1bae9c))
+* follow the app in front ([f4e5cde](https://github.com/samuelba/temoto/commit/f4e5cde968e85f635cc71c726f0e102a14bfc0b0))
+* keep backups of the deck and say when it could not be read ([58d9061](https://github.com/samuelba/temoto/commit/58d9061632f1a68969b6d53489002d829f792f6e))
+* keep the deck on the phone ([4149c7e](https://github.com/samuelba/temoto/commit/4149c7eacbb3d3f7dd8e33522ba0dd864cc7ca45))
+* leave only a moving clock on a black screen ([5ddc87e](https://github.com/samuelba/temoto/commit/5ddc87e20c793b43cb09975cb34af1bbc7074e9c))
+* let old and new versions work together ([693dd8e](https://github.com/samuelba/temoto/commit/693dd8ed448af2581a36fc0e4ab81efe2fafadd7))
+* measure network, disk and fans ([de2646a](https://github.com/samuelba/temoto/commit/de2646ac909c4b841712316606f90d2fef9e9186))
+* pair a phone with several computers ([ab3cbc2](https://github.com/samuelba/temoto/commit/ab3cbc22fd36c16a0d982737b2c305ea2e0b27d1))
+* press keyboard shortcuts and type text ([b8f934d](https://github.com/samuelba/temoto/commit/b8f934de81610853e5a2fcb776585e51760f61b7))
+* press keys, run steps, follow apps and spare the screen ([1e5fcc1](https://github.com/samuelba/temoto/commit/1e5fcc117d6969c4c739bf6ff5aac08098113d8e))
+* ring countdowns while the app is closed ([4d5d1c3](https://github.com/samuelba/temoto/commit/4d5d1c3fb3b0f9d4dd2be85a1dbaf0405aae2324))
+* say why a command failed, and try it from the editor ([0e19bed](https://github.com/samuelba/temoto/commit/0e19bed4a0daf654c1e0dc92f98c00fefe63b3d7))
+* seek in media ([bbaa8ba](https://github.com/samuelba/temoto/commit/bbaa8ba531f0c60a59bc9d23b913e9f4a4b79fd9))
+* select several components ([cca6be6](https://github.com/samuelba/temoto/commit/cca6be61836c4886d6837396ed8fe818f0735890))
+* show the state of a command ([b5d4b0a](https://github.com/samuelba/temoto/commit/b5d4b0a918b0c234d7e20098024271ec9dad5fbc))
+* start a page from a template ([8c411d2](https://github.com/samuelba/temoto/commit/8c411d24ebb6e9fafdbc0470dca97c496553ca3e))
+* tell two values of a gauge apart ([c9c13f3](https://github.com/samuelba/temoto/commit/c9c13f3abdda8da79767aaf8d169407db64b886e))
+* turn pages from the command line and press components ([f582156](https://github.com/samuelba/temoto/commit/f582156e59a9f0533a182ddfe1a4f73c45bf8a75))
+
+
+### Bug Fixes
+
+* do not take a status command that had to be killed for one that says off ([02841dc](https://github.com/samuelba/temoto/commit/02841dc16be449ced55ff5a204fe737cf7ef0420))
+* show a graph of the speed on one scale ([5ded93f](https://github.com/samuelba/temoto/commit/5ded93f315ebcb756744b75e3fe7d45eb034f271))
+
 ## [0.3.1](https://github.com/samuelba/temoto/compare/v0.3.0...v0.3.1) (2026-12-27)
 
 
