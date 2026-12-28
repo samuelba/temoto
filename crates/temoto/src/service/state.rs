@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use temoto_deck::{
-    Component, ComponentId, Deck, Kind, MAX_TEXT, Metric, OutputDevice, PageId, Profile,
+    Component, ComponentId, Deck, Kind, MAX_TEXT, Measure, OutputDevice, PageId, Profile,
     StatusShown, Style, TemperatureUnit,
 };
 use temoto_protocol::{ActionStatus, BlobId, ComponentState, Pair, Progress, State};
@@ -24,7 +24,7 @@ pub struct World {
     /// The pictures of covers by where they came from, or nothing for those that cannot be shown.
     pub covers: HashMap<String, Option<BlobId>>,
     /// Nothing for what this computer cannot measure.
-    pub readings: HashMap<Metric, Option<Reading>>,
+    pub readings: HashMap<Measure, Option<Reading>>,
     pub actions: HashMap<ComponentId, ActionStatus>,
     /// What the status commands found last, or nothing if they did not end.
     pub found: HashMap<ComponentId, Option<Found>>,
@@ -50,16 +50,12 @@ impl World {
             | Kind::Shortcut(_)
             | Kind::Text { .. }
             | Kind::Sequence { .. } => self.action(component),
-            Kind::System {
-                metric: Metric::PhoneBattery,
-                ..
-            }
-            | Kind::Clock { .. }
+            Kind::Clock { .. }
             | Kind::Countdown { .. }
             | Kind::Stopwatch
             | Kind::PreciseStopwatch
             | Kind::Page { .. } => return None,
-            Kind::System { metric, .. } => match self.readings.get(metric)? {
+            kind @ Kind::System { .. } => match self.readings.get(&kind.measure()?)? {
                 Some(reading) => gauge(reading, &component.style, unit),
                 None => State::Unavailable,
             },
@@ -210,12 +206,9 @@ impl Told {
 }
 
 /// What must be measured for the page that a phone shows.
-pub fn measured(deck: &Deck, profile: &Profile, page: PageId) -> HashSet<Metric> {
+pub fn measured(deck: &Deck, profile: &Profile, page: PageId) -> HashSet<Measure> {
     visible(deck, profile, page)
-        .filter_map(|component| match &component.kind {
-            Kind::System { metric, .. } if *metric != Metric::PhoneBattery => Some(metric.clone()),
-            _ => None,
-        })
+        .filter_map(|component| component.kind.measure())
         .collect()
 }
 
@@ -254,7 +247,7 @@ pub fn covers(deck: &Deck, profile: &Profile, players: &Players) -> HashSet<Stri
 #[cfg(test)]
 mod tests {
     use temoto_deck::{
-        Area, Grid, Heat, MetricView, Orientation, Rgb, Shell, StatusCommand, VolumeControl,
+        Area, Grid, Heat, Metric, MetricView, Orientation, Rgb, Shell, StatusCommand, VolumeControl,
     };
 
     use temoto_system::audio::Output;
@@ -264,7 +257,7 @@ mod tests {
 
     fn gauge(metric: Metric) -> Kind {
         let view = MetricView::Bar;
-        Kind::System { metric, view }
+        Kind::gauge(metric, view)
     }
 
     /// One page per list of components.
@@ -402,8 +395,8 @@ mod tests {
         ]);
         let profile = &deck.profiles[0];
         let on = |page: usize| measured(&deck, profile, profile.pages[page].id);
-        assert_eq!(on(0), HashSet::from([Metric::Cpu]));
-        assert_eq!(on(1), HashSet::from([Metric::Gpu]));
+        assert_eq!(on(0), HashSet::from([Metric::Cpu.into()]));
+        assert_eq!(on(1), HashSet::from([Metric::Gpu.into()]));
         assert!(measured(&deck, profile, PageId(999)).is_empty());
     }
 
@@ -459,10 +452,10 @@ mod tests {
         let mut world = World::default();
         let unit = TemperatureUnit::Fahrenheit;
         assert_eq!(world.state(component, unit), None);
-        world.readings.insert(Metric::Cpu, None);
+        world.readings.insert(Metric::Cpu.into(), None);
         assert_eq!(world.state(component, unit), Some(State::Unavailable));
         let reading = Reading::percent(0.42);
-        world.readings.insert(Metric::Cpu, Some(reading));
+        world.readings.insert(Metric::Cpu.into(), Some(reading));
         let shown = State::Gauge {
             fill: 0.42.into(),
             text: "42 %".into(),
@@ -493,7 +486,9 @@ mod tests {
                 celsius: Some(celsius),
                 ..Reading::default()
             };
-            world.readings.insert(Metric::CpuTemperature, Some(reading));
+            world
+                .readings
+                .insert(Metric::CpuTemperature.into(), Some(reading));
             match world.state(&component, unit) {
                 Some(State::Gauge {
                     text, background, ..

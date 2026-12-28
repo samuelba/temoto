@@ -10,6 +10,7 @@ use iced::{Point, Size, Subscription, Task, Theme, window};
 use temoto_deck::{ComponentId, Deck, IconSource, Kind, PageId, ProfileId};
 use temoto_system::apps::App as DesktopApp;
 use temoto_system::battery::Battery;
+use temoto_system::metrics::{Choices, Meter};
 use temoto_system::{battery, media};
 use temoto_ui::hsv::Hsv;
 use temoto_ui::{Palette, Scheme};
@@ -136,6 +137,7 @@ pub enum Message {
     Drawn(Drawn),
     PlayersFound(Vec<String>),
     BatteriesFound(Vec<Battery>),
+    SensorsFound(Choices),
     Scheme(Scheme),
     Key(Key, Modifiers),
     Nudge((i16, i16), bool),
@@ -162,6 +164,8 @@ pub struct App {
     pub pictures: Pictures,
     pub players: Vec<String>,
     pub batteries: Vec<Battery>,
+    /// The disks and fans to choose from.
+    pub sensors: Choices,
     pub tab: Tab,
     pub search: String,
     pub typed: Option<(Field, String)>,
@@ -204,6 +208,7 @@ impl App {
             pictures,
             players: Vec::new(),
             batteries: Vec::new(),
+            sensors: Choices::default(),
             tab: Tab::New,
             search: String::new(),
             typed: None,
@@ -227,12 +232,23 @@ impl App {
             pictures::find_apps().map(Message::AppsFound),
             Task::perform(players(), Message::PlayersFound),
             Task::perform(batteries(), Message::BatteriesFound),
+            Task::perform(sensors(), Message::SensorsFound),
         ]);
         (app, look)
     }
 
     pub fn theme(&self) -> Theme {
         self.theme.clone()
+    }
+
+    fn look_for_sensors(&self) -> Task<Message> {
+        let selected = self.draft.as_ref().and_then(Draft::selected);
+        match selected.map(|component| &component.kind) {
+            Some(Kind::System { metric, .. }) if metric.has_devices() => {
+                Task::perform(sensors(), Message::SensorsFound)
+            }
+            _ => Task::none(),
+        }
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -278,7 +294,8 @@ impl App {
             Message::OpenPage(id) => self.change_draft(|draft| draft.open_page(id)),
             Message::Select(id) => {
                 self.recording = None;
-                self.change_draft(|draft| draft.select(id))
+                let shown = self.change_draft(|draft| draft.select(id));
+                Task::batch([shown, self.look_for_sensors()])
             }
             Message::Board(touch) => self.touch_board(touch),
             Message::Carry(what, touch) => self.carry(what, touch),
@@ -312,6 +329,10 @@ impl App {
             }
             Message::BatteriesFound(batteries) => {
                 self.batteries = batteries;
+                Task::none()
+            }
+            Message::SensorsFound(sensors) => {
+                self.sensors = sensors;
                 Task::none()
             }
             Message::ToastExpired(number) => {
@@ -644,6 +665,14 @@ async fn batteries() -> Vec<Battery> {
     found
         .await
         .inspect_err(|error: &zbus::Error| tracing::debug!(%error, "no batteries"))
+        .unwrap_or_default()
+}
+
+/// A disk may have been plugged in meanwhile.
+async fn sensors() -> Choices {
+    let found = tokio::task::spawn_blocking(|| Meter::default().choices()).await;
+    found
+        .inspect_err(|error| tracing::error!(%error, "cannot look for disks and fans"))
         .unwrap_or_default()
 }
 

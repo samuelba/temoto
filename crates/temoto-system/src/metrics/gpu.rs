@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use nvml_wrapper::Nvml;
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
 
-use super::millidegrees;
+use super::{Reading, millidegrees};
 
 #[derive(Debug)]
 pub(super) enum Gpu {
@@ -81,6 +81,29 @@ impl Gpu {
             }
             Self::Amd { sensor, .. } => millidegrees(sensor.as_ref()?),
         }
+    }
+
+    /// How fast the fan turns, of all that it could. AMD's is among the fans of the kernel.
+    #[expect(clippy::cast_precision_loss, reason = "a percentage")]
+    pub(super) fn fan(&self) -> Option<Reading> {
+        let Self::Nvidia(library) = self else {
+            return None;
+        };
+        let device = library.device_by_index(0).ok()?;
+        let fans = 0..device.num_fans().ok()?;
+        let share = fans
+            .clone()
+            .filter_map(|fan| device.fan_speed(fan).ok())
+            .max()?;
+        let turns = fans.filter_map(|fan| device.fan_speed_rpm(fan).ok()).max();
+        let reading = Reading::percent(share as f32 / 100.0);
+        Some(match turns {
+            Some(turns) => Reading {
+                text: format!("{turns} rpm"),
+                ..reading
+            },
+            None => reading,
+        })
     }
 }
 

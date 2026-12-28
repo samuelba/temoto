@@ -16,7 +16,7 @@ async fn main() -> anyhow::Result<()> {
     let mut meter = Meter::default();
     let rates = [Metric::Cpu, Metric::Network, Metric::DiskActivity];
     for metric in &rates {
-        meter.read(metric);
+        meter.read(&metric.clone().into());
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
 
@@ -40,8 +40,9 @@ async fn main() -> anyhow::Result<()> {
         Metric::DiskSpace,
         Metric::Fan,
     ] {
-        println!("{metric:?}: {:?}", meter.read(&metric));
+        println!("{metric:?}: {:?}", meter.read(&metric.clone().into()));
     }
+    println!("{:#?}", meter.choices());
     println!(
         "{:?}",
         battery::all(&zbus::Connection::system().await?).await?

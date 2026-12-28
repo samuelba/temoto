@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::deck::PageId;
 use crate::grid::Size;
 use crate::keys::Shortcut;
+use crate::metric::{Measure, Metric, MetricOptions, MetricView};
 use crate::steps::Step;
 use crate::temperature::TemperatureUnit;
 
@@ -101,6 +102,8 @@ pub enum Kind {
     System {
         metric: Metric,
         view: MetricView,
+        #[serde(default, skip_serializing_if = "MetricOptions::is_usual")]
+        options: MetricOptions,
     },
 }
 
@@ -156,44 +159,28 @@ pub enum VolumeControl {
     Mute,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Metric {
-    Cpu,
-    CpuTemperature,
-    Memory,
-    Swap,
-    MemoryAndSwap,
-    Gpu,
-    GpuMemory,
-    GpuTemperature,
-    /// What is received and what is sent, side by side.
-    Network,
-    Download,
-    Upload,
-    /// How full the disk with the home folder is.
-    DiskSpace,
-    /// What is read and what is written, side by side.
-    DiskActivity,
-    /// The fastest one.
-    Fan,
-    /// The computer's own battery.
-    Battery,
-    /// The battery of a device connected to the computer, by its serial number, or by
-    /// its `UPower` path when it has none.
-    DeviceBattery(String),
-    /// The battery of the phone that shows the deck.
-    PhoneBattery,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum MetricView {
-    Value,
-    #[default]
-    Bar,
-    Graph,
-}
-
 impl Kind {
+    pub fn gauge(metric: Metric, view: MetricView) -> Self {
+        Self::System {
+            metric,
+            view,
+            options: MetricOptions::default(),
+        }
+    }
+
+    /// What must be measured for it.
+    pub fn measure(&self) -> Option<Measure> {
+        match self {
+            Self::System {
+                metric, options, ..
+            } if *metric != Metric::PhoneBattery => Some(Measure {
+                metric: metric.clone(),
+                options: options.clone(),
+            }),
+            _ => None,
+        }
+    }
+
     /// One that says on the computer when it ends.
     pub const fn countdown(seconds: u32) -> Self {
         Self::Countdown {

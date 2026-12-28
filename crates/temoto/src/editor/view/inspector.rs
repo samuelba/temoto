@@ -3,8 +3,7 @@
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
 use iced::{Alignment, Element, Font, Length};
 use temoto_deck::{
-    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, MetricView, Rgb, Style, TemperatureUnit,
-    VolumeControl,
+    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, Rgb, Style, TemperatureUnit, VolumeControl,
 };
 use temoto_ui::hsv::Hsv;
 use temoto_ui::icon::Icon;
@@ -25,11 +24,6 @@ const VOLUME_CONTROLS: [(VolumeControl, &str); 4] = [
     (VolumeControl::Down, "Down"),
     (VolumeControl::Up, "Up"),
 ];
-const VIEWS: [(MetricView, &str); 3] = [
-    (MetricView::Value, "Number"),
-    (MetricView::Bar, "Bar"),
-    (MetricView::Graph, "Graph"),
-];
 const TIMES: [(u32, &str); 5] = [
     (60, "1"),
     (300, "5"),
@@ -46,15 +40,6 @@ const WARM: Heat = Heat {
 const HOT: Rgb = Rgb([0xb9, 0x1c, 0x1c]);
 /// How much warmer the next background begins, in tenths of a degree Celsius.
 const WARMER: i16 = 150;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct MetricChoice(Metric, String);
-
-impl std::fmt::Display for MetricChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.1)
-    }
-}
 
 pub fn change(component: Component, field: Option<Field>) -> Message {
     Message::Edit(Box::new(Edit::Change(component, field)))
@@ -189,7 +174,11 @@ impl App {
                     .into()
             }
             Kind::Sequence { .. } => self.sequence_view(component),
-            Kind::System { metric, view } => self.metric_view(component, metric, *view),
+            Kind::System {
+                metric,
+                view,
+                options,
+            } => self.metric_view(component, metric, *view, options),
         })
     }
 
@@ -277,81 +266,6 @@ impl App {
         ]
         .spacing(space::S)
         .into()
-    }
-
-    fn metric_view<'a>(
-        &'a self,
-        component: &'a Component,
-        metric: &Metric,
-        view: MetricView,
-    ) -> Element<'a, Message> {
-        let palette = self.palette;
-        let choices = self.metrics(metric);
-        let chosen = choices.iter().find(|choice| choice.0 == *metric).cloned();
-        let list = style::choice(choices, chosen, "", palette, move |choice| {
-            let kind = Kind::System {
-                metric: choice.0,
-                view,
-            };
-            change(with_kind(component, kind), None)
-        });
-        let pills = VIEWS.map(|(each, name)| {
-            let kind = Kind::System {
-                metric: metric.clone(),
-                view: each,
-            };
-            pill(
-                name,
-                each == view,
-                palette,
-                change(with_kind(component, kind), None),
-            )
-        });
-        column![
-            style::field("Measures", list, palette),
-            style::field("Shown as", Row::from_iter(pills), palette),
-        ]
-        .spacing(space::M)
-        .into()
-    }
-
-    /// Everything that can be measured, with the connected devices by name.
-    fn metrics(&self, chosen: &Metric) -> Vec<MetricChoice> {
-        let usual = [
-            Metric::Cpu,
-            Metric::CpuTemperature,
-            Metric::Memory,
-            Metric::Swap,
-            Metric::MemoryAndSwap,
-            Metric::Gpu,
-            Metric::GpuMemory,
-            Metric::GpuTemperature,
-            Metric::Network,
-            Metric::Download,
-            Metric::Upload,
-            Metric::DiskSpace,
-            Metric::DiskActivity,
-            Metric::Fan,
-            Metric::Battery,
-            Metric::PhoneBattery,
-        ];
-        let named = |metric: Metric| {
-            let name = catalog::metric_name(&metric).to_owned();
-            MetricChoice(metric, name)
-        };
-        let devices = self
-            .batteries
-            .iter()
-            .filter(|battery| !battery.is_own)
-            .map(|battery| {
-                let name = format!("{} battery", battery.name);
-                MetricChoice(Metric::DeviceBattery(battery.id.clone()), name)
-            });
-        let mut all: Vec<MetricChoice> = usual.into_iter().map(named).chain(devices).collect();
-        if !all.iter().any(|choice| choice.0 == *chosen) {
-            all.push(named(chosen.clone()));
-        }
-        all
     }
 
     fn label_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {

@@ -608,7 +608,7 @@ impl Service {
     }
 
     /// Forgets the readings of everything else.
-    fn measured(&mut self) -> HashSet<temoto_deck::Metric> {
+    fn measured(&mut self) -> HashSet<temoto_deck::Measure> {
         let measured: HashSet<_> = self.on_screen(state::measured);
         let readings = &mut self.world.readings;
         readings.retain(|metric, _| measured.contains(metric));

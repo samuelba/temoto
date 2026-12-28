@@ -167,10 +167,7 @@ async fn an_edited_deck_shows_at_once_and_is_kept() {
     let mut phone = pair(&desktop, &identity).await;
     assert!(layout(&mut phone).await.pages[0].components.is_empty());
 
-    let gauge = Kind::System {
-        metric: Metric::Memory,
-        view: MetricView::Bar,
-    };
+    let gauge = Kind::gauge(Metric::Memory, MetricView::Bar);
     let (deck, id) = add(&empty(), gauge, 0);
     let set = |deck: Deck| |answer| Request::SetDeck(Box::new(deck), answer);
     desktop.ask(set(deck.clone())).await.unwrap();

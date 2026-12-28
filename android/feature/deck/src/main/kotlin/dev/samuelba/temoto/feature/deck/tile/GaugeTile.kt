@@ -64,7 +64,11 @@ internal fun GaugeTile(
 ) {
     // The accent may not show on a background that tells how warm it is.
     val accent = if (gauge?.background != null) face.foreground else LocalPalette.current.accent
-    val fitsOneLine = face.size.width >= if (gauge?.pair != null) 250.dp else 160.dp
+    val fitsOneLine = face.size.width >= when {
+        gauge?.pair != null -> 250.dp
+        gauge?.text?.endsWith("bit/s") == true -> 200.dp
+        else -> 160.dp
+    }
     val said = modifier.clearAndSetSemantics {
         val value = gauge?.pair?.run { "$first, $second $unit".trim() } ?: gauge?.text ?: NOTHING
         contentDescription = listOfNotNull(face.label, value).joinToString(", ")
@@ -141,11 +145,7 @@ private fun Head(face: TileFace, gauge: ComponentState.Gauge?, fitsOneLine: Bool
     } else {
         Column {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Name(face) }
-            if (pair == null) {
-                Value(value, face.foreground)
-            } else {
-                FittingText(value, face.foreground, max = 16.sp, style = MaterialTheme.typography.titleMedium)
-            }
+            FittingText(value, face.foreground, max = 16.sp, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

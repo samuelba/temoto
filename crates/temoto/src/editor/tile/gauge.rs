@@ -6,7 +6,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme,
     mouse,
 };
-use temoto_deck::{Kind, Metric, MetricView};
+use temoto_deck::{Kind, Metric, MetricOptions, MetricView, SpaceShown, SpeedUnit};
 use temoto_system::metrics::{Pair, Reading};
 use temoto_ui::is_readable;
 
@@ -48,14 +48,31 @@ fn both(marks: [&str; 2], [first, second]: [&str; 2], unit: &str, fills: [f32; 2
     Reading::pair(fills[0], Some(fills[1]), pair)
 }
 
-fn sample(face: &Face<'_>, metric: &Metric) -> Reading {
+fn sample(face: &Face<'_>, metric: &Metric, options: &MetricOptions) -> Reading {
+    let in_bits = options.unit == SpeedUnit::Bits;
     let (text, fill) = match metric {
         Metric::MemoryAndSwap => return both(["", ""], ["12.4", "1.2"], "GB", [0.39, 0.15]),
+        Metric::Network if in_bits => {
+            return both(["↓ ", "↑ "], ["99.2", "6.4"], "Mbit/s", [0.7, 0.05]);
+        }
         Metric::Network => return both(["↓ ", "↑ "], ["12.4", "0.8"], "MB/s", [0.7, 0.05]),
         Metric::DiskActivity => return both(["R ", "W "], ["48.0", "3.1"], "MB/s", [0.6, 0.04]),
+        Metric::Download if in_bits => ("99.2 Mbit/s", 0.7),
         Metric::Download => ("12.4 MB/s", 0.7),
+        Metric::Upload if in_bits => ("6.8 Mbit/s", 0.3),
         Metric::Upload => ("850 kB/s", 0.3),
-        Metric::DiskSpace => ("412 GB", 0.44),
+        Metric::DiskSpace => match options.space {
+            SpaceShown::Used => ("412 GB", 0.44),
+            SpaceShown::Free => ("512 GB", 0.56),
+            SpaceShown::Both => {
+                let pair = Pair {
+                    first: "412 GB used".to_owned(),
+                    second: "512 GB free".to_owned(),
+                    unit: String::new(),
+                };
+                return Reading::pair(0.44, None, pair);
+            }
+        },
         Metric::Fan => ("1200 rpm", 0.5),
         Metric::Swap => ("1.2 GB", 0.15),
         Metric::Cpu => ("42%", 0.42),
@@ -82,9 +99,10 @@ fn sample(face: &Face<'_>, metric: &Metric) -> Reading {
 pub(super) fn gauge<'a, Message: 'a>(
     face: &Face<'_>,
     metric: &Metric,
+    options: &MetricOptions,
     view: MetricView,
 ) -> Element<'a, Message> {
-    let reading = sample(face, metric);
+    let reading = sample(face, metric, options);
     // The accent may not show on a background that tells how warm it is.
     let accent = if face.is_heated {
         face.foreground
@@ -163,7 +181,13 @@ fn value_only<'a, Message: 'a>(
 
 /// How wide a tile must be for its label beside the value.
 fn one_line(reading: &Reading) -> f32 {
-    if reading.pair.is_some() { 250.0 } else { 160.0 }
+    if reading.pair.is_some() {
+        250.0
+    } else if reading.text.ends_with("bit/s") {
+        200.0
+    } else {
+        160.0
+    }
 }
 
 /// The label beside the value, or above it where there is little room, or none where there is
@@ -186,8 +210,8 @@ fn head<'a, Message: 'a>(
             face.fitting_size(&reading.text, 16.0, margins),
         );
     }
-    let size = if is_narrow && reading.pair.is_some() {
-        face.fitting_size(&reading.text, 16.0, Size::new(24.0, 0.0))
+    let size = if is_narrow {
+        face.fitting_size(&reading.text, 16.0, Size::new(40.0, 0.0))
     } else {
         16.0
     };
@@ -226,7 +250,7 @@ fn value<'a, Message: 'a>(face: &Face<'_>, reading: &Reading, size: f32) -> Elem
         line(pair.first.clone(), first),
         line(" | ".to_owned(), face.quiet()),
         line(pair.second.clone(), second),
-        line(format!(" {}", pair.unit), face.foreground),
+        (!pair.unit.is_empty()).then(|| line(format!(" {}", pair.unit), face.foreground)),
     ]
     .into()
 }
@@ -238,11 +262,15 @@ fn stacked<'a, Message: 'a>(
     pair: &Pair,
 ) -> Element<'a, Message> {
     let [first, second] = colors(face, reading);
+    let size = [&pair.first, &pair.second]
+        .map(|value| face.fitting_size(value, 14.0, Size::new(28.0, 0.0)))
+        .into_iter()
+        .fold(14.0, f32::min);
     let unit = (face.size.height >= 96.0 && !pair.unit.is_empty())
         .then(|| face.line(pair.unit.clone(), 11.0, face.quiet(), MEDIUM));
     column![
-        face.line(pair.first.clone(), 14.0, first, BOLD),
-        face.line(pair.second.clone(), 14.0, second, BOLD),
+        face.line(pair.first.clone(), size, first, BOLD),
+        face.line(pair.second.clone(), size, second, BOLD),
         unit
     ]
     .into()

@@ -162,6 +162,8 @@ class DeckScreenshotTest {
         placed(55, Control.Gauge(GaugeView.VALUE), Area(1, 3, 1, 1), "Network", "monitor"),
         placed(56, Control.Gauge(GaugeView.BAR), Area(2, 3, 2, 1), "Disk", "monitor"),
         placed(57, Control.Gauge(GaugeView.BAR), Area(0, 4, 1, 1), "Disk", "monitor"),
+        placed(58, Control.Gauge(GaugeView.BAR), Area(1, 4, 1, 1), "GPU fan", "monitor"),
+        placed(59, Control.Gauge(GaugeView.BAR), Area(2, 4, 2, 1), "Down", "monitor"),
     )
 
     private val sideways = arrayOf(
@@ -200,6 +202,8 @@ class DeckScreenshotTest {
             (31..36).forEach { put(it, ComponentState.Gauge(0.39f, "12.4 | 1.2 GB", 0.15f, pair = memory)) }
             (51..55).forEach { put(it, ComponentState.Gauge(0.7f, "↓ 12.4 | ↑ 0.8 MB/s", 0.05f, pair = network)) }
             put(56, ComponentState.Gauge(0.88f, "1.6 TB used | 239 GB free", pair = ValuePair("1.6 TB used", "239 GB free", "")))
+            put(58, ComponentState.Gauge(0.3f, "1200 rpm"))
+            put(59, ComponentState.Gauge(0.3f, "99.2 Mbit/s"))
             put(57, ComponentState.Gauge(0.88f, "1.6 TB used | 239 GB free", pair = ValuePair("1.6 TB used", "239 GB free", "")))
         }.mapKeys { (id, _) -> ComponentId(id.toLong()) },
         runs = mapOf(

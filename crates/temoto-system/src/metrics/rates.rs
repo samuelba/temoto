@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
+use temoto_deck::SpeedUnit;
+
 use super::{Pair, Reading};
 
 /// The kernel counts in these, whatever the disk has.
@@ -108,6 +110,7 @@ impl Rates {
         now: Instant,
         counters: Counters,
         direction: Direction,
+        unit: SpeedUnit,
     ) -> Option<Reading> {
         let (at, before) = self.before.replace((now, counters))?;
         let (_, counters) = self.before.as_ref()?;
@@ -132,13 +135,16 @@ impl Rates {
         };
         self.peak = self.peak.after(largest, seconds, LEAST);
         Some(match direction {
-            Direction::In | Direction::Out => reading(self.peak.share(largest), speed(largest)),
+            Direction::In | Direction::Out => {
+                reading(self.peak.share(largest), speed(largest, unit))
+            }
             Direction::Both([in_mark, out_mark]) => {
+                let (factor, [_, unit]) = parts(unit);
                 let pair = Pair {
-                    first: format!("{in_mark} {:.1}", into / MB),
-                    second: format!("{out_mark} {:.1}", out / MB),
+                    first: format!("{in_mark} {:.1}", into * factor / MB),
+                    second: format!("{out_mark} {:.1}", out * factor / MB),
                     // Small components leave it out, so it is always the same.
-                    unit: "MB/s".to_owned(),
+                    unit: unit.to_owned(),
                 };
                 let (fill, second) = (self.peak.share(into), self.peak.share(out));
                 Reading::pair(fill, Some(second), pair)
@@ -160,13 +166,23 @@ fn reading(fill: f32, text: String) -> Reading {
     }
 }
 
-fn speed(bytes: f64) -> String {
-    if bytes >= 100.0 * MB {
-        format!("{:.0} MB/s", bytes / MB)
-    } else if bytes >= MB {
-        format!("{:.1} MB/s", bytes / MB)
+/// How many of the unit are in a byte, and what a thousand and a million per second are called.
+const fn parts(unit: SpeedUnit) -> (f64, [&'static str; 2]) {
+    match unit {
+        SpeedUnit::Bytes => (1.0, ["kB/s", "MB/s"]),
+        SpeedUnit::Bits => (8.0, ["kbit/s", "Mbit/s"]),
+    }
+}
+
+fn speed(bytes: f64, unit: SpeedUnit) -> String {
+    let (factor, [small, large]) = parts(unit);
+    let count = bytes * factor;
+    if count >= 100.0 * MB {
+        format!("{:.0} {large}", count / MB)
+    } else if count >= MB {
+        format!("{:.1} {large}", count / MB)
     } else {
-        format!("{:.0} kB/s", bytes / 1e3)
+        format!("{:.0} {small}", count / 1e3)
     }
 }
 
@@ -215,7 +231,12 @@ mod tests {
         let mut rates = Rates::default();
         let mut read = |seconds, all: &[(&str, u64, u64)]| {
             let now = start + Duration::from_secs(seconds);
-            rates.next(now, counters(all), Direction::Both(NETWORK))
+            rates.next(
+                now,
+                counters(all),
+                Direction::Both(NETWORK),
+                SpeedUnit::Bytes,
+            )
         };
         assert_eq!(read(0, &[("a", 1_000_000, 0)]), None);
         let busy = read(2, &[("a", 21_000_000, 5_000_000)]).unwrap();
@@ -238,7 +259,7 @@ mod tests {
         let mut read = |seconds, sent| {
             let now = start + Duration::from_secs(seconds);
             let counters = counters(&[("a", 0, sent)]);
-            rates.next(now, counters, Direction::Out)
+            rates.next(now, counters, Direction::Out, SpeedUnit::Bytes)
         };
         read(0, 0);
         assert!(read(1, 1_000).unwrap().fill < 0.01, "next to nothing");
@@ -250,10 +271,12 @@ mod tests {
 
     #[test]
     fn speeds_have_the_unit_that_fits() {
-        assert_eq!(speed(0.0), "0 kB/s");
-        assert_eq!(speed(850_400.0), "850 kB/s");
-        assert_eq!(speed(12_440_000.0), "12.4 MB/s");
-        assert_eq!(speed(1_250_000_000.0), "1250 MB/s");
+        assert_eq!(speed(0.0, SpeedUnit::Bytes), "0 kB/s");
+        assert_eq!(speed(850_400.0, SpeedUnit::Bytes), "850 kB/s");
+        assert_eq!(speed(12_440_000.0, SpeedUnit::Bytes), "12.4 MB/s");
+        assert_eq!(speed(1_250_000_000.0, SpeedUnit::Bytes), "1250 MB/s");
+        assert_eq!(speed(1_250.0, SpeedUnit::Bits), "10 kbit/s");
+        assert_eq!(speed(11_750_000.0, SpeedUnit::Bits), "94.0 Mbit/s");
     }
 
     #[test]

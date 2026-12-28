@@ -142,7 +142,11 @@ impl Face<'_> {
             Kind::Countdown { seconds, .. } => self.timer(&duration(*seconds)),
             Kind::Stopwatch => self.timer("0:00"),
             Kind::PreciseStopwatch => self.timer("0:00.000"),
-            Kind::System { metric, view } => gauge::gauge(self, metric, *view),
+            Kind::System {
+                metric,
+                view,
+                options,
+            } => gauge::gauge(self, metric, options, *view),
         }
     }
 

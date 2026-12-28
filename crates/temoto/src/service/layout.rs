@@ -1,11 +1,12 @@
 //! Turns a profile of the deck into what a phone draws. What a component runs stays here.
 
 use temoto_deck::{
-    Component, Deck, IconSource, Kind, MAX_TEXT, Metric, MetricView, Orientation, PageId, Profile,
-    Rgb, VolumeControl, Website,
+    Component, Deck, IconSource, Kind, MAX_TEXT, Metric, MetricOptions, MetricView, Orientation,
+    PageId, Profile, Rgb, SpaceShown, VolumeControl, Website,
 };
 use temoto_protocol as protocol;
 use temoto_system::icons::GLOBE;
+use temoto_system::metrics::is_graphics;
 
 const ACCENT: Rgb = Rgb([0xe4, 0x57, 0x2e]);
 
@@ -91,7 +92,7 @@ fn control(component: &Component, profile: &Profile) -> protocol::Control {
         | Kind::Output { .. }
         | Kind::Sequence { .. } => button(false),
         Kind::Command { confirm, .. } => button(*confirm),
-        Kind::System { metric, view } => {
+        Kind::System { metric, view, .. } => {
             let view = match view {
                 MetricView::Value => protocol::View::Value,
                 MetricView::Bar => protocol::View::Bar,
@@ -155,7 +156,9 @@ pub fn usual_label(
             let name = &device.as_ref()?.name;
             return Some(name.chars().take(MAX_TEXT).collect());
         }
-        Kind::System { metric, .. } => match metric {
+        Kind::System {
+            metric, options, ..
+        } => match metric {
             Metric::Cpu | Metric::CpuTemperature => "CPU",
             Metric::Memory => "RAM",
             Metric::Swap => "Swap",
@@ -165,7 +168,9 @@ pub fn usual_label(
             Metric::Network => "Network",
             Metric::Download => "Down",
             Metric::Upload => "Up",
-            Metric::DiskSpace | Metric::DiskActivity => "Disk",
+            Metric::DiskSpace => return Some(space_label(options)),
+            Metric::DiskActivity => "Disk",
+            Metric::Fan if options.device.as_deref().is_some_and(is_graphics) => "GPU fan",
             Metric::Fan => "Fan",
             Metric::Battery => "Battery",
             Metric::DeviceBattery(_) => "Device",
@@ -174,6 +179,22 @@ pub fn usual_label(
         _ => return None,
     };
     Some(label.to_owned())
+}
+
+/// Tells used from free space, as the number alone does not.
+fn space_label(options: &MetricOptions) -> String {
+    let folder = options.device.as_deref().unwrap_or_default();
+    let name = match folder.rsplit('/').next() {
+        None | Some("") => "Disk",
+        Some(name) => name,
+    };
+    let shown = match options.space {
+        SpaceShown::Used => " used",
+        SpaceShown::Free => " free",
+        SpaceShown::Both => "",
+    };
+    let room = MAX_TEXT - shown.len();
+    name.chars().take(room).chain(shown.chars()).collect()
 }
 
 pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
@@ -272,6 +293,38 @@ mod tests {
         let id = "x".repeat(10_000);
         let label = shown(Kind::App { id }, Style::default()).face.label;
         assert_eq!(label.unwrap().len(), MAX_TEXT);
+    }
+
+    #[test]
+    fn a_disk_and_a_fan_say_which_they_are() {
+        let label = |metric, device: Option<&str>, space| {
+            let options = MetricOptions {
+                device: device.map(str::to_owned),
+                space,
+                ..MetricOptions::default()
+            };
+            let view = MetricView::Bar;
+            let kind = Kind::System {
+                metric,
+                view,
+                options,
+            };
+            shown(kind, Style::default()).face.label.unwrap()
+        };
+        let space = |device, shown| label(Metric::DiskSpace, device, shown);
+        assert_eq!(space(None, SpaceShown::Used), "Disk used");
+        assert_eq!(space(Some("/"), SpaceShown::Free), "Disk free");
+        assert_eq!(space(Some("/mnt/data"), SpaceShown::Free), "data free");
+        assert_eq!(space(Some("/boot"), SpaceShown::Both), "boot");
+        let long = format!("/mnt/{}", "é".repeat(100));
+        assert_eq!(
+            space(Some(&long), SpaceShown::Used).chars().count(),
+            MAX_TEXT
+        );
+        let fan = |device| label(Metric::Fan, device, SpaceShown::Used);
+        assert_eq!(fan(None), "Fan");
+        assert_eq!(fan(Some("nct6775/fan2")), "Fan");
+        assert_eq!(fan(Some("gpu/amdgpu/fan1")), "GPU fan");
     }
 
     #[test]
@@ -377,10 +430,7 @@ mod tests {
             Metric::DeviceBattery("/a".into()),
             Metric::PhoneBattery,
         ];
-        let system = metrics.map(|metric| Kind::System {
-            metric,
-            view: MetricView::Bar,
-        });
+        let system = metrics.map(|metric| Kind::gauge(metric, MetricView::Bar));
         let volume = [
             VolumeControl::Slider,
             VolumeControl::Up,

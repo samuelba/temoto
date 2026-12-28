@@ -9,11 +9,13 @@ use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
-    Area, Component, Grid, Heat, Kind, Metric, MetricView, Modifier, Orientation, OutputDevice,
-    Rgb, Shell, Shortcut, StatusCommand, StatusShown, Step, Style, TemperatureUnit, Theme,
+    Area, Component, Grid, Heat, Kind, Metric, MetricOptions, MetricView, Modifier, Orientation,
+    OutputDevice, Rgb, Shell, Shortcut, SpaceShown, SpeedUnit, StatusCommand, StatusShown, Step,
+    Style, TemperatureUnit, Theme,
 };
 use temoto_link::hub::UsbPhone;
 use temoto_system::audio::Output;
+use temoto_system::metrics::{Choice, Choices};
 use temoto_ui::hsv::Hsv;
 use temoto_ui::{Palette, Scheme};
 
@@ -276,10 +278,7 @@ fn a_temperature_draws_as_warm_as_the_background_that_is_set() {
         ],
         ..Style::default()
     };
-    let kind = Kind::System {
-        metric: Metric::GpuTemperature,
-        view: MetricView::Bar,
-    };
+    let kind = Kind::gauge(Metric::GpuTemperature, MetricView::Bar);
     let component = Component {
         kind,
         style,
@@ -389,10 +388,79 @@ fn speeds_and_disks_draw() {
     for (metric, view, area) in parts {
         edit(
             &mut app,
-            Edit::Create(Kind::System { metric, view }, Some(area)),
+            Edit::Create(Kind::gauge(metric, view), Some(area)),
         );
     }
     render(&app, "speeds");
+}
+
+#[test]
+fn disks_and_fans_can_be_chosen() {
+    let mut app = app();
+    let placed = app.draft.as_ref().unwrap().page().placements.clone();
+    for placement in placed {
+        edit(&mut app, Edit::TakeOff(vec![placement.component]));
+    }
+    let choice = |id: &str, name: &str| Choice {
+        id: id.into(),
+        name: name.into(),
+    };
+    let sensors = Choices {
+        disks: vec![
+            choice("/", "/, /home (1.9 TB)"),
+            choice("/data", "/data (4.0 TB)"),
+        ],
+        drives: vec![choice("Fast 1", "Fast 1 (nvme0n1)")],
+        fans: Vec::new(),
+    };
+    let _ = app.update(Message::SensorsFound(sensors));
+    let of = |device: Option<&str>, space, unit| MetricOptions {
+        device: device.map(str::to_owned),
+        space,
+        unit,
+    };
+    let (bytes, bits) = (SpeedUnit::Bytes, SpeedUnit::Bits);
+    let used = SpaceShown::Used;
+    let parts = [
+        (Metric::Network, of(None, used, bits), [0, 0, 2, 1]),
+        (Metric::Download, of(None, used, bits), [2, 0, 2, 1]),
+        (
+            Metric::DiskActivity,
+            of(Some("Gone"), used, bytes),
+            [0, 1, 2, 1],
+        ),
+        (
+            Metric::DiskSpace,
+            of(None, SpaceShown::Free, bytes),
+            [2, 1, 2, 1],
+        ),
+        (
+            Metric::DiskSpace,
+            of(None, SpaceShown::Both, bytes),
+            [0, 2, 1, 1],
+        ),
+        (Metric::Fan, of(Some("gpu"), used, bytes), [1, 2, 1, 1]),
+        (
+            Metric::DiskSpace,
+            of(Some("/data"), SpaceShown::Both, bytes),
+            [0, 3, 2, 1],
+        ),
+    ];
+    for (metric, options, [column, row, width, height]) in parts {
+        let name = format!("choose-{metric:?}");
+        let is_looked_at = matches!(metric, Metric::Network | Metric::Fan);
+        let kind = Kind::System {
+            metric,
+            view: MetricView::Bar,
+            options,
+        };
+        let area = Area::new(column, row, width, height);
+        edit(&mut app, Edit::Create(kind, Some(area)));
+        if is_looked_at {
+            render(&app, &name);
+        }
+    }
+    render(&app, "choose-disk");
 }
 
 #[test]
@@ -403,10 +471,7 @@ fn single_rows_and_two_memories_draw() {
     for placement in page(&app) {
         edit(&mut app, Edit::TakeOff(vec![placement.component]));
     }
-    let both = |view| Kind::System {
-        metric: Metric::MemoryAndSwap,
-        view,
-    };
+    let both = |view| Kind::gauge(Metric::MemoryAndSwap, view);
     let media = || Kind::Media { player: None };
     let parts = [
         (media(), Area::new(0, 0, 4, 1)),

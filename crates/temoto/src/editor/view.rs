@@ -8,6 +8,7 @@ mod group;
 mod inspector;
 mod keys;
 mod library;
+mod measures;
 mod phone;
 pub mod pickers;
 mod settings;

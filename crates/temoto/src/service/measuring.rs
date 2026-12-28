@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use temoto_deck::Metric;
+use temoto_deck::{Measure, Metric};
 use temoto_system::battery::{self, Battery};
 use temoto_system::metrics::{Meter, Reading, takes_two};
 use tokio::sync::{mpsc, watch};
@@ -17,11 +17,11 @@ const SECOND_READING: Duration = Duration::from_millis(400);
 const AT_MOST_EVERY: Duration = Duration::from_millis(250);
 const BATTERIES_EVERY: Duration = Duration::from_secs(30);
 
-pub type Readings = HashMap<Metric, Option<Reading>>;
+pub type Readings = HashMap<Measure, Option<Reading>>;
 
 #[derive(Debug)]
 pub struct Measuring {
-    wanted: watch::Sender<HashSet<Metric>>,
+    wanted: watch::Sender<HashSet<Measure>>,
     readings: mpsc::Receiver<Readings>,
     _task: AbortOnDropHandle<()>,
 }
@@ -38,10 +38,10 @@ impl Measuring {
         }
     }
 
-    pub fn want(&self, metrics: HashSet<Metric>) {
+    pub fn want(&self, measures: HashSet<Measure>) {
         self.wanted.send_if_modified(|wanted| {
-            let changed = *wanted != metrics;
-            *wanted = metrics;
+            let changed = *wanted != measures;
+            *wanted = measures;
             changed
         });
     }
@@ -51,14 +51,14 @@ impl Measuring {
     }
 }
 
-async fn measure(mut wanted: watch::Receiver<HashSet<Metric>>, publish: mpsc::Sender<Readings>) {
+async fn measure(mut wanted: watch::Receiver<HashSet<Measure>>, publish: mpsc::Sender<Readings>) {
     let mut meter = Meter::default();
     let mut batteries = Batteries::default();
-    let mut begun: HashSet<Metric> = HashSet::new();
+    let mut begun: HashSet<Measure> = HashSet::new();
     loop {
         let now = wanted.borrow_and_update().clone();
         meter.keep(&now);
-        begun.retain(|metric| now.contains(metric));
+        begun.retain(|measure| now.contains(measure));
         if now.is_empty() {
             batteries = Batteries::default();
             if wanted.changed().await.is_err() {
@@ -67,15 +67,15 @@ async fn measure(mut wanted: watch::Receiver<HashSet<Metric>>, publish: mpsc::Se
             continue;
         }
         let began = Instant::now();
-        let (on_battery, metered): (Vec<_>, Vec<_>) = now
-            .into_iter()
-            .partition(|metric| matches!(metric, Metric::Battery | Metric::DeviceBattery(_)));
+        let (on_battery, metered): (Vec<_>, Vec<_>) = now.into_iter().partition(|measure| {
+            matches!(measure.metric, Metric::Battery | Metric::DeviceBattery(_))
+        });
         let measured = tokio::task::spawn_blocking(move || {
             let readings: Readings = metered
                 .into_iter()
-                .map(|metric| {
-                    let reading = meter.read(&metric);
-                    (metric, reading)
+                .map(|measure| {
+                    let reading = meter.read(&measure);
+                    (measure, reading)
                 })
                 .collect();
             (meter, readings)
@@ -87,15 +87,15 @@ async fn measure(mut wanted: watch::Receiver<HashSet<Metric>>, publish: mpsc::Se
         meter = returned;
         let all = readings.len();
         // The second time, nothing means that it cannot be measured.
-        readings.retain(|metric, reading| {
-            reading.is_some() || !takes_two(metric) || !begun.insert(metric.clone())
+        readings.retain(|measure, reading| {
+            reading.is_some() || !takes_two(&measure.metric) || !begun.insert(measure.clone())
         });
         let is_first = readings.len() < all;
         if !on_battery.is_empty() {
             let all = batteries.read().await;
-            readings.extend(on_battery.into_iter().map(|metric| {
-                let reading = charge(all, &metric);
-                (metric, reading)
+            readings.extend(on_battery.into_iter().map(|measure| {
+                let reading = charge(all, &measure.metric);
+                (measure, reading)
             }));
         }
         if publish.send(readings).await.is_err() {
@@ -161,23 +161,35 @@ mod tests {
         let mut measuring = Measuring::start();
         let nothing = timeout(Duration::from_millis(100), measuring.next()).await;
         assert!(nothing.is_err(), "nobody watches");
-        measuring.want([Metric::Cpu, Metric::Memory].into());
+        measuring.want([Metric::Cpu.into(), Metric::Memory.into()].into());
         let first = measuring.next().await.unwrap();
-        assert!(!first.contains_key(&Metric::Cpu));
-        assert!(first[&Metric::Memory].is_some());
-        assert!(measuring.next().await.unwrap()[&Metric::Cpu].is_some());
-        measuring.want([Metric::Cpu, Metric::Network, Metric::Memory].into());
+        assert!(!first.contains_key(&Metric::Cpu.into()));
+        assert!(first[&Metric::Memory.into()].is_some());
+        assert!(measuring.next().await.unwrap()[&Metric::Cpu.into()].is_some());
+        measuring.want(
+            [Metric::Cpu, Metric::Network, Metric::Memory]
+                .map(Measure::from)
+                .into(),
+        );
         while !measuring
             .next()
             .await
             .unwrap()
-            .contains_key(&Metric::Network)
+            .contains_key(&Metric::Network.into())
         {}
-        measuring.want([Metric::Memory].into());
-        while measuring.next().await.unwrap().contains_key(&Metric::Cpu) {}
-        measuring.want([Metric::Cpu].into());
+        measuring.want([Metric::Memory.into()].into());
+        while measuring
+            .next()
+            .await
+            .unwrap()
+            .contains_key(&Metric::Cpu.into())
+        {}
+        measuring.want([Metric::Cpu.into()].into());
         let again = measuring.next().await.unwrap();
-        assert!(!again.contains_key(&Metric::Cpu), "an average of long ago");
+        assert!(
+            !again.contains_key(&Metric::Cpu.into()),
+            "an average of long ago"
+        );
     }
 
     #[test]

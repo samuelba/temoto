@@ -70,7 +70,7 @@ const MEDIA: Kind = Kind::Media { player: None };
 const NEXT_OUTPUT: Kind = Kind::Output { device: None };
 
 fn gauge(metric: Metric, view: MetricView) -> Kind {
-    Kind::System { metric, view }
+    Kind::gauge(metric, view)
 }
 
 fn meeting() -> Vec<Part> {

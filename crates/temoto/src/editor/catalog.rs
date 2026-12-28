@@ -20,10 +20,7 @@ fn entry(kind: Kind, words: &'static str) -> Entry {
 }
 
 fn gauge(metric: Metric) -> Kind {
-    Kind::System {
-        metric,
-        view: MetricView::Bar,
-    }
+    Kind::gauge(metric, MetricView::Bar)
 }
 
 /// Every kind of component, in groups with a title.
