@@ -77,7 +77,9 @@ fn control(kind: &Kind, profile: &Profile) -> protocol::Control {
                 .filter(|page| profile.page(*page).is_some())
                 .map(|page| page.0),
         },
-        Kind::App { .. } | Kind::Website { .. } => protocol::Control::Button { confirm: false },
+        Kind::App { .. } | Kind::Website { .. } | Kind::Shortcut(_) | Kind::Text { .. } => {
+            protocol::Control::Button { confirm: false }
+        }
         Kind::Command { confirm, .. } => protocol::Control::Button { confirm: *confirm },
         Kind::System { metric, view } => {
             let view = match view {
@@ -133,6 +135,9 @@ pub fn usual_label(
             let host = Website::read(url)?.host;
             return Some(host.chars().take(MAX_TEXT).collect());
         }
+        Kind::Shortcut(shortcut) => {
+            return Some(shortcut.to_string().chars().take(MAX_TEXT).collect());
+        }
         Kind::System { metric, .. } => match metric {
             Metric::Cpu | Metric::CpuTemperature => "CPU",
             Metric::Memory => "RAM",
@@ -162,6 +167,8 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
         Kind::Stopwatch | Kind::PreciseStopwatch => "timer",
         Kind::Page { .. } => "layers",
         Kind::Command { .. } => "terminal",
+        Kind::Shortcut(_) => "keyboard",
+        Kind::Text { .. } => "text-cursor-input",
         Kind::Website { url } => match Website::read(url) {
             Some(website) => return Some(IconSource::Website(website.origin)),
             None => GLOBE,

@@ -17,6 +17,7 @@ use zbus::Connection;
 
 use super::devices::{self, Devices};
 use super::draft::{Draft, Edit, Field};
+use super::keys::{self, Recorded};
 use super::pictures::{self, Drawn, Pictures};
 use super::updates::{self, Updates};
 use super::{backups, board, service, source, style, transfer};
@@ -118,6 +119,10 @@ pub enum Message {
     Backups(backups::Message),
     Try(ComponentId),
     Tried(Result<(), String>),
+    /// Whether the next keys are for the shortcut of this component.
+    Record(Option<ComponentId>),
+    Recorded(Recorded),
+    AllowKeys,
     Devices(devices::Message),
     CloseDialog,
     AppsFound(Vec<DesktopApp>),
@@ -162,6 +167,8 @@ pub struct App {
     pub backups: Vec<Backup>,
     /// What runs because the user wants to see whether it works.
     pub trying: Option<ComponentId>,
+    /// The shortcut that waits for its keys.
+    pub recording: Option<ComponentId>,
     pub toast: Option<Toast>,
     toasts: u32,
     /// Whether to get ready to pair as soon as the service answers.
@@ -198,6 +205,7 @@ impl App {
             updates: Updates::new(),
             backups: Vec::new(),
             trying: None,
+            recording: None,
             toast: None,
             toasts: 0,
             wants_pairing,
@@ -224,12 +232,16 @@ impl App {
             Subscription::run(appearance::changes).map(Message::Scheme),
             window::resize_events().map(|(id, size)| Message::Resized(id, size)),
             window::close_requests().map(Message::CloseRequested),
-            keyboard::listen().filter_map(|event| match event {
-                keyboard::Event::KeyPressed { key, modifiers, .. } => {
-                    Some(Message::Key(key, modifiers))
-                }
-                _ => None,
-            }),
+            if self.is_recording() {
+                keyboard::listen().filter_map(|event| keys::record(event).map(Message::Recorded))
+            } else {
+                keyboard::listen().filter_map(|event| match event {
+                    keyboard::Event::KeyPressed { key, modifiers, .. } => {
+                        Some(Message::Key(key, modifiers))
+                    }
+                    _ => None,
+                })
+            },
         ];
         if matches!(self.dialog, Some(Dialog::Devices(_))) {
             all.push(devices::plugged().map(Message::Devices));
@@ -253,7 +265,10 @@ impl App {
             Message::Redo => self.change_draft(Draft::redo),
             Message::OpenProfile(id) => self.change_draft(|draft| draft.open_profile(id)),
             Message::OpenPage(id) => self.change_draft(|draft| draft.open_page(id)),
-            Message::Select(id) => self.change_draft(|draft| draft.select(id)),
+            Message::Select(id) => {
+                self.recording = None;
+                self.change_draft(|draft| draft.select(id))
+            }
             Message::Board(touch) => self.touch_board(touch),
             Message::Carry(what, touch) => self.carry(what, touch),
             Message::OpenTab(tab) => {
@@ -301,6 +316,12 @@ impl App {
             Message::Backups(message) => self.go_back(message),
             Message::Try(id) => self.try_out(id),
             Message::Tried(result) => self.tried(result),
+            Message::Record(id) => {
+                self.recording = id;
+                Task::none()
+            }
+            Message::Recorded(recorded) => self.recorded(recorded),
+            Message::AllowKeys => self.ask(|client| async move { client.allow_keys().await }),
             Message::ChooseApp(_)
             | Message::ChooseIcon(_)
             | Message::SearchDialog(_)

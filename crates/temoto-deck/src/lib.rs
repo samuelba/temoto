@@ -5,6 +5,7 @@
 mod component;
 mod deck;
 mod grid;
+mod keys;
 mod temperature;
 mod website;
 
@@ -17,5 +18,6 @@ pub use deck::{
     ProfileId, Theme,
 };
 pub use grid::{Area, Grid, GridError, Size};
+pub use keys::{Key, MAX_TYPED, Modifier, Shortcut};
 pub use temperature::TemperatureUnit;
 pub use website::Website;

@@ -9,8 +9,8 @@ use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
-    Area, Component, Grid, Heat, Kind, Metric, MetricView, Orientation, Rgb, Shell, Style,
-    TemperatureUnit, Theme,
+    Area, Component, Grid, Heat, Kind, Metric, MetricView, Modifier, Orientation, Rgb, Shell,
+    Shortcut, Style, TemperatureUnit, Theme,
 };
 use temoto_link::hub::UsbPhone;
 use temoto_ui::hsv::Hsv;
@@ -22,7 +22,7 @@ use super::draft::{Draft, Edit, Field};
 use super::source;
 use super::updates::Step;
 use super::{backups, board};
-use crate::service::request::{Comparing, PhoneStatus, Status, Way};
+use crate::service::request::{Comparing, KeyAccess, PhoneStatus, Status, Way};
 use crate::starter;
 use crate::storage::{Backups, Storage, UsbDevice};
 
@@ -440,4 +440,24 @@ fn a_command_that_failed_says_why() {
     assert_eq!(app.trying, None);
     let told = &app.toast.as_ref().unwrap().text;
     assert_eq!(told, "It ended with exit status: 6.");
+}
+
+#[test]
+fn keys_draw_with_and_without_permission() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let shortcut = Shortcut::default().toggled(Modifier::Super);
+    edit(&mut app, Edit::Create(Kind::Shortcut(shortcut), None));
+    app.status.keys = KeyAccess::NotAllowed;
+    render(&app, "shortcut");
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    app.status.keys = KeyAccess::Allowed;
+    let _ = app.update(Message::Record(Some(id)));
+    render(&app, "recording");
+    let text = Kind::Text {
+        text: "Kind regards".to_owned(),
+        enter: true,
+    };
+    edit(&mut app, Edit::Create(text, None));
+    render(&app, "typing");
 }

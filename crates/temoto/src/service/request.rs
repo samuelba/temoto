@@ -32,6 +32,8 @@ pub enum Request {
     UseUsb(UsbDevice, bool, Answer<()>),
     /// Looks for a newer release right now.
     LookForUpdate(Answer<Option<Version>>),
+    /// Asks the user whether Temoto may press keys.
+    AllowKeys(Answer<()>),
     SkipUpdate(Version, Answer<()>),
     LookDaily(bool, Answer<()>),
     Quit,
@@ -58,9 +60,23 @@ pub struct Status {
     /// Why programs failed when they were last started.
     #[serde(default)]
     pub failures: BTreeMap<ComponentId, String>,
+    /// Whether components can press keys.
+    #[serde(default)]
+    pub keys: KeyAccess,
     /// Goes up whenever the icon of a website is new.
     #[serde(default)]
     pub website_icons: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum KeyAccess {
+    /// The desktop has nothing for it.
+    #[default]
+    Missing,
+    NotAllowed,
+    /// The desktop asks the user right now.
+    Asking,
+    Allowed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

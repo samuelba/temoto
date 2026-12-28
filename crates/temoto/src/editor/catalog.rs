@@ -1,6 +1,8 @@
 //! What can be added to a deck, and what things are called.
 
-use temoto_deck::{Component, IconSource, Kind, Metric, MetricView, PageId, Shell, VolumeControl};
+use temoto_deck::{
+    Component, IconSource, Kind, Metric, MetricView, PageId, Shell, Shortcut, VolumeControl,
+};
 
 use crate::service::layout::{usual_icon, usual_label};
 
@@ -32,6 +34,10 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
         confirm: false,
         shell: Shell::Plain,
     };
+    let text = Kind::Text {
+        text: String::new(),
+        enter: false,
+    };
     let website = Kind::Website { url: String::new() };
     let clock = Kind::Clock {
         seconds: false,
@@ -60,6 +66,11 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
             vec![
                 entry(app, "program launch start open"),
                 entry(command, "script shell run terminal bash"),
+                entry(
+                    Kind::Shortcut(Shortcut::default()),
+                    "keyboard keys press hotkey macro combination",
+                ),
+                entry(text, "keyboard keys write snippet macro"),
                 entry(website, "browser web page url link address internet open"),
                 entry(
                     Kind::Page { page: None },
@@ -134,6 +145,8 @@ pub fn name(kind: &Kind) -> &'static str {
         Kind::App { .. } => "App",
         Kind::Command { .. } => "Command",
         Kind::Website { .. } => "Website",
+        Kind::Shortcut(_) => "Shortcut",
+        Kind::Text { .. } => "Type text",
         Kind::System { metric, .. } => metric_name(metric),
     }
 }
@@ -171,6 +184,9 @@ pub fn title(
         }
         kind @ Kind::Page { page: Some(page) } => {
             page_name(*page).map_or_else(|| name(kind).to_owned(), |page| format!("Go to {page}"))
+        }
+        kind @ Kind::Shortcut(shortcut) if !shortcut.is_empty() => {
+            usual_label(kind, app_name, page_name).unwrap_or_else(|| name(kind).to_owned())
         }
         kind @ Kind::Website { .. } => {
             usual_label(kind, app_name, page_name).unwrap_or_else(|| name(kind).to_owned())
@@ -227,7 +243,7 @@ mod tests {
 
     #[test]
     fn searching_looks_at_names_and_descriptions() {
-        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 21);
+        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 23);
         let names = |search| -> Vec<&str> {
             let groups = found(search);
             let entries = groups.iter().flat_map(|(_, entries)| entries);

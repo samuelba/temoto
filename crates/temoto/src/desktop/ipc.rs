@@ -110,6 +110,11 @@ impl Service {
         json(&self.ask(Request::LookForUpdate).await?)
     }
 
+    /// Returns once the user answered the desktop.
+    async fn allow_keys(&self) -> fdo::Result<()> {
+        self.ask(Request::AllowKeys).await
+    }
+
     async fn skip_update(&self, version: &str) -> fdo::Result<()> {
         let version = version.parse().map_err(invalid)?;
         self.ask(|answer| Request::SkipUpdate(version, answer))
@@ -168,6 +173,7 @@ trait Running {
     fn set_profile(&self, fingerprint: &str, profile: u32) -> zbus::Result<()>;
     fn use_usb(&self, serial: &str, name: &str, on: bool) -> zbus::Result<()>;
     fn look_for_update(&self) -> zbus::Result<String>;
+    fn allow_keys(&self) -> zbus::Result<()>;
     fn skip_update(&self, version: &str) -> zbus::Result<()>;
     fn look_daily(&self, on: bool) -> zbus::Result<()>;
     fn quit(&self) -> zbus::Result<()>;
@@ -259,6 +265,10 @@ impl Client {
 
     pub async fn look_for_update(&self) -> Result<Option<Version>, ClientError> {
         value(&self.0.look_for_update().await?)
+    }
+
+    pub async fn allow_keys(&self) -> Result<(), ClientError> {
+        Ok(self.0.allow_keys().await?)
     }
 
     pub async fn skip_update(&self, version: &Version) -> Result<(), ClientError> {

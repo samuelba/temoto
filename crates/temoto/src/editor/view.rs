@@ -2,6 +2,7 @@
 //! right.
 
 mod inspector;
+mod keys;
 mod library;
 mod phone;
 pub mod pickers;

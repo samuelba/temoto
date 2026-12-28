@@ -204,6 +204,15 @@ impl Storage {
         store::save(&self.updates_file(), updates)
     }
 
+    /// What opens the keyboard without asking the user again.
+    pub fn key_token(&self) -> Option<String> {
+        or_default(&self.key_token_file())
+    }
+
+    pub fn save_key_token(&self, token: Option<&str>) -> io::Result<()> {
+        store::save(&self.key_token_file(), &token)
+    }
+
     /// The certificate phones know this desktop by. A new one means that all must pair again.
     pub fn identity(&self) -> anyhow::Result<Identity> {
         let path = self.data.join("identity.pem");
@@ -229,6 +238,10 @@ impl Storage {
 
     fn window_file(&self) -> PathBuf {
         self.data.join("window.ron")
+    }
+
+    fn key_token_file(&self) -> PathBuf {
+        self.data.join("keyboard.ron")
     }
 
     fn updates_file(&self) -> PathBuf {
@@ -273,6 +286,17 @@ mod tests {
         assert_eq!(storage.identity().unwrap().fingerprint(), first);
         std::fs::write(folder.path().join("data/identity.pem"), "broken").unwrap();
         assert_ne!(storage.identity().unwrap().fingerprint(), first);
+    }
+
+    #[test]
+    fn the_permission_for_keys_is_kept_until_it_is_taken_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let storage = Storage::at(folder.path());
+        assert_eq!(storage.key_token(), None);
+        storage.save_key_token(Some("a token")).unwrap();
+        assert_eq!(storage.key_token().as_deref(), Some("a token"));
+        storage.save_key_token(None).unwrap();
+        assert_eq!(storage.key_token(), None);
     }
 
     #[test]

@@ -17,6 +17,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, sleep};
 
 use super::countdowns::{self, Alert, Countdowns, Over, since_boot};
+use super::keyboard::Keyboard;
 use super::layout::layout;
 use super::measuring::{Measuring, Readings};
 use super::pace::Pace;
@@ -52,6 +53,7 @@ pub struct Parts {
     pub alerts: mpsc::Sender<Alert>,
     pub updates: Updates,
     pub websites: Websites,
+    pub keyboard: Keyboard,
 }
 
 struct Service {
@@ -78,6 +80,7 @@ struct Service {
     alerts: mpsc::Sender<Alert>,
     updates: Updates,
     websites: Websites,
+    keyboard: Keyboard,
     work: JoinSet<Done>,
 }
 
@@ -127,7 +130,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         covers: Covers::default(),
         loading: HashMap::new(),
         drawing: Drawing::Finished,
-        programs: Programs::default(),
+        programs: Programs::new(parts.keyboard.clone()),
         pairing_until: None,
         comparing: None,
         usb_blocked: BTreeSet::new(),
@@ -135,6 +138,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         alerts: parts.alerts,
         updates: parts.updates,
         websites: parts.websites,
+        keyboard: parts.keyboard,
         work: JoinSet::new(),
     };
     let mut sound = service.audio.sound();
@@ -143,6 +147,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
     let mut measuring = Measuring::start();
     let mut updates = service.updates.status();
     let mut website_icons = service.websites.changes();
+    let mut keys = service.keyboard.access();
     service.websites.follow(&service.deck);
     service.draw();
     tokio::pin!(stop);
@@ -174,6 +179,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             Ok(()) = players.changed() => {}
             Ok(()) = locked.changed() => {}
             Ok(()) = updates.changed() => {}
+            Ok(()) = keys.changed() => {}
             Ok(()) = website_icons.changed() => service.draw(),
             Some(readings) = measuring.next() => service.measure(readings),
             Some(ended) = service.programs.next() => service.programs.finish(ended),
@@ -390,6 +396,7 @@ impl Service {
             }
             Request::UseUsb(phone, on, answer) => reply(answer, self.use_usb(phone, on)),
             Request::LookForUpdate(answer) => self.updates.look(answer),
+            Request::AllowKeys(answer) => self.keyboard.allow(answer),
             Request::SkipUpdate(version, answer) => self.updates.skip(version, answer),
             Request::LookDaily(on, answer) => self.updates.look_daily(on, answer),
             Request::Quit => return true,
@@ -605,6 +612,7 @@ impl Service {
             updates: self.updates.status().borrow().clone(),
             deck_lost: self.deck_lost.clone(),
             failures: self.programs.failures().clone(),
+            keys: *self.keyboard.access().borrow(),
             website_icons: *self.websites.changes().borrow(),
         }
     }

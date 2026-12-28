@@ -9,6 +9,7 @@ mod dialogs;
 mod draft;
 mod editing;
 mod geometry;
+mod keys;
 mod pairing;
 mod pictures;
 #[cfg(test)]

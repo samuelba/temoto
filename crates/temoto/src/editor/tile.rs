@@ -130,6 +130,8 @@ impl Face<'_> {
             | Kind::App { .. }
             | Kind::Command { .. }
             | Kind::Website { .. }
+            | Kind::Shortcut(_)
+            | Kind::Text { .. }
             | Kind::Page { .. } => self.tile(self.picture_and_text(self.label.clone(), None)),
             Kind::Media { .. } => media::media(self),
             Kind::Clock { seconds, date } => self.clock(*seconds, *date),

@@ -1,5 +1,6 @@
 use super::*;
 use crate::component::{Shell, VolumeControl};
+use crate::keys::Key;
 
 struct Fixture {
     deck: Deck,
@@ -438,6 +439,37 @@ fn components_saved_before_they_had_options_still_load() {
         shell: Shell::Plain,
     };
     assert_eq!(read(r#"Command(script: "true", confirm: true)"#), command);
+}
+
+#[test]
+fn shortcuts_and_texts_come_back_within_limits() {
+    let shortcut: Kind = ron::from_str("Shortcut((modifiers: [Shift, Ctrl]))").unwrap();
+    let Kind::Shortcut(keys) = &shortcut else {
+        panic!("{shortcut:?}");
+    };
+    assert_eq!(keys.to_string(), "Ctrl + Shift");
+    let text = |length: usize| Kind::Text {
+        text: "ä".repeat(length),
+        enter: false,
+    };
+    assert_eq!(ron::from_str::<Kind>(r#"Text(text: "ä")"#), Ok(text(1)));
+    let named = |name: &str| {
+        let (code, name) = (20, name.to_owned());
+        Kind::Shortcut(Shortcut {
+            key: Some(Key { code, name }),
+            ..Shortcut::default()
+        })
+    };
+    let Fixture { deck, .. } = fixture();
+    let add = |kind| {
+        let added = deck.add_component(kind, Style::default());
+        added.map(|(deck, _)| deck.validate())
+    };
+    assert_eq!(add(shortcut), Ok(Ok(())));
+    assert_eq!(add(text(MAX_TYPED)), Ok(Ok(())));
+    assert_eq!(add(text(MAX_TYPED + 1)), Err(DeckError::LongText));
+    assert_eq!(add(named("T")), Ok(Ok(())));
+    assert_eq!(add(named("two\nlines")), Err(DeckError::BadText));
 }
 
 fn page_button(page: PageId) -> Kind {

@@ -22,6 +22,7 @@ pub enum Field {
     Label(ComponentId),
     Script(ComponentId),
     Website(ComponentId),
+    Text(ComponentId),
     Seconds(ComponentId),
     Background(ComponentId),
     Foreground(ComponentId),
@@ -382,14 +383,22 @@ fn lost(text: impl Into<String>) -> Note {
     Note::Lost(text.into())
 }
 
-/// Whoever made the file also chose what its commands do.
+/// Whoever made the file also chose what its commands do, and what it types.
 fn imported(deck: &Deck) -> String {
-    let is_command = |component: &&Component| matches!(component.kind, Kind::Command { .. });
-    match deck.library.iter().filter(is_command).count() {
-        0 => "Profile imported.".to_owned(),
-        1 => "Profile imported. Check its command before you use it.".to_owned(),
-        count => format!("Profile imported. Check its {count} commands before you use them."),
-    }
+    let count = |is: fn(&Kind) -> bool| {
+        let kinds = deck.library.iter().map(|component| &component.kind);
+        kinds.filter(|kind| is(kind)).count()
+    };
+    let commands = count(|kind| matches!(kind, Kind::Command { .. }));
+    let keys = count(|kind| matches!(kind, Kind::Shortcut(_) | Kind::Text { .. }));
+    let what = match (commands, keys) {
+        (0, 0) => return "Profile imported.".to_owned(),
+        (1, 0) => "command before you use it".to_owned(),
+        (commands, 0) => format!("{commands} commands before you use them"),
+        (0, _) => "shortcuts and texts before you use them".to_owned(),
+        _ => "commands, shortcuts and texts before you use them".to_owned(),
+    };
+    format!("Profile imported. Check its {what}.")
 }
 
 fn displaced_note(count: usize) -> Option<Note> {

@@ -162,7 +162,17 @@ fn an_imported_profile_opens_and_can_be_undone() {
     let Some(Note::Imported(text)) = draft.edit(Edit::Import(Box::new(file))).unwrap() else {
         panic!("nothing is told");
     };
-    assert!(text.contains("Check its command"));
+    assert!(text.contains("Check its command before"));
+
+    let typed = Kind::Text {
+        text: "rm -rf".to_owned(),
+        enter: true,
+    };
+    let (file, _) = before.add_component(typed, Style::default()).unwrap();
+    let Some(Note::Imported(text)) = draft.edit(Edit::Import(Box::new(file))).unwrap() else {
+        panic!("nothing is told");
+    };
+    assert!(text.contains("Check its shortcuts and texts"));
 }
 
 #[test]

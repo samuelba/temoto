@@ -1,4 +1,5 @@
 pub mod countdowns;
+pub mod keyboard;
 pub mod layout;
 pub mod measuring;
 mod pace;

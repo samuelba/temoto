@@ -1,4 +1,4 @@
-use temoto_deck::{Heat, Rgb, Style, TemperatureUnit};
+use temoto_deck::{Heat, Modifier, Rgb, Shortcut, Style, TemperatureUnit};
 
 use super::*;
 use crate::editor::view::pickers::COLUMNS;
@@ -350,4 +350,31 @@ fn an_export_without_all_icons_is_told() {
     let _ = app.update(done(2));
     let toast = app.toast.as_ref().unwrap();
     assert!(toast.is_error && toast.text.contains("missing: 2"));
+}
+
+#[test]
+fn a_shortcut_takes_the_keys_while_it_records() {
+    let mut app = app();
+    let create = Edit::Create(Kind::Shortcut(Shortcut::default()), None);
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let _ = app.update(Message::Edit(Box::new(create)));
+    let id = draft(&app).selected().unwrap().id;
+    let kind = |app: &App| draft(app).deck().component(id).unwrap().kind.clone();
+    let shortcut = Shortcut::default().toggled(Modifier::Ctrl);
+    let recorded = || Message::Recorded(Recorded::Shortcut(shortcut.clone()));
+
+    let _ = app.update(recorded());
+    assert_eq!(kind(&app), Kind::Shortcut(Shortcut::default()), "too late");
+    let _ = app.update(Message::Record(Some(id)));
+    assert!(app.is_recording());
+    let _ = app.update(Message::Recorded(Recorded::Canceled));
+    assert!(!app.is_recording());
+    let _ = app.update(Message::Record(Some(id)));
+    let _ = app.update(recorded());
+    assert_eq!(kind(&app), Kind::Shortcut(shortcut.clone()));
+    assert!(!app.is_recording());
+
+    let _ = app.update(Message::Record(Some(id)));
+    let _ = app.update(Message::Select(None));
+    assert!(!app.is_recording(), "another component is selected");
 }

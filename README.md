@@ -13,8 +13,8 @@ desktop: volume, microphone, media, timers, apps, websites, commands and system 
 arrange yourself. It works over Wi-Fi or a USB cable, without an account or a server in between.
 
 Put an old phone beside your keyboard, and it is a macro pad with a touchscreen, a media remote and
-a system monitor in one: its buttons start apps, open websites and run your own shell commands.
-Temoto is free and open source.
+a system monitor in one: its buttons start apps, open websites, press keyboard shortcuts, type text
+and run your own shell commands. Temoto is free and open source.
 
 ![Temoto's editor: the components on the left, a page at the phone's proportions in the middle, and the settings of the page on the right](docs/screenshots/editor.webp)
 
@@ -101,6 +101,8 @@ are left alone.
 | **App** | Starts an installed app. |
 | **Website** | Opens an address in the computer's browser, and shows the [website's own icon](#icons-of-websites). |
 | **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first. |
+| **Shortcut** | Presses [keys](#shortcuts-and-text) on the computer, such as Ctrl + Shift + T or a media key. |
+| **Type text** | Types a text into the window in front, and Enter after it if you like. |
 | **Go to page** | Turns to another page, without swiping. |
 | **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away: the phone remembers its deck. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
 | **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. Temperatures are in °C or °F, and can change the background once it gets warm. |
@@ -121,9 +123,9 @@ those you have, on this or another computer. If the name is taken, it gets a num
 `Phone (1)`. Apps, players and devices are found by name, so they work where the same ones exist. An
 app's own icon comes from the computer too, unless you chose another.
 
-The file holds your commands as you typed them. Look for passwords in them before you give it to
-others, and look at the commands of a file you got before you use them. Nothing in it runs by
-itself, but its websites are asked for [their icons](#icons-of-websites).
+The file holds your commands and texts as you typed them. Look for passwords in them before you give
+it to others, and look at the commands, shortcuts and texts of a file you got before you use them.
+Nothing in it runs by itself, but its websites are asked for [their icons](#icons-of-websites).
 
 ### Icons of websites
 
@@ -145,6 +147,19 @@ A command starts in your home folder, and you choose what runs it:
 
 **Try it** runs the command from the editor. When one fails, there or from the phone, the end of its
 error output is shown below it. The phone only says that it failed.
+
+### Shortcuts and text
+
+Your desktop decides whether programs may press keys. The first time you add a **Shortcut** or **Type
+text**, press **Allow** in its settings and then agree in the desktop's dialog. The desktop
+remembers that. This takes the RemoteDesktop portal, which GNOME, KDE Plasma and COSMIC have.
+
+To choose a shortcut, click it and press the keys. The desktop keeps some to itself, such as those
+with Super, so there are switches for the modifiers and a list of other keys, up to F24. A shortcut
+is kept by the place of its key, so it stays the same key when you change the layout.
+
+Texts are saved as you typed them, and whoever holds the phone can type them. Do not put passwords
+there.
 
 ### Keys
 
@@ -183,11 +198,14 @@ temoto quit
 - The phone never sends a command. It says which component was pressed, and the computer looks up
   what that means. Someone with your phone can press your buttons, but not run anything else.
   Remove a lost phone under **Phones**.
-- While the computer's screen is locked, it starts no apps, websites or commands for a phone, and
-  leaves the microphone as it is. The phone says that the computer is locked. Volume and media still
-  work, and the phone still shows what plays and the system stats. This works on GNOME, KDE Plasma,
-  COSMIC and other desktops that tell systemd-logind about their lock screen (`LockedHint`). Some
-  lock screens, such as swaylock, do not by themselves, and then nothing is held back.
+- Temoto presses keys only after you allowed it on the computer. The desktop's token for that is in
+  `~/.local/share/temoto/keyboard.ron`, readable only by you.
+- While the computer's screen is locked, it starts no apps, websites or commands for a phone,
+  presses no keys, and leaves the microphone as it is. The phone says that the computer is locked.
+  Volume and media still work, and the phone still shows what plays and the system stats. This works
+  on GNOME, KDE Plasma, COSMIC and other desktops that tell systemd-logind about their lock screen
+  (`LockedHint`). Some lock screens, such as swaylock, do not by themselves, and then nothing is held
+  back.
 
 ## Build from source
 

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt as _;
 use temoto::desktop::ipc::{self, Client, ClientError};
-use temoto::service::request::{Comparing, Request, Status};
+use temoto::service::request::{Comparing, KeyAccess, Request, Status};
 use temoto::starter;
 use temoto_deck::ComponentId;
 use tokio::sync::{mpsc, watch};
@@ -87,6 +87,10 @@ async fn the_editor_reaches_the_service() {
                     });
                     answer.send(Err("no such lamp".into())).unwrap();
                 }
+                Request::AllowKeys(answer) => {
+                    changes.send_modify(|status| status.keys = KeyAccess::Allowed);
+                    answer.send(Ok(())).unwrap();
+                }
                 other => panic!("{other:?}"),
             }
         }
@@ -112,6 +116,9 @@ async fn the_editor_reaches_the_service() {
     assert_eq!(failed.to_string(), "no such lamp");
     let failures = client.status().await.unwrap().failures;
     assert_eq!(failures[&ComponentId(7)], "no such lamp");
+
+    client.allow_keys().await.unwrap();
+    assert_eq!(client.status().await.unwrap().keys, KeyAccess::Allowed);
 
     service.release_name(ipc::BUS_NAME).await.unwrap();
     let end = timeout(Duration::from_secs(5), async {

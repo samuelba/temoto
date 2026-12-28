@@ -32,7 +32,11 @@ impl World {
             Kind::Volume(_) => audio(self.sound.output),
             Kind::Microphone => audio(self.sound.microphone),
             Kind::Media { player } => self.media(player.as_deref()),
-            Kind::App { .. } | Kind::Command { .. } | Kind::Website { .. } => State::Action {
+            Kind::App { .. }
+            | Kind::Command { .. }
+            | Kind::Website { .. }
+            | Kind::Shortcut(_)
+            | Kind::Text { .. } => State::Action {
                 status: self
                     .actions
                     .get(&component.id)

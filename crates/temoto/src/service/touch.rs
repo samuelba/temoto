@@ -5,6 +5,8 @@ use temoto_protocol::Gesture;
 use temoto_system::audio::Change;
 use temoto_system::media::Button;
 
+use super::keyboard::Strokes;
+
 const STEP: f32 = 0.05;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +24,7 @@ pub enum Program {
     App(String),
     Command(String, Shell),
     Website(String),
+    Keys(Strokes),
 }
 
 /// What to do, if the component is on a page of this profile and takes the gesture.
@@ -72,6 +75,15 @@ fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
             Action::Start(Program::Command(script.clone(), *shell))
         }
         (Kind::Website { url }, Gesture::Tap) => Action::Start(Program::Website(url.clone())),
+        (Kind::Shortcut(shortcut), Gesture::Tap) if !shortcut.is_empty() => {
+            Action::Start(Program::Keys(Strokes::Shortcut(shortcut.clone())))
+        }
+        (Kind::Text { text, enter }, Gesture::Tap) if *enter || !text.is_empty() => {
+            Action::Start(Program::Keys(Strokes::Text {
+                text: text.clone(),
+                enter: *enter,
+            }))
+        }
         _ => return None,
     };
     Some(action)
@@ -79,7 +91,7 @@ fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
 
 #[cfg(test)]
 mod tests {
-    use temoto_deck::{Area, Grid, Orientation, Style};
+    use temoto_deck::{Area, Grid, Modifier, Orientation, Shortcut, Style};
     use temoto_protocol::Fraction;
 
     use super::*;
@@ -143,6 +155,21 @@ mod tests {
             button: Button::Next,
         };
         assert_eq!(touch(media, Gesture::Next), Some(next));
+    }
+
+    #[test]
+    fn keys_are_pressed_once_there_are_some() {
+        let text = |text: &str, enter| Kind::Text {
+            text: text.into(),
+            enter,
+        };
+        let pressed = |kind| touch(kind, Gesture::Tap);
+        assert_eq!(pressed(Kind::Shortcut(Shortcut::default())), None);
+        assert_eq!(pressed(text("", false)), None);
+        assert!(pressed(text("", true)).is_some());
+        let shortcut = Shortcut::default().toggled(Modifier::Super);
+        let keys = Program::Keys(Strokes::Shortcut(shortcut.clone()));
+        assert_eq!(pressed(Kind::Shortcut(shortcut)), Some(Action::Start(keys)));
     }
 
     #[test]

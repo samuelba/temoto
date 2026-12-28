@@ -1,5 +1,7 @@
 //! Starting what a component starts from here, and why that failed.
 
+use std::time::Duration;
+
 use iced::widget::{column, container, text};
 use iced::{Element, Font, Length, Task};
 use temoto_deck::{Component, ComponentId, Kind};
@@ -8,6 +10,10 @@ use temoto_ui::{radius, space};
 
 use crate::editor::app::{App, Link, Message};
 use crate::editor::style;
+use crate::service::request::KeyAccess;
+
+/// Lets the user go to the window that the keys are for.
+const GO_THERE: Duration = Duration::from_secs(3);
 
 impl App {
     pub(super) fn trying_view<'a>(
@@ -18,12 +24,19 @@ impl App {
             Kind::App { id: what }
             | Kind::Command { script: what, .. }
             | Kind::Website { url: what } => !what.trim().is_empty(),
+            Kind::Shortcut(shortcut) => self.may_press() && !shortcut.is_empty(),
+            Kind::Text { text, enter } => self.may_press() && (*enter || !text.is_empty()),
             _ => return None,
         };
         let palette = self.palette;
         let is_running = self.trying == Some(component.id);
         let attempt = (is_ready && self.trying.is_none()).then_some(Message::Try(component.id));
-        let label = if is_running { "Running…" } else { "Try it" };
+        let label = match (is_running, presses_keys(&component.kind)) {
+            (true, true) => "Click where the keys should go…",
+            (true, false) => "Running…",
+            (false, true) => "Try it in 3 seconds",
+            (false, false) => "Try it",
+        };
         let attempt = style::action(Icon::Play, label, palette.text, palette, attempt);
         let failure = self.status.failures.get(&component.id).map(|error| {
             let error = text(error)
@@ -40,17 +53,29 @@ impl App {
         Some(column![attempt].push(failure).spacing(space::S).into())
     }
 
+    fn may_press(&self) -> bool {
+        self.status.keys == KeyAccess::Allowed
+    }
+
     /// Saves first, as the service starts what it knows.
     pub fn try_out(&mut self, id: ComponentId) -> Task<Message> {
         let Link::Running(client) = &self.link else {
             return self.warn("Temoto's service is not running.".to_owned());
         };
         let (client, unsaved) = (client.clone(), self.unsaved().cloned());
+        let kind = self
+            .draft
+            .as_ref()
+            .and_then(|draft| draft.deck().component(id));
+        let waits = kind.is_some_and(|component| presses_keys(&component.kind));
         self.trying = Some(id);
         Task::future(async move {
             let tried = async {
                 if let Some(deck) = unsaved {
                     client.set_deck(&deck).await?;
+                }
+                if waits {
+                    tokio::time::sleep(GO_THERE).await;
                 }
                 client.press(id).await
             };
@@ -65,6 +90,10 @@ impl App {
             Err(error) => self.warn(sentence(&error)),
         }
     }
+}
+
+fn presses_keys(kind: &Kind) -> bool {
+    matches!(kind, Kind::Shortcut(_) | Kind::Text { .. })
 }
 
 /// The first line, as the rest is shown at the component.

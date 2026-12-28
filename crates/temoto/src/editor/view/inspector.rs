@@ -85,7 +85,7 @@ pub fn change(component: Component, field: Option<Field>) -> Message {
     Message::Edit(Box::new(Edit::Change(component, field)))
 }
 
-fn with_kind(component: &Component, kind: Kind) -> Component {
+pub(super) fn with_kind(component: &Component, kind: Kind) -> Component {
     Component {
         kind,
         ..component.clone()
@@ -195,6 +195,8 @@ impl App {
                 shell,
             } => self.command_view(component, script, *confirm, *shell),
             Kind::Website { url } => self.website_view(component, url),
+            Kind::Shortcut(shortcut) => self.shortcut_view(component, shortcut),
+            Kind::Text { text, enter } => self.text_view(component, text, *enter),
             Kind::System { metric, view } => self.metric_view(component, metric, *view),
         })
     }

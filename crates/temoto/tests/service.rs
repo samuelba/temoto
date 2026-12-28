@@ -1,18 +1,23 @@
 //! The whole service with a phone made up here: everything but the sound, the players and a
 //! real phone.
 
+#[path = "../../temoto-system/tests/portal/mod.rs"]
+mod portal;
+
 use std::path::Path;
 use std::time::Duration;
 
+use portal::{Bus, Known, Portal};
 use temoto::service::countdowns::Alert;
-use temoto::service::request::{Request, Status, Way};
+use temoto::service::keyboard::Keyboard;
+use temoto::service::request::{KeyAccess, Request, Status, Way};
 use temoto::service::running::{Parts, run};
 use temoto::service::updates::Updates;
 use temoto::service::websites::Websites;
 use temoto::storage::{Storage, StoredDeck};
 use temoto_deck::{
-    Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Orientation, PageId, Shell,
-    Style,
+    Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Modifier, Orientation,
+    PageId, Shell, Shortcut, Style,
 };
 use temoto_link::hub::{Config, Event, Hub};
 use temoto_link::identity::{Fingerprint, Identity};
@@ -51,8 +56,17 @@ impl Desktop {
         Self::start_without(folder, deck, None).await
     }
 
+    async fn start_on(bus: &Bus, folder: &Path, deck: Deck) -> Self {
+        Self::start_with(folder, deck, None, bus.address.clone()).await
+    }
+
     /// `lost` is where a deck is that could not be read.
     async fn start_without(folder: &Path, deck: Deck, lost: Option<&str>) -> Self {
+        let no_bus = format!("unix:path={}/no-bus", folder.display());
+        Self::start_with(folder, deck, lost, no_bus).await
+    }
+
+    async fn start_with(folder: &Path, deck: Deck, lost: Option<&str>, bus: String) -> Self {
         let storage = Storage::at(folder);
         let identity = storage.identity().unwrap();
         let devices = storage.devices().unwrap();
@@ -90,6 +104,11 @@ impl Desktop {
                 .then(|| ICON.to_vec())
                 .ok_or(FaviconError::Missing)
         });
+        let connect = async move {
+            let builder = zbus::connection::Builder::address(bus.as_str());
+            builder.build().await
+        };
+        let keyboard = Keyboard::start(connect, storage.clone());
         let parts = Parts {
             storage,
             deck,
@@ -105,6 +124,7 @@ impl Desktop {
             alerts: alert,
             updates,
             websites,
+            keyboard,
         };
         let served = tokio::spawn(run(parts, std::future::pending()));
         Self {
@@ -590,5 +610,68 @@ async fn a_press_on_the_computer_tells_why_it_failed() {
     let set = |answer| Request::SetDeck(fixed, answer);
     desktop.ask(set).await.unwrap();
     desktop.until(|now| now.failures.is_empty()).await;
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn keys_are_pressed_once_the_user_allowed_it() {
+    let bus = Bus::start();
+    let portal = Portal::start(&bus).await;
+    let folder = tempfile::tempdir().unwrap();
+    let shortcut = Shortcut::default().toggled(Modifier::Super);
+    let (deck, menu) = add(&empty(), Kind::Shortcut(shortcut), 0);
+    let text = Kind::Text {
+        text: "a".into(),
+        enter: true,
+    };
+    let (deck, text) = add(&deck, text, 1);
+    let press = |id| move |answer| Request::Press(id, answer);
+
+    let mut desktop = Desktop::start_on(&bus, folder.path(), deck.clone()).await;
+    desktop.until(|now| now.keys == KeyAccess::NotAllowed).await;
+    let error = desktop.ask(press(menu)).await.unwrap_err();
+    assert!(error.contains("allow"), "{error}");
+    assert_eq!(portal.known.lock().unwrap().asked, 0, "a press never asks");
+
+    portal.known.lock().unwrap().refuses = true;
+    desktop.ask(Request::AllowKeys).await.unwrap();
+    desktop.until(|now| now.keys == KeyAccess::NotAllowed).await;
+    portal.known.lock().unwrap().refuses = false;
+    desktop.ask(Request::AllowKeys).await.unwrap();
+    desktop.until(|now| now.keys == KeyAccess::Allowed).await;
+    desktop.ask(press(menu)).await.unwrap();
+    desktop.ask(press(text)).await.unwrap();
+    let typed = "+125 -125 +0x61 -0x61 +0xff0d -0xff0d";
+    assert_eq!(portal.keys(), typed);
+
+    desktop.locked.send(true).unwrap();
+    assert!(desktop.ask(press(text)).await.is_err());
+    assert_eq!(portal.keys(), typed, "not while the screen is locked");
+    desktop.quit().await;
+
+    let mut desktop = Desktop::start_on(&bus, folder.path(), deck).await;
+    desktop.until(|now| now.keys == KeyAccess::Allowed).await;
+    assert_eq!(portal.known.lock().unwrap().asked, 2, "not asked again");
+
+    let known = portal.quit().await;
+    let portal = Portal::start_with(
+        &bus,
+        Known {
+            keys: vec![],
+            ..known
+        },
+    )
+    .await;
+    desktop.until(|now| now.keys == KeyAccess::Allowed).await;
+    // Its old session is gone with the portal, so it opens another, at the latest the second time.
+    let first = desktop.ask(press(menu)).await;
+    if first.is_err() {
+        desktop.ask(press(menu)).await.unwrap();
+    }
+    assert_eq!(portal.keys(), "+125 -125");
+    assert_eq!(portal.known.lock().unwrap().asked, 2, "not asked again");
+
+    portal.close_session().await;
+    desktop.until(|now| now.keys == KeyAccess::NotAllowed).await;
     desktop.quit().await;
 }

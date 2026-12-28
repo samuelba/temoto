@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::component::{Component, ComponentId, Kind, Rgb, Style};
 use crate::grid::{Area, Grid, GridError, Size};
+use crate::keys::{MAX_TYPED, Shortcut};
 use crate::temperature::TemperatureUnit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -99,6 +100,8 @@ pub enum DeckError {
     PageFull,
     #[error("names and labels have at most {MAX_TEXT} characters, on one line")]
     BadText,
+    #[error("a component types at most {MAX_TYPED} characters")]
+    LongText,
     #[error("the parts of the deck are numbered wrongly")]
     BadId,
 }
@@ -120,8 +123,13 @@ fn without_number(name: &str) -> &str {
         .map_or(name, |(base, _)| base)
 }
 
-fn check_style(style: &Style) -> Result<(), DeckError> {
-    style.label.as_deref().map_or(Ok(()), check_text)
+fn check(kind: &Kind, style: &Style) -> Result<(), DeckError> {
+    style.label.as_deref().map_or(Ok(()), check_text)?;
+    match kind {
+        Kind::Shortcut(Shortcut { key: Some(key), .. }) => check_text(&key.name),
+        Kind::Text { text, .. } if text.chars().count() > MAX_TYPED => Err(DeckError::LongText),
+        _ => Ok(()),
+    }
 }
 
 impl Page {
@@ -286,7 +294,7 @@ impl Deck {
         kind: Kind,
         style: Style,
     ) -> Result<(Self, ComponentId), DeckError> {
-        check_style(&style)?;
+        check(&kind, &style)?;
         let mut deck = self.clone();
         let id = ComponentId(deck.take_id()?);
         deck.library.push(Component { id, kind, style });
@@ -294,7 +302,7 @@ impl Deck {
     }
 
     pub fn update_component(&self, component: Component) -> Result<Self, DeckError> {
-        check_style(&component.style)?;
+        check(&component.kind, &component.style)?;
         let mut deck = self.clone();
         let slot = deck
             .library
@@ -623,7 +631,7 @@ impl Deck {
         }
         self.library
             .iter()
-            .try_for_each(|component| check_style(&component.style))?;
+            .try_for_each(|component| check(&component.kind, &component.style))?;
         self.profiles
             .iter()
             .try_for_each(|profile| self.validate_profile(profile))

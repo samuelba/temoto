@@ -9,6 +9,7 @@ use temoto_system::{apps, launch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
+use super::keyboard::Keyboard;
 use super::request::Answer;
 use super::touch::Program;
 
@@ -17,8 +18,9 @@ const SHOWN: Duration = Duration::from_secs(2);
 /// A command that takes longer goes on by itself, and can be started again.
 const WATCHED: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Programs {
+    keyboard: Keyboard,
     statuses: HashMap<ComponentId, ActionStatus>,
     /// Why they failed when they were last started. Phones are not told.
     failures: BTreeMap<ComponentId, String>,
@@ -44,6 +46,17 @@ enum Outcome {
 }
 
 impl Programs {
+    pub fn new(keyboard: Keyboard) -> Self {
+        Self {
+            keyboard,
+            statuses: HashMap::new(),
+            failures: BTreeMap::new(),
+            runs: HashMap::new(),
+            run: 0,
+            work: JoinSet::new(),
+        }
+    }
+
     pub fn statuses(&self) -> &HashMap<ComponentId, ActionStatus> {
         &self.statuses
     }
@@ -82,17 +95,20 @@ impl Programs {
         };
         self.failures.remove(&component);
         self.statuses.insert(component, ActionStatus::Running);
+        let keyboard = self.keyboard.clone();
         self.work.spawn(async move {
             let started = async {
-                match &program {
-                    Program::App(id) => apps::start(id).await,
-                    Program::Command(script, shell) => launch::run(script, *shell).await,
-                    Program::Website(address) => launch::browse(address).await,
-                }
+                let started = match program {
+                    Program::App(id) => apps::start(&id).await,
+                    Program::Command(script, shell) => launch::run(&script, shell).await,
+                    Program::Website(address) => launch::browse(&address).await,
+                    Program::Keys(strokes) => return keyboard.press(strokes).await,
+                };
+                started.map_err(|error| error.to_string())
             };
             let outcome = match timeout(WATCHED, started).await {
                 Ok(Ok(())) => Outcome::Done,
-                Ok(Err(error)) => Outcome::Failed(error.to_string()),
+                Ok(Err(error)) => Outcome::Failed(error),
                 Err(_) => Outcome::GoesOn,
             };
             tell(match &outcome {

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::deck::PageId;
 use crate::grid::Size;
+use crate::keys::Shortcut;
 use crate::temperature::TemperatureUnit;
 
 /// Names a component for as long as it exists; never used again after it is deleted.
@@ -67,6 +68,15 @@ pub enum Kind {
     /// Opens a website in the browser, by the address as it was typed.
     Website {
         url: String,
+    },
+    /// Presses keys on the computer.
+    Shortcut(Shortcut),
+    /// Types on the computer.
+    Text {
+        text: String,
+        /// Whether to press Enter after it.
+        #[serde(default)]
+        enter: bool,
     },
     System {
         metric: Metric,

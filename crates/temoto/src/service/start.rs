@@ -11,6 +11,7 @@ use tokio::sync::{mpsc, watch};
 use zbus::Connection;
 
 use super::countdowns;
+use super::keyboard::Keyboard;
 use super::request::Status;
 use super::running::{Parts, run};
 use super::updates::Updates;
@@ -47,7 +48,7 @@ pub async fn serve() -> anyhow::Result<()> {
     .await?;
     tracing::info!(port = hub.port(), "ready for phones");
     let (changes, changed) = watch::channel(Status::default());
-    let alerting = bus.clone();
+    let (alerting, keys) = (bus.clone(), bus.clone());
     tokio::spawn({
         let shown = tray::show(bus.clone(), changed.clone(), requests);
         async move {
@@ -68,6 +69,7 @@ pub async fn serve() -> anyhow::Result<()> {
         signal(SignalKind::interrupt())?,
     );
     let updates = Updates::start(storage.clone(), alerts.clone(), temoto_update::look);
+    let keyboard = Keyboard::start(async move { Ok(keys) }, storage.clone());
     let websites = Websites::start(storage.website_icons(), favicon::load);
     let parts = Parts {
         storage,
@@ -84,6 +86,7 @@ pub async fn serve() -> anyhow::Result<()> {
         alerts,
         updates,
         websites,
+        keyboard,
     };
     run(parts, async move {
         tokio::select! {
