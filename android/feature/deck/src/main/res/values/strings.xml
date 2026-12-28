@@ -21,6 +21,10 @@
     <string name="deck_confirm_named">Run “%1$s”?</string>
     <string name="deck_run">Run</string>
     <string name="deck_cancel">Cancel</string>
+    <string name="deck_ring">Ring while Temoto is closed?</string>
+    <string name="deck_ring_hint">Your countdowns then ring on time while you use another app, and while the phone sleeps. Android asks you to allow notifications and alarms for this.</string>
+    <string name="deck_ring_allow">Allow</string>
+    <string name="deck_ring_not_now">Not now</string>
     <string name="deck_time_hours">Hours</string>
     <string name="deck_time_minutes">Minutes</string>
     <string name="deck_time_seconds">Seconds</string>

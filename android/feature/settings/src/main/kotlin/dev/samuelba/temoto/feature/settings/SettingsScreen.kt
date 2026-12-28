@@ -42,9 +42,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.TemotoTheme
+import dev.samuelba.temoto.core.designsystem.rememberAskToRing
+import dev.samuelba.temoto.core.domain.Bell.Readiness
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.isNewerVersionThan
 import dev.samuelba.temoto.core.designsystem.R as Design
@@ -58,7 +61,11 @@ fun SettingsRoute(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    SettingsScreen(state, version, viewModel::onEvent, onClose, onPair, onGetApp)
+    LifecycleResumeEffect(Unit) {
+        viewModel.onEvent(SettingsEvent.Shown)
+        onPauseOrDispose {}
+    }
+    SettingsScreen(state, version, viewModel::onEvent, onClose, onPair, onGetApp, rememberAskToRing())
 }
 
 @Composable
@@ -69,6 +76,7 @@ internal fun SettingsScreen(
     onClose: () -> Unit,
     onPair: () -> Unit,
     onGetApp: () -> Unit,
+    onAskToRing: () -> Unit = {},
 ) = TemotoTheme {
     val palette = LocalPalette.current
     Box(Modifier.fillMaxSize().background(palette.background).safeDrawingPadding(), Alignment.TopCenter) {
@@ -127,11 +135,18 @@ internal fun SettingsScreen(
                     Line(stringResource(R.string.settings_dim), hint = stringResource(R.string.settings_dim_hint))
                     DimChoice(state.settings.dimAfter) { onEvent(SettingsEvent.DimAfterChanged(it)) }
                 }
-                Choice(
-                    stringResource(R.string.settings_sound),
-                    stringResource(R.string.settings_sound_hint),
-                    state.settings.countdownSound,
-                ) { onEvent(SettingsEvent.CountdownSoundChanged(it)) }
+                Choice(stringResource(R.string.settings_sound), null, state.settings.countdownSound) {
+                    onEvent(SettingsEvent.CountdownSoundChanged(it))
+                }
+                when (state.readiness) {
+                    Readiness.MUTED -> R.string.settings_ring to R.string.settings_ring_hint
+                    Readiness.LATE -> R.string.settings_ring_exact to R.string.settings_ring_exact_hint
+                    Readiness.READY -> null
+                }?.let { (title, hint) ->
+                    Line(stringResource(title), Modifier.clickable(onClick = onAskToRing), stringResource(hint)) {
+                        Icon(painterResource(Design.drawable.ic_chevron_right), null, Modifier.size(20.dp), palette.muted)
+                    }
+                }
             }
             Text(
                 stringResource(R.string.settings_edit_hint),

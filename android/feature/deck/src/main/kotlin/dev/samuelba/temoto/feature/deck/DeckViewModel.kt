@@ -5,15 +5,17 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.samuelba.temoto.core.domain.Alarm
 import dev.samuelba.temoto.core.domain.BatteryRepository
+import dev.samuelba.temoto.core.domain.Bell
 import dev.samuelba.temoto.core.domain.Clock
+import dev.samuelba.temoto.core.domain.Countdowns
 import dev.samuelba.temoto.core.domain.DeckRepository
+import dev.samuelba.temoto.core.domain.Presence
 import dev.samuelba.temoto.core.domain.SettingsRepository
 import dev.samuelba.temoto.core.domain.TimerRepository
 import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
-import dev.samuelba.temoto.core.model.CountdownEnd
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.PageId
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -52,7 +55,10 @@ class DeckViewModel @Inject constructor(
     private val timers: TimerRepository,
     private val alarm: Alarm,
     private val clock: Clock,
-    settings: SettingsRepository,
+    private val countdowns: Countdowns,
+    private val bell: Bell,
+    private val presence: Presence,
+    private val settings: SettingsRepository,
     battery: BatteryRepository,
 ) : ViewModel() {
 
@@ -65,13 +71,12 @@ class DeckViewModel @Inject constructor(
     /** The pages that the desktop wants to be shown, each once. */
     val turns: Flow<PageId> = deck.turns
 
-    private val layout = combine(deck.layout, timers.times) { layout, times -> layout?.with(times) }
     private val decoder = PictureDecoder()
     private var page: PageId? = null
 
     init {
         deck.status.into { copy(status = it) }
-        layout.into { copy(layout = it) }
+        countdowns.layout.into { copy(layout = it) }
         deck.states.into { copy(states = it) }
         deck.pictures.map(decoder::decode).flowOn(Dispatchers.Default).into { copy(pictures = it) }
         deck.isLocked.into { copy(isLocked = it) }
@@ -80,7 +85,9 @@ class DeckViewModel @Inject constructor(
         battery.battery.into { copy(battery = it) }
         viewModelScope.launch { whileShown { deck.stayConnected() } }
         viewModelScope.launch { whileShown { keepHistory() } }
+        viewModelScope.launch { followCountdowns() }
         viewModelScope.launch { watchCountdowns() }
+        viewModelScope.launch { presence.isInFront.collect { if (it) bell.hush() } }
         viewModelScope.launch { forgetLapsedTimes() }
     }
 
@@ -103,6 +110,10 @@ class DeckViewModel @Inject constructor(
             }
             is DeckEvent.TimeAsked -> _state.update { it.copy(timing = event.component.id) }
             is DeckEvent.TimeChosen -> chooseTime(event.seconds)
+            DeckEvent.AskedToRing -> {
+                _state.update { it.copy(isAskingToRing = false) }
+                viewModelScope.launch { settings.update { it.copy(wasAskedToRing = true) } }
+            }
             DeckEvent.Dismissed -> _state.update { it.copy(confirming = null, timing = null) }
         }
     }
@@ -127,6 +138,9 @@ class DeckViewModel @Inject constructor(
         timers.update(component.id) { run ->
             val hasEnded = run != null && total != null && run.elapsed(now) >= total
             if (hasEnded) null else (run ?: Run(startedAt = null)).toggled(now)
+        }
+        if (total != null && !_state.value.settings.wasAskedToRing && bell.readiness() != Bell.Readiness.READY) {
+            _state.update { it.copy(isAskingToRing = true) }
         }
     }
 
@@ -186,32 +200,28 @@ class DeckViewModel @Inject constructor(
         else -> null
     }
 
-    /** Rings from the end of a countdown until it is touched, or for a while, and lets the desktop know of it. */
+    private suspend fun followCountdowns() = countdowns.ends.filterNotNull().collect { ends ->
+        deck.follow(ends)
+        bell.plan(ends)
+    }
+
+    /** Rings from the end of a countdown until it is touched, or for a while. Otherwise [bell] does. */
     private suspend fun watchCountdowns() {
-        val countdowns = layout.map { layout ->
-            layout?.pages?.flatMap { it.components }?.mapNotNull { placed ->
-                (placed.control as? Control.Countdown)?.let { placed.id to it }
-            }?.toMap()
-        }.distinctUntilChanged()
-        val ends = combine(countdowns, timers.runs) { all, runs ->
-            all?.mapNotNull { (id, countdown) ->
-                runs[id]?.endsAt(countdown.millis)?.let { id to CountdownEnd(it, countdown.seconds) }
-            }?.toMap()
-        }.distinctUntilChanged()
-        ends.collectLatest { byComponent ->
-            byComponent?.let(deck::follow)
-            val at = byComponent.orEmpty().values.map { it.at }
-            try {
-                while (true) {
-                    val now = clock.now()
-                    if (at.any { now - it in 0 until RINGS_FOR }) ring() else silence()
-                    val next = at.flatMap { listOf(it, it + RINGS_FOR) }.filter { it > now }.minOrNull()
-                    if (next == null) awaitCancellation() else delay(next - now)
+        val ends = countdowns.ends.map { ends -> ends.orEmpty().values.map { it.at } }
+        combine(ends, presence.isInFront) { at, isInFront -> at.takeIf { isInFront }.orEmpty() }
+            .distinctUntilChanged()
+            .collectLatest { at ->
+                try {
+                    while (true) {
+                        val now = clock.now()
+                        if (at.any { now - it in 0 until RINGS_FOR }) ring() else silence()
+                        val next = at.flatMap { listOf(it, it + RINGS_FOR) }.filter { it > now }.minOrNull()
+                        if (next == null) awaitCancellation() else delay(next - now)
+                    }
+                } finally {
+                    silence()
                 }
-            } finally {
-                silence()
             }
-        }
     }
 
     private fun ring() {

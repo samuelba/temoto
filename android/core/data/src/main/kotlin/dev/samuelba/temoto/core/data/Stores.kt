@@ -32,9 +32,9 @@ private fun <T> DataStore<Preferences>.read(value: (Preferences) -> T): Flow<T> 
     .map(value)
     .distinctUntilChanged()
 
-private val StoredJson = Json { ignoreUnknownKeys = true }
+internal val StoredJson = Json { ignoreUnknownKeys = true }
 
-private inline fun <reified T> String.stored(): T? = try {
+internal inline fun <reified T> String.stored(): T? = try {
     StoredJson.decodeFromString<T>(this)
 } catch (_: SerializationException) {
     null
@@ -51,6 +51,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
             preferences[KEEP_SCREEN_ON] = now.keepScreenOn
             preferences[DIM_AFTER] = now.dimAfter.name
             preferences[COUNTDOWN_SOUND] = now.countdownSound
+            preferences[WAS_ASKED_TO_RING] = now.wasAskedToRing
         }
     }
 
@@ -61,6 +62,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
             keepScreenOn = this[KEEP_SCREEN_ON] ?: usual.keepScreenOn,
             dimAfter = DimAfter.entries.find { it.name == this[DIM_AFTER] } ?: usual.dimAfter,
             countdownSound = this[COUNTDOWN_SOUND] ?: usual.countdownSound,
+            wasAskedToRing = this[WAS_ASKED_TO_RING] ?: usual.wasAskedToRing,
         )
     }
 
@@ -69,6 +71,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val DIM_AFTER = stringPreferencesKey("dim_after")
         val COUNTDOWN_SOUND = booleanPreferencesKey("countdown_sound")
+        val WAS_ASKED_TO_RING = booleanPreferencesKey("was_asked_to_ring")
     }
 }
 

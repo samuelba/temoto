@@ -2,9 +2,11 @@ package dev.samuelba.temoto.core.testing
 
 import dev.samuelba.temoto.core.domain.Alarm
 import dev.samuelba.temoto.core.domain.BatteryRepository
+import dev.samuelba.temoto.core.domain.Bell
 import dev.samuelba.temoto.core.domain.DeckRepository
 import dev.samuelba.temoto.core.domain.DesktopRepository
 import dev.samuelba.temoto.core.domain.PairingRepository
+import dev.samuelba.temoto.core.domain.Presence
 import dev.samuelba.temoto.core.domain.SettingsRepository
 import dev.samuelba.temoto.core.domain.TimerRepository
 import dev.samuelba.temoto.core.model.Battery
@@ -114,6 +116,27 @@ class FakeAlarm : Alarm {
     override fun stop() {
         isRinging = false
     }
+}
+
+class FakePresence(isInFront: Boolean = true) : Presence {
+    override val isInFront = MutableStateFlow(isInFront)
+}
+
+class FakeBell(var readiness: Bell.Readiness = Bell.Readiness.READY) : Bell {
+    var planned = emptyMap<ComponentId, CountdownEnd>()
+        private set
+    var hushes = 0
+        private set
+
+    override suspend fun plan(ends: Map<ComponentId, CountdownEnd>) {
+        planned = ends
+    }
+
+    override fun hush() {
+        hushes++
+    }
+
+    override fun readiness() = readiness
 }
 
 class FakePairingRepository : PairingRepository {

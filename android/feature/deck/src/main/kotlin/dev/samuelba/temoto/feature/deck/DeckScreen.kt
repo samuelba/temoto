@@ -57,6 +57,7 @@ import dev.samuelba.temoto.core.designsystem.AskForNetwork
 import dev.samuelba.temoto.core.designsystem.LocalFeel
 import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.TemotoTheme
+import dev.samuelba.temoto.core.designsystem.rememberAskToRing
 import dev.samuelba.temoto.core.designsystem.rememberFeel
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.Layout
@@ -128,12 +129,15 @@ internal fun DeckScreen(
     }
     TemotoTheme(isLight = layout.isLight, accent = layout.accent?.toColor()) {
         val dimAfter = if (state.settings.keepScreenOn) state.settings.dimAfter else DimAfter.NEVER
-        val isNeeded = state.isRinging || state.confirming != null || state.timed != null
+        val isNeeded = state.isRinging || state.confirming != null || state.timed != null || state.isAskingToRing
         Dimming(dimAfter, isNeeded, onDimmed) {
             Deck(state, layout, turns, onEvent, onPair, onGetApp, onSettings)
         }
         state.confirming?.let { ConfirmDialog(it, onEvent) }
         state.timed?.let { key(it.control) { TimeDialog(it, onEvent) } }
+        // Out here, because the answer comes after the dialog is gone.
+        val askToRing = rememberAskToRing()
+        if (state.isAskingToRing) RingDialog(askToRing, onEvent)
     }
 }
 
@@ -360,5 +364,22 @@ private fun ConfirmDialog(button: Placed, onEvent: (DeckEvent) -> Unit) {
         title = {
             Text(if (label == null) stringResource(R.string.deck_confirm) else stringResource(R.string.deck_confirm_named, label))
         },
+    )
+}
+
+@Composable
+private fun RingDialog(ask: () -> Unit, onEvent: (DeckEvent) -> Unit) {
+    val answer = { onEvent(DeckEvent.AskedToRing) }
+    AlertDialog(
+        onDismissRequest = answer,
+        confirmButton = {
+            TextButton({
+                ask()
+                answer()
+            }) { Text(stringResource(R.string.deck_ring_allow)) }
+        },
+        dismissButton = { TextButton(answer) { Text(stringResource(R.string.deck_ring_not_now)) } },
+        title = { Text(stringResource(R.string.deck_ring)) },
+        text = { Text(stringResource(R.string.deck_ring_hint)) },
     )
 }

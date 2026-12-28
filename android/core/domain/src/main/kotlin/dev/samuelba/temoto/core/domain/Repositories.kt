@@ -3,10 +3,12 @@ package dev.samuelba.temoto.core.domain
 import dev.samuelba.temoto.core.model.Battery
 import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ComponentId
+import dev.samuelba.temoto.core.model.CountdownEnd
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.core.model.Settings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 interface DesktopRepository {
     val desktop: Flow<PairedDesktop?>
@@ -43,6 +45,32 @@ interface BatteryRepository {
 interface Alarm {
     fun start(withSound: Boolean, withVibration: Boolean)
     fun stop()
+}
+
+/** Whether the user sees the app. */
+interface Presence {
+    val isInFront: StateFlow<Boolean>
+}
+
+/** Says that countdowns have ended while the app is not in front, and also after it was closed. */
+interface Bell {
+    /** Rings at these ends, and at no others that it was told of before. */
+    suspend fun plan(ends: Map<ComponentId, CountdownEnd>)
+
+    /** Stops, as the app says it by itself. */
+    fun hush()
+
+    /** What the user allows by now. */
+    fun readiness(): Readiness
+
+    enum class Readiness {
+        /** Nothing is allowed, so nothing rings. */
+        MUTED,
+
+        /** It may ring some minutes late, as the phone decides when. */
+        LATE,
+        READY,
+    }
 }
 
 fun interface Clock {

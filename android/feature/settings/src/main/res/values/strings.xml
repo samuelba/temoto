@@ -23,7 +23,10 @@
     <string name="settings_dim_minutes">%1$d min</string>
     <string name="settings_dim_never">Never</string>
     <string name="settings_sound">Sound when a countdown ends</string>
-    <string name="settings_sound_hint">Only while Temoto is open</string>
+    <string name="settings_ring">Ring while Temoto is closed</string>
+    <string name="settings_ring_hint">Countdowns only ring while it is open, until you allow notifications.</string>
+    <string name="settings_ring_exact">Ring on time while Temoto is closed</string>
+    <string name="settings_ring_exact_hint">Countdowns may ring some minutes late, until you allow alarms.</string>
     <string name="settings_edit_hint">Pages and components are arranged in Temoto on your computer.</string>
     <string name="settings_version">Temoto %1$s</string>
 </resources>

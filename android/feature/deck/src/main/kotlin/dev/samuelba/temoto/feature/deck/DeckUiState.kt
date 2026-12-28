@@ -37,6 +37,8 @@ data class DeckUiState(
     val confirming: Placed? = null,
     /** The countdown that is being given another time. */
     val timing: ComponentId? = null,
+    /** Whether to ask if countdowns may also ring while the app is closed. */
+    val isAskingToRing: Boolean = false,
 ) {
     val isConnected get() = status is LinkStatus.Connected
 
@@ -59,6 +61,9 @@ sealed interface DeckEvent {
     /** Asks for another time for a countdown that does not run. */
     data class TimeAsked(val component: Placed) : DeckEvent
     data class TimeChosen(val seconds: Long) : DeckEvent
+
+    /** The user has said whether countdowns may ring while the app is closed. */
+    data object AskedToRing : DeckEvent
     data object Confirmed : DeckEvent
     data object Dismissed : DeckEvent
 }

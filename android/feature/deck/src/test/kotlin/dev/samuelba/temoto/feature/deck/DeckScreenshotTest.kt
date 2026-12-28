@@ -467,6 +467,13 @@ class DeckScreenshotTest {
     }
 
     @Test
+    fun `asks to ring`() {
+        shoot("phone_ring", state(layout(*home)).copy(isAskingToRing = true))
+        compose.onNodeWithText("Not now").performClick()
+        assertEquals(DeckEvent.AskedToRing, events.last())
+    }
+
+    @Test
     fun `the touch that wakes up the deck does nothing else`() {
         var isDim = false
         shootAfter("phone_dim", minutes = 5) { isDim = it }

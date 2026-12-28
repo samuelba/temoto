@@ -1,9 +1,11 @@
 package dev.samuelba.temoto.feature.settings
 
 import app.cash.turbine.test
+import dev.samuelba.temoto.core.domain.Bell
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Settings
+import dev.samuelba.temoto.core.testing.FakeBell
 import dev.samuelba.temoto.core.testing.FakeDesktopRepository
 import dev.samuelba.temoto.core.testing.FakePairingRepository
 import dev.samuelba.temoto.core.testing.FakeSettingsRepository
@@ -22,9 +24,10 @@ class SettingsViewModelTest {
 
     private val settings = FakeSettingsRepository()
     private val pairing = FakePairingRepository()
+    private val bell = FakeBell(Bell.Readiness.MUTED)
     private val model by lazy {
         val desktops = FakeDesktopRepository(PairedDesktop("ab", "Workshop", emptyList(), "0.2.0"))
-        SettingsViewModel(settings, pairing, desktops)
+        SettingsViewModel(settings, pairing, bell, desktops)
     }
 
     @Test
@@ -37,6 +40,16 @@ class SettingsViewModelTest {
             haptics = false, keepScreenOn = false, dimAfter = DimAfter.ONE_MINUTE, countdownSound = false,
         )
         assertEquals(changed, settings.settings.value)
+    }
+
+    @Test
+    fun `looks again at what is allowed`() = runTest {
+        model.state.test {
+            assertEquals(Bell.Readiness.MUTED, expectMostRecentItem().readiness)
+            bell.readiness = Bell.Readiness.LATE
+            model.onEvent(SettingsEvent.Shown)
+            assertEquals(Bell.Readiness.LATE, awaitItem().readiness)
+        }
     }
 
     @Test

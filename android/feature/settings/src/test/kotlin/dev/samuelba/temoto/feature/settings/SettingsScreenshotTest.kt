@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import dev.samuelba.temoto.core.domain.Bell.Readiness
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.Settings
 import org.junit.Assert.assertEquals
@@ -29,10 +30,11 @@ class SettingsScreenshotTest {
 
     private val events = mutableListOf<SettingsEvent>()
     private var gets = 0
+    private var asks = 0
 
-    private fun shoot(name: String, desktop: String? = "Workshop", version: String? = "0.1.0", settings: Settings = Settings()) {
-        val state = SettingsUiState(settings, desktop, version)
-        compose.setContent { SettingsScreen(state, "0.1.0", events::add, {}, {}, { gets++ }) }
+    private fun shoot(name: String, desktop: String? = "Workshop", version: String? = "0.1.0", settings: Settings = Settings(), readiness: Readiness = Readiness.READY) {
+        val state = SettingsUiState(settings, desktop, version, readiness = readiness)
+        compose.setContent { SettingsScreen(state, "0.1.0", events::add, {}, {}, { gets++ }, { asks++ }) }
         val directory = File("build/screenshots").apply { mkdirs() }
         val picture = compose.onRoot().captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -63,6 +65,13 @@ class SettingsScreenshotTest {
         shoot("settings_dim")
         compose.onNodeWithText("15 min").performClick()
         assertEquals(listOf(SettingsEvent.DimAfterChanged(DimAfter.FIFTEEN_MINUTES)), events)
+    }
+
+    @Test
+    fun `says what countdowns need to ring`() {
+        shoot("settings_late", readiness = Readiness.LATE)
+        compose.onNodeWithText("Ring on time while Temoto is closed").performClick()
+        assertEquals(1, asks)
     }
 
     @Test

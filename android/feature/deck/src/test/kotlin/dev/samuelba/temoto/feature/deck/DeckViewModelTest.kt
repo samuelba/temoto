@@ -2,7 +2,9 @@ package dev.samuelba.temoto.feature.deck
 
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
+import dev.samuelba.temoto.core.domain.Bell
 import dev.samuelba.temoto.core.domain.Clock
+import dev.samuelba.temoto.core.domain.Countdowns
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.CountdownEnd
@@ -10,12 +12,16 @@ import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
+import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.core.testing.FakeAlarm
 import dev.samuelba.temoto.core.testing.FakeBatteryRepository
+import dev.samuelba.temoto.core.testing.FakeBell
 import dev.samuelba.temoto.core.testing.FakeDeckRepository
+import dev.samuelba.temoto.core.testing.FakeDesktopRepository
+import dev.samuelba.temoto.core.testing.FakePresence
 import dev.samuelba.temoto.core.testing.FakeSettingsRepository
 import dev.samuelba.temoto.core.testing.FakeTimerRepository
 import dev.samuelba.temoto.core.testing.MainDispatcherRule
@@ -47,9 +53,14 @@ class DeckViewModelTest {
     private val deck = FakeDeckRepository(layout(command, app, countdown, graph))
     private val timers = FakeTimerRepository()
     private val alarm = FakeAlarm()
+    private val bell = FakeBell()
+    private val presence = FakePresence()
+    private val desktops = FakeDesktopRepository(PairedDesktop("ab", "Workshop", emptyList()))
+    private val settings = FakeSettingsRepository(Settings())
 
     private fun TestScope.viewModel() = DeckViewModel(
-        deck, timers, alarm, Clock { currentTime }, FakeSettingsRepository(Settings()), FakeBatteryRepository(),
+        deck, timers, alarm, Clock { currentTime }, Countdowns(deck, timers, desktops), bell, presence, settings,
+        FakeBatteryRepository(),
     )
 
     private fun test(check: suspend TestScope.(DeckViewModel) -> Unit) = runTest(main.dispatcher) {
@@ -153,6 +164,41 @@ class DeckViewModelTest {
         assertFalse(viewModel.state.value.isRinging)
         viewModel.onEvent(DeckEvent.TimerReset(countdown))
         assertTrue(timers.runs.value.isEmpty())
+    }
+
+    @Test
+    fun `the bell rings while the app is not in front`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertEquals(mapOf(countdown.id to CountdownEnd(10_000, seconds = 10)), bell.planned)
+        presence.isInFront.value = false
+        val hushes = bell.hushes
+        advanceTimeBy(15_000)
+        assertFalse("the bell does", alarm.isRinging)
+        presence.isInFront.value = true
+        runCurrent()
+        assertTrue("somebody came to look", alarm.isRinging)
+        assertEquals(hushes + 1, bell.hushes)
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertTrue(bell.planned.isEmpty())
+    }
+
+    @Test
+    fun `asks once whether countdowns may ring`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertFalse("they may already", viewModel.state.value.isAskingToRing)
+        bell.readiness = Bell.Readiness.LATE
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertTrue(viewModel.state.value.isAskingToRing)
+        viewModel.onEvent(DeckEvent.AskedToRing)
+        runCurrent()
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertFalse(viewModel.state.value.isAskingToRing)
+        assertTrue(settings.settings.value.wasAskedToRing)
     }
 
     @Test

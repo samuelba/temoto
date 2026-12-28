@@ -5,6 +5,8 @@ data class Settings(
     val keepScreenOn: Boolean = true,
     val dimAfter: DimAfter = DimAfter.FIVE_MINUTES,
     val countdownSound: Boolean = true,
+    /** Whether the user was asked to let countdowns ring while the app is closed. That is done once. */
+    val wasAskedToRing: Boolean = false,
 )
 
 /** How long nobody touches the deck before it goes dark. Only matters while the screen is kept on. */

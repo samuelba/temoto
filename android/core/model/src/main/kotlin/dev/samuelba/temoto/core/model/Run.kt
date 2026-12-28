@@ -7,7 +7,7 @@ package dev.samuelba.temoto.core.model
 data class ChosenTime(val seconds: Long, val insteadOf: Long)
 
 /** When a countdown that runs for [seconds] in all is over, by the wall clock in milliseconds. */
-data class CountdownEnd(val at: Long, val seconds: Long)
+data class CountdownEnd(val at: Long, val seconds: Long, val label: String? = null)
 
 /** A countdown or stopwatch that was started. Times are in milliseconds, [startedAt] by the wall clock. */
 data class Run(val startedAt: Long?, val collected: Long = 0) {
