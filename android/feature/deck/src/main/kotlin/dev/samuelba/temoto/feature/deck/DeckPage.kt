@@ -126,7 +126,10 @@ private fun Component(
             MediaTile(face, media, media?.cover?.let(state.pictures::get), onGesture, online)
         }
         is Control.Page -> PageTile(face, control.page?.let { page -> { onGoTo(page) } }, modifier)
-        is Control.Button -> ActionTile(face, now as? ComponentState.Action, onTap, online)
+        is Control.Button -> {
+            val onHold = { onGesture(Gesture.Hold) }.takeIf { control.canHold }
+            ActionTile(face, now as? ComponentState.Action, onTap, onHold, online)
+        }
         is Control.Gauge ->
             GaugeTile(face, now as? ComponentState.Gauge, control.view, state.history[placed.id].orEmpty(), online)
         is Control.PhoneBattery -> {

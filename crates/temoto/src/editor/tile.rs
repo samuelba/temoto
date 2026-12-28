@@ -134,6 +134,7 @@ impl Face<'_> {
             | Kind::Website { .. }
             | Kind::Shortcut(_)
             | Kind::Text { .. }
+            | Kind::Sequence { .. }
             | Kind::Output { .. }
             | Kind::Page { .. } => self.tile(self.picture_and_text(self.label.clone(), None)),
             Kind::Media { .. } => media::media(self),

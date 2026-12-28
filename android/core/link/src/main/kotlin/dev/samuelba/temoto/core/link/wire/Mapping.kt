@@ -58,7 +58,7 @@ private fun WireControl.toModel(): Control = when (this) {
     is WireControl.Countdown -> Control.Countdown(seconds)
     is WireControl.Stopwatch -> Control.Stopwatch(withMillis = millis)
     is WireControl.Page -> Control.Page(page?.let(::PageId))
-    is WireControl.Button -> Control.Button(mustConfirm = confirm)
+    is WireControl.Button -> Control.Button(mustConfirm = confirm, canHold = hold == true)
     is WireControl.Gauge -> Control.Gauge(view.toModel())
     is WireControl.PhoneBattery -> Control.PhoneBattery(view.toModel())
     WireControl.Unknown -> Control.Unknown
@@ -95,6 +95,7 @@ internal fun Gesture.toWire(): WireGesture = when (this) {
     Gesture.Previous -> WireGesture.Previous
     Gesture.PlayPause -> WireGesture.PlayPause
     Gesture.Next -> WireGesture.Next
+    Gesture.Hold -> WireGesture.Hold
 }
 
 internal fun WireRefusal.toModel() = when (this) {

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::component::{Component, ComponentId, Kind, Rgb, Style};
 use crate::grid::{Area, Grid, GridError, Size};
 use crate::keys::{MAX_TYPED, Shortcut};
+use crate::steps::{MAX_STEPS, MAX_WAIT, Step, with_pages};
 use crate::temperature::TemperatureUnit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -102,6 +103,10 @@ pub enum DeckError {
     BadText,
     #[error("a component types at most {MAX_TYPED} characters")]
     LongText,
+    #[error("a press does at most {MAX_STEPS} things")]
+    TooManySteps,
+    #[error("a step waits for at most {} seconds", MAX_WAIT / 10)]
+    LongWait,
     #[error("the parts of the deck are numbered wrongly")]
     BadId,
 }
@@ -123,13 +128,28 @@ fn without_number(name: &str) -> &str {
         .map_or(name, |(base, _)| base)
 }
 
-fn check(kind: &Kind, style: &Style) -> Result<(), DeckError> {
-    style.label.as_deref().map_or(Ok(()), check_text)?;
-    match kind {
+fn check(component: &Component) -> Result<(), DeckError> {
+    let label = component.style.label.as_deref();
+    label.map_or(Ok(()), check_text)?;
+    [component.kind.steps(), &component.hold]
+        .into_iter()
+        .try_for_each(check_steps)?;
+    component.deeds().try_for_each(|kind| match kind {
         Kind::Shortcut(Shortcut { key: Some(key), .. }) => check_text(&key.name),
         Kind::Text { text, .. } if text.chars().count() > MAX_TYPED => Err(DeckError::LongText),
         _ => Ok(()),
+    })
+}
+
+fn check_steps(steps: &[Step]) -> Result<(), DeckError> {
+    if steps.len() > MAX_STEPS {
+        return Err(DeckError::TooManySteps);
     }
+    let is_long = |step: &Step| matches!(step, Step::Wait { tenths } if *tenths > MAX_WAIT);
+    if steps.iter().any(is_long) {
+        return Err(DeckError::LongWait);
+    }
+    Ok(())
 }
 
 impl Page {
@@ -294,15 +314,21 @@ impl Deck {
         kind: Kind,
         style: Style,
     ) -> Result<(Self, ComponentId), DeckError> {
-        check(&kind, &style)?;
         let mut deck = self.clone();
         let id = ComponentId(deck.take_id()?);
-        deck.library.push(Component { id, kind, style });
+        let component = Component {
+            id,
+            kind,
+            style,
+            hold: Vec::new(),
+        };
+        check(&component)?;
+        deck.library.push(component);
         Ok((deck, id))
     }
 
     pub fn update_component(&self, component: Component) -> Result<Self, DeckError> {
-        check(&component.kind, &component.style)?;
+        check(&component)?;
         let mut deck = self.clone();
         let slot = deck
             .library
@@ -394,10 +420,14 @@ impl Deck {
             .map(|id| Ok((id, deck.take_id()?)))
             .collect::<Result<_, DeckError>>()?;
         let new = |id: u32| ids.get(&id).copied().ok_or(DeckError::BadId);
+        let new_page = |page: PageId| new(page.0).ok().map(PageId);
         for component in &other.library {
             let kind = match &component.kind {
                 Kind::Page { page } => Kind::Page {
-                    page: page.and_then(|page| new(page.0).ok()).map(PageId),
+                    page: page.and_then(new_page),
+                },
+                Kind::Sequence { steps } => Kind::Sequence {
+                    steps: with_pages(steps, new_page),
                 },
                 kind => kind.clone(),
             };
@@ -405,6 +435,7 @@ impl Deck {
                 id: ComponentId(new(component.id.0)?),
                 kind,
                 style: component.style.clone(),
+                hold: with_pages(&component.hold, new_page),
             });
         }
         for profile in &other.profiles {
@@ -629,9 +660,7 @@ impl Deck {
         if self.profiles.is_empty() {
             return Err(DeckError::LastProfile);
         }
-        self.library
-            .iter()
-            .try_for_each(|component| check(&component.kind, &component.style))?;
+        self.library.iter().try_for_each(check)?;
         self.profiles
             .iter()
             .try_for_each(|profile| self.validate_profile(profile))

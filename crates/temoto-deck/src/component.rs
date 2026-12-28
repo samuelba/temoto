@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::deck::PageId;
 use crate::grid::Size;
 use crate::keys::Shortcut;
+use crate::steps::Step;
 use crate::temperature::TemperatureUnit;
 
 /// Names a component for as long as it exists; never used again after it is deleted.
@@ -22,6 +23,9 @@ pub struct Component {
     pub kind: Kind,
     #[serde(default)]
     pub style: Style,
+    /// What a long press does. Only for buttons.
+    #[serde(default)]
+    pub hold: Vec<Step>,
 }
 
 /// What a component does. Only the desktop knows these; a phone learns how to draw a component,
@@ -89,6 +93,10 @@ pub enum Kind {
         /// Whether to press Enter after it.
         #[serde(default)]
         enter: bool,
+    },
+    /// Does several things one after the other, until one fails.
+    Sequence {
+        steps: Vec<Step>,
     },
     System {
         metric: Metric,

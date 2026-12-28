@@ -108,7 +108,7 @@ class DeckViewModel @Inject constructor(
     }
 
     private fun touch(component: Placed, gesture: Gesture) {
-        val mustConfirm = (component.control as? Control.Button)?.mustConfirm == true
+        val mustConfirm = gesture == Gesture.Tap && (component.control as? Control.Button)?.mustConfirm == true
         if (mustConfirm && _state.value.takes(component.control)) {
             _state.update { it.copy(confirming = component) }
         } else {

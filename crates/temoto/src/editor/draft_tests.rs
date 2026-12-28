@@ -1,3 +1,5 @@
+use temoto_deck::{Shell, Step};
+
 use super::*;
 use crate::starter;
 
@@ -138,6 +140,40 @@ fn a_reloaded_deck_shows_the_same_page() {
         .delete_page(draft.profile().id, second)
         .unwrap();
     assert_ne!(draft.reloaded(without).unwrap().page().id, second);
+}
+
+#[test]
+fn a_duplicate_keeps_what_a_long_press_does() {
+    let mut draft = empty();
+    draft
+        .edit(Edit::Create(Kind::App { id: "a".into() }, None))
+        .unwrap();
+    let app = draft.selected().unwrap().clone();
+    let holding = Component {
+        hold: vec![Step::Mute],
+        ..app.clone()
+    };
+    draft.edit(Edit::Change(holding, None)).unwrap();
+    draft.edit(Edit::Duplicate(app.id)).unwrap();
+    let copy = draft.selected().unwrap();
+    assert_ne!(copy.id, app.id);
+    assert_eq!(copy.hold, [Step::Mute]);
+}
+
+#[test]
+fn an_import_also_tells_of_what_is_in_steps() {
+    let mut draft = empty();
+    let run = Step::Command {
+        script: "true".into(),
+        shell: Shell::Plain,
+    };
+    let steps = vec![run.clone(), run];
+    draft
+        .edit(Edit::Create(Kind::Sequence { steps }, None))
+        .unwrap();
+    let told = draft.edit(Edit::Import(Box::new(draft.deck().clone())));
+    let text = "Profile imported. Check its 2 commands before you use them.";
+    assert_eq!(told, Ok(Some(Note::Imported(text.to_owned()))));
 }
 
 #[test]

@@ -36,6 +36,7 @@ fn from_phone() -> Vec<FromPhone> {
         touched(2, Gesture::Previous),
         touched(2, Gesture::PlayPause),
         touched(2, Gesture::Next),
+        touched(3, Gesture::Hold),
         FromPhone::WantBlobs {
             ids: [Hex([0xab; 16])].into(),
         },
@@ -146,7 +147,14 @@ fn controls() -> Vec<Control> {
         Control::Stopwatch { millis: true },
         Control::Page { page: Some(101) },
         Control::Page { page: None },
-        Control::Button { confirm: true },
+        Control::Button {
+            confirm: true,
+            hold: false,
+        },
+        Control::Button {
+            confirm: false,
+            hold: true,
+        },
         Control::Gauge { view: View::Value },
         Control::Gauge { view: View::Bar },
         Control::Gauge { view: View::Graph },

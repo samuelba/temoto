@@ -12,7 +12,7 @@ use crate::editor::app::{App, Message};
 use crate::editor::draft::{Draft, Field};
 use crate::editor::style;
 
-const SHELLS: [(Shell, &str, &str); 3] = [
+pub(super) const SHELLS: [(Shell, &str, &str); 3] = [
     (
         Shell::Plain,
         "Plain",
@@ -213,7 +213,7 @@ impl App {
         let phone = self.status.phones.iter().find(|phone| {
             phone.connected.is_some() && phone.profile == profile && !phone.knows.contains(feature)
         })?;
-        let text = format!("The app on {} is too old to show this.", phone.name);
+        let text = format!("The app on {} is too old for this.", phone.name);
         Some(style::note(text, self.palette))
     }
 }

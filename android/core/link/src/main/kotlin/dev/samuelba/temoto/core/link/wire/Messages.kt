@@ -22,7 +22,7 @@ internal val WireJson = Json {
 }
 
 /** What this app can do beyond the first version of the protocol. A newer desktop asks for no more than that. */
-internal val KNOWS = setOf("on", "text", "turn")
+internal val KNOWS = setOf("hold", "on", "text", "turn")
 
 @Serializable
 internal sealed interface FromPhone {
@@ -104,6 +104,10 @@ internal sealed interface WireGesture {
     @Serializable
     @SerialName("next")
     data object Next : WireGesture
+
+    @Serializable
+    @SerialName("hold")
+    data object Hold : WireGesture
 }
 
 @Serializable
@@ -222,7 +226,7 @@ internal sealed interface WireControl {
 
     @Serializable
     @SerialName("button")
-    data class Button(val confirm: Boolean) : WireControl
+    data class Button(val confirm: Boolean, val hold: Boolean? = null) : WireControl
 
     @Serializable
     @SerialName("gauge")

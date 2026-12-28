@@ -2,6 +2,7 @@
 //! right.
 
 mod command;
+mod goals;
 mod inspector;
 mod keys;
 mod library;
@@ -9,6 +10,7 @@ mod phone;
 pub mod pickers;
 mod settings;
 mod sound;
+mod steps;
 mod trying;
 
 use iced::widget::{Space, button, center, column, container, mouse_area, opaque, pin, row, text};

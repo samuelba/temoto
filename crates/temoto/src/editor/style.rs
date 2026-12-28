@@ -68,7 +68,6 @@ pub fn boxed(fill: Color, border: Color, corner: f32) -> impl Fn(&Theme) -> cont
     }
 }
 
-/// A dialog floating over a dimmed window.
 /// A line above the deck.
 pub fn banner<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
@@ -85,6 +84,7 @@ pub fn banner<'a, Message: 'a>(
         .into()
 }
 
+/// A dialog floating over a dimmed window.
 pub fn dialog(palette: Palette) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         text_color: Some(palette.text),

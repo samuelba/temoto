@@ -75,6 +75,13 @@ class DeckViewModelTest {
     }
 
     @Test
+    fun `a long press is not asked about`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.Touched(command, Gesture.Hold))
+        assertNull(viewModel.state.value.confirming)
+        assertEquals(listOf(command.id to Gesture.Hold), deck.touches)
+    }
+
+    @Test
     fun `asks before it runs what must be confirmed`() = test { viewModel ->
         viewModel.onEvent(DeckEvent.Touched(app, Gesture.Tap))
         viewModel.onEvent(DeckEvent.Touched(command, Gesture.Tap))

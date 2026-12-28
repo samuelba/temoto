@@ -1,6 +1,7 @@
 //! Turning the pages of connected phones from the computer.
 
 use temoto_deck::{PageId, Profile};
+use temoto_link::hub::ConnectionId;
 use temoto_protocol::FromDesktop;
 
 use super::{Connected, Service, profile};
@@ -22,25 +23,43 @@ impl Service {
                 None => "no phone is connected".to_owned(),
             });
         }
-        let pages: Vec<(&Connected, PageId)> = connected
-            .into_iter()
-            .filter_map(|connected| {
-                let profile = profile(&self.deck, &self.devices, connected.phone.fingerprint);
-                Some((connected, called(profile, page)?))
+        let pages = connected.into_iter().filter_map(|connected| {
+            let profile = profile(&self.deck, &self.devices, connected.phone.fingerprint);
+            Some((connected, called(profile, page)?))
+        });
+        turned(pages).unwrap_or_else(|| Err(format!("no connected phone has a page called {page}")))
+    }
+
+    /// Turns the phone that asks for it, or all that have the page.
+    pub(super) fn turn_to(&self, page: PageId, phone: Option<ConnectionId>) -> Result<(), String> {
+        let asking = self
+            .phones
+            .iter()
+            .filter(|(connection, _)| phone.is_none_or(|phone| phone == **connection));
+        let having: Vec<&Connected> = asking
+            .map(|(_, connected)| connected)
+            .filter(|connected| {
+                let phone = connected.phone.fingerprint;
+                let profile = profile(&self.deck, &self.devices, phone);
+                profile.page(page).is_some()
             })
             .collect();
-        if pages.is_empty() {
-            return Err(format!("no connected phone has a page called {page}"));
-        }
-        let turned = pages.iter().filter(|(phone, page)| phone.turn_to(*page));
-        if turned.count() == 0 {
-            return Err(format!(
-                "the app on {} is too old for this",
-                pages[0].0.phone.name
-            ));
-        }
-        Ok(())
+        turned(having.into_iter().map(|connected| (connected, page)))
+            .unwrap_or_else(|| Err("no connected phone has that page".to_owned()))
     }
+}
+
+/// Nothing if there is nothing to turn.
+fn turned<'a>(pages: impl Iterator<Item = (&'a Connected, PageId)>) -> Option<Result<(), String>> {
+    let turned: Vec<(&Connected, bool)> = pages
+        .map(|(connected, page)| (connected, connected.turn_to(page)))
+        .collect();
+    let (first, _) = turned.first()?;
+    if turned.iter().any(|(_, is_turned)| *is_turned) {
+        return Some(Ok(()));
+    }
+    let name = &first.phone.name;
+    Some(Err(format!("the app on {name} is too old for this")))
 }
 
 impl Connected {

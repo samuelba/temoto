@@ -5,11 +5,12 @@ use iced::advanced::widget::operate;
 use iced::advanced::widget::operation::focusable::unfocus;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::operation::{self, AbsoluteOffset};
-use temoto_deck::{Component, ComponentId, IconSource, Kind, Style};
+use temoto_deck::{Component, ComponentId, IconSource, Step, Style};
 
 use super::app::{App, Chooser, Dialog, Link, Message, choose_file};
 use super::devices::{self, Devices};
 use super::draft::{Draft, Edit};
+use super::steps::Slot;
 use super::view::pickers;
 use crate::service::request::Status;
 
@@ -21,9 +22,9 @@ pub const DIALOG_LIST: &str = "dialog-list";
 const ROWS_ABOVE: usize = 4;
 
 impl Chooser {
-    fn new(of: ComponentId) -> Self {
+    fn new(of: impl Into<Slot>) -> Self {
         Self {
-            of,
+            of: of.into(),
             search: String::new(),
             at: 0,
         }
@@ -64,17 +65,16 @@ impl App {
                 let Some(Dialog::Apps(Chooser { of, .. })) = self.dialog.take() else {
                     return Task::none();
                 };
-                self.change_component(of, |component| Component {
-                    kind: Kind::App { id: app },
-                    ..component
+                self.change_component(of.component, |component| {
+                    of.filled(&component, Step::App { id: app })
                 })
             }
             Message::IconChosen(icon) => match self.dialog.take() {
-                Some(Dialog::Icons(Chooser { of, .. })) => self.set_icon(of, icon),
+                Some(Dialog::Icons(Chooser { of, .. })) => self.set_icon(of.component, icon),
                 _ => Task::none(),
             },
             Message::ChooseFile => match self.dialog.take() {
-                Some(Dialog::Icons(Chooser { of, .. })) => choose_file(of),
+                Some(Dialog::Icons(Chooser { of, .. })) => choose_file(of.component),
                 _ => Task::none(),
             },
             Message::FileChosen(of, Ok(Some(path))) => self.set_icon(of, IconSource::File(path)),

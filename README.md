@@ -106,6 +106,7 @@ are left alone.
 | **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first, and [show how things are](#showing-how-things-are), such as whether the light is on. |
 | **Shortcut** | Presses [keys](#shortcuts-and-text) on the computer, such as Ctrl + Shift + T or a media key. |
 | **Type text** | Types a text into the window in front, and Enter after it if you like. |
+| **Several steps** | Does [several things](#several-steps-and-long-presses) with one press. |
 | **Go to page** | Turns to another page, without swiping. |
 | **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away: the phone remembers its deck. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
 | **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. Temperatures are in °C or °F, and can change the background once it gets warm. |
@@ -177,6 +178,19 @@ is kept by the place of its key, so it stays the same key when you change the la
 
 Texts are saved as you typed them, and whoever holds the phone can type them. Do not put passwords
 there.
+
+### Several steps and long presses
+
+**Several steps** does up to 20 things in turn: start an app, run a command, open a website, press a
+shortcut, type a text, turn the page, switch the sound or the microphone, play or pause, and wait.
+Every button that starts or switches something can also do steps on a **long press**, set in its
+settings.
+
+- A step begins when the one before is done, and the first that fails ends it. The editor says which
+  one that was. An app counts as done once it was started, so add a **Wait** before you type into it.
+- After 30 seconds a command goes on by itself, and the next step begins.
+- When the computer's screen is locked meanwhile, the steps that are left are not done.
+- **Ask before running it** is about a tap. A long press never asks.
 
 ### Keys
 

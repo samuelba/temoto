@@ -9,6 +9,7 @@ pub mod request;
 pub mod running;
 pub mod start;
 pub mod state;
+mod steps;
 pub mod touch;
 pub mod updates;
 mod watching;

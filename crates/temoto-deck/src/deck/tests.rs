@@ -473,6 +473,68 @@ fn shortcuts_and_texts_come_back_within_limits() {
     assert_eq!(add(named("two\nlines")), Err(DeckError::BadText));
 }
 
+#[test]
+fn steps_stay_within_limits() {
+    let Fixture { deck, mic, .. } = fixture();
+    let add = |steps: Vec<Step>| {
+        let kind = Kind::Sequence {
+            steps: steps.clone(),
+        };
+        let tapped = deck.add_component(kind, Style::default()).map(|_| ());
+        let component = deck.component(mic).unwrap().clone();
+        let held = Component {
+            hold: steps,
+            ..component
+        };
+        assert_eq!(tapped, deck.update_component(held).map(|_| ()));
+        tapped
+    };
+    let text = |length| Step::Text {
+        text: "ä".repeat(length),
+        enter: false,
+    };
+    let wait = |tenths| Step::Wait { tenths };
+    assert_eq!(add(vec![Step::Mute; MAX_STEPS]), Ok(()));
+    let more = vec![Step::Mute; MAX_STEPS + 1];
+    assert_eq!(add(more), Err(DeckError::TooManySteps));
+    assert_eq!(add(vec![wait(MAX_WAIT), text(MAX_TYPED)]), Ok(()));
+    assert_eq!(add(vec![wait(MAX_WAIT + 1)]), Err(DeckError::LongWait));
+    let long = vec![Step::Mute, text(MAX_TYPED + 1)];
+    assert_eq!(add(long), Err(DeckError::LongText));
+}
+
+#[test]
+fn steps_of_an_added_profile_go_to_its_own_pages() {
+    let Fixture {
+        deck,
+        profile,
+        page,
+        mic,
+        ..
+    } = fixture();
+    let to = |page| Step::Page { page };
+    let gone = PageId(999);
+    let sequence = Kind::Sequence {
+        steps: vec![Step::Mute, to(Some(page)), to(Some(gone))],
+    };
+    let changed = Component {
+        kind: sequence,
+        hold: vec![to(Some(page))],
+        ..deck.component(mic).unwrap().clone()
+    };
+    let deck = deck.update_component(changed).unwrap();
+    let deck = deck
+        .place(profile, page, mic, Area::new(2, 2, 1, 1))
+        .unwrap();
+    let (both, added) = deck.with_profiles_of(&deck.only(profile).unwrap()).unwrap();
+    let first = &both.profile(added).unwrap().pages[0];
+    assert_ne!(first.id, page);
+    let copy = both.component(first.placements[1].component).unwrap();
+    let here = to(Some(first.id));
+    assert_eq!(copy.kind.steps(), [Step::Mute, here.clone(), to(None)]);
+    assert_eq!(copy.hold, [here]);
+}
+
 fn page_button(page: PageId) -> Kind {
     Kind::Page { page: Some(page) }
 }

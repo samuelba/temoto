@@ -86,6 +86,10 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
                 entry(text, "keyboard keys write snippet macro"),
                 entry(website, "browser web page url link address internet open"),
                 entry(
+                    Kind::Sequence { steps: Vec::new() },
+                    "actions multi macro sequence chain one after the other",
+                ),
+                entry(
                     Kind::Page { page: None },
                     "switch jump open turn view swipe profile",
                 ),
@@ -163,6 +167,7 @@ pub fn name(kind: &Kind) -> &'static str {
         Kind::Website { .. } => "Website",
         Kind::Shortcut(_) => "Shortcut",
         Kind::Text { .. } => "Type text",
+        Kind::Sequence { .. } => "Several steps",
         Kind::System { metric, .. } => metric_name(metric),
     }
 }
@@ -263,7 +268,7 @@ mod tests {
 
     #[test]
     fn searching_looks_at_names_and_descriptions() {
-        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 26);
+        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 27);
         let names = |search| -> Vec<&str> {
             let groups = found(search);
             let entries = groups.iter().flat_map(|(_, entries)| entries);
@@ -295,6 +300,7 @@ mod tests {
                 label: label.map(str::to_owned),
                 ..Style::default()
             },
+            hold: Vec::new(),
         };
         let app = || Kind::App {
             id: "org.gimp".to_owned(),

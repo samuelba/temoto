@@ -172,7 +172,7 @@ impl App {
                 self.color = None;
                 match id {
                     Some(id) if needs_app => {
-                        Task::batch([added, self.update(Message::ChooseApp(id))])
+                        Task::batch([added, self.update(Message::ChooseApp(id.into()))])
                     }
                     _ => added,
                 }

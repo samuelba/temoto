@@ -2,33 +2,40 @@
 
 use iced::widget::{Column, Row, column};
 use iced::{Element, Task};
-use temoto_deck::{Component, Kind, MAX_TYPED, Modifier, Shortcut};
+use temoto_deck::{Component, MAX_TYPED, Modifier, Shortcut, Step};
 use temoto_ui::icon::Icon;
 use temoto_ui::space;
 use temoto_ui::widget::{pill, primary_button, secondary_button};
 
-use super::inspector::{change, with_kind};
+use super::inspector::change;
 use crate::editor::app::{App, Message};
 use crate::editor::draft::Field;
 use crate::editor::keys::{self, Recorded};
+use crate::editor::steps::Slot;
 use crate::editor::style;
 use crate::service::request::KeyAccess;
+
+pub(super) const PUT_TOGETHER: &str = "Your desktop keeps some shortcuts to itself, such as those \
+                                       with Super. Put them together here.";
+pub(super) const NO_PASSWORDS: &str = "No place for passwords: it is saved as it is, and whoever \
+                                       holds the phone can type it.";
 
 impl App {
     pub(super) fn shortcut_view<'a>(
         &'a self,
         component: &'a Component,
+        slot: Slot,
         shortcut: &'a Shortcut,
     ) -> Element<'a, Message> {
         let palette = self.palette;
-        let set = move |shortcut| change(with_kind(component, Kind::Shortcut(shortcut)), None);
-        let is_recording = self.is_recording();
+        let set = move |shortcut| change(slot.filled(component, Step::Shortcut(shortcut)), None);
+        let is_recording = self.is_recording() && self.recording == Some(slot);
         let label = match (is_recording, shortcut.is_empty()) {
             (true, _) => "Press the keys…".to_owned(),
             (false, true) => "Click, then press the keys".to_owned(),
             (false, false) => shortcut.to_string(),
         };
-        let record = Message::Record((!is_recording).then_some(component.id));
+        let record = Message::Record((!is_recording).then_some(slot));
         let modifiers = Modifier::ALL.map(|each| {
             let is_held = shortcut.modifiers.contains(&each);
             pill(each.name(), is_held, palette, set(shortcut.toggled(each)))
@@ -41,46 +48,37 @@ impl App {
                 ..shortcut.clone()
             })
         });
-        let hint = "Your desktop keeps some shortcuts to itself, such as those with Super. Put \
-                    them together here.";
-        column![
-            style::field("Presses", secondary_button(label, palette, record), palette),
-            column![Row::from_iter(modifiers), list, style::note(hint, palette)].spacing(space::S),
-        ]
-        .push(self.key_access_view())
-        .spacing(space::M)
-        .into()
+        let record = secondary_button(label, palette, record);
+        column![record, Row::from_iter(modifiers), list]
+            .spacing(space::S)
+            .into()
     }
 
     pub(super) fn text_view<'a>(
         &'a self,
         component: &'a Component,
+        slot: Slot,
         text: &'a str,
         enter: bool,
     ) -> Element<'a, Message> {
         let palette = self.palette;
         let input = style::input("Kind regards", text, false, palette, move |text| {
             let text = text.chars().take(MAX_TYPED).collect();
-            let field = Some(Field::Text(component.id));
-            change(with_kind(component, Kind::Text { text, enter }), field)
+            let field = slot.field(Field::Text(component.id));
+            change(
+                slot.filled(component, Step::Text { text, enter }),
+                Some(field),
+            )
         });
         let press = style::switch("Press Enter after it", enter, palette, move |enter| {
             let text = text.to_owned();
-            change(with_kind(component, Kind::Text { text, enter }), None)
+            change(slot.filled(component, Step::Text { text, enter }), None)
         });
-        let hint = "No place for passwords: it is saved as it is, and whoever holds the phone can \
-                    type it.";
-        column![
-            style::field("Types", input, palette).push(style::note(hint, palette)),
-            press
-        ]
-        .push(self.key_access_view())
-        .spacing(space::M)
-        .into()
+        column![input, press].spacing(space::S).into()
     }
 
     /// Nothing once keys can be pressed.
-    fn key_access_view(&self) -> Option<Element<'_, Message>> {
+    pub(super) fn key_access_view(&self) -> Option<Element<'_, Message>> {
         let palette = self.palette;
         let note = |text: &'static str| style::note(text, palette);
         let content = match self.status.keys {
@@ -98,21 +96,23 @@ impl App {
         Some(content.spacing(space::S).into())
     }
 
-    /// Whether the next keys are for the selected shortcut.
+    /// Whether the next keys are for a shortcut of what is selected.
     pub fn is_recording(&self) -> bool {
         let selected = self.draft.as_ref().and_then(|draft| draft.selected());
         self.dialog.is_none()
-            && self.recording.is_some()
-            && self.recording == selected.map(|selected| selected.id)
+            && self.recording.is_some_and(|slot| {
+                let is_it = |selected: &Component| selected.id == slot.component;
+                selected.is_some_and(|it| is_it(it) && slot.is_shortcut(it))
+            })
     }
 
     pub fn recorded(&mut self, recorded: Recorded) -> Task<Message> {
         let is_recording = self.is_recording();
-        self.recording = None;
+        let slot = self.recording.take();
         let selected = self.draft.as_ref().and_then(|draft| draft.selected());
-        match (recorded, selected) {
-            (Recorded::Shortcut(shortcut), Some(component)) if is_recording => {
-                let component = with_kind(component, Kind::Shortcut(shortcut));
+        match (recorded, selected, slot) {
+            (Recorded::Shortcut(shortcut), Some(component), Some(slot)) if is_recording => {
+                let component = slot.filled(component, Step::Shortcut(shortcut));
                 self.update(change(component, None))
             }
             _ => Task::none(),

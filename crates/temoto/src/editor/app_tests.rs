@@ -1,8 +1,9 @@
 use temoto_deck::{
-    Heat, Modifier, Rgb, Shell, Shortcut, StatusCommand, StatusShown, Style, TemperatureUnit,
+    Heat, Modifier, Rgb, Shell, Shortcut, StatusCommand, StatusShown, Step, Style, TemperatureUnit,
 };
 
 use super::*;
+use crate::editor::steps::{Press, StepAt};
 use crate::editor::view::pickers::COLUMNS;
 use crate::starter;
 
@@ -160,7 +161,7 @@ fn an_app_is_chosen_with_the_keys() {
     let mut app = app();
     with_apps(&mut app, &["Files", "Firefox", "Maps"]);
     let id = select(&mut app, 4);
-    let _ = app.update(Message::ChooseApp(id));
+    let _ = app.update(Message::ChooseApp(id.into()));
     press(&mut app, Named::ArrowUp);
     assert_eq!(at(&app), 0);
     for _ in 0..5 {
@@ -185,7 +186,7 @@ fn enter_chooses_nothing_from_an_empty_list() {
     with_apps(&mut app, &["Files"]);
     let id = select(&mut app, 4);
     let before = draft(&app).deck().clone();
-    let _ = app.update(Message::ChooseApp(id));
+    let _ = app.update(Message::ChooseApp(id.into()));
     let _ = app.update(Message::SearchDialog("nothing".to_owned()));
     press(&mut app, Named::ArrowDown);
     press(&mut app, Named::Enter);
@@ -367,18 +368,47 @@ fn a_shortcut_takes_the_keys_while_it_records() {
 
     let _ = app.update(recorded());
     assert_eq!(kind(&app), Kind::Shortcut(Shortcut::default()), "too late");
-    let _ = app.update(Message::Record(Some(id)));
+    let _ = app.update(Message::Record(Some(id.into())));
     assert!(app.is_recording());
     let _ = app.update(Message::Recorded(Recorded::Canceled));
     assert!(!app.is_recording());
-    let _ = app.update(Message::Record(Some(id)));
+    let _ = app.update(Message::Record(Some(id.into())));
     let _ = app.update(recorded());
     assert_eq!(kind(&app), Kind::Shortcut(shortcut.clone()));
     assert!(!app.is_recording());
 
-    let _ = app.update(Message::Record(Some(id)));
+    let _ = app.update(Message::Record(Some(id.into())));
     let _ = app.update(Message::Select(None));
     assert!(!app.is_recording(), "another component is selected");
+}
+
+#[test]
+fn a_shortcut_among_the_steps_takes_the_keys() {
+    let mut app = app();
+    let shortcut = Shortcut::default().toggled(Modifier::Ctrl);
+    let empty = Step::Shortcut(Shortcut::default());
+    let steps = vec![Step::Mute, empty.clone(), empty.clone()];
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let create = Edit::Create(Kind::Sequence { steps }, None);
+    let _ = app.update(Message::Edit(Box::new(create)));
+    let id = draft(&app).selected().unwrap().id;
+    let record = |index| {
+        let press = Press::Tap;
+        let step = Some(StepAt { press, index });
+        Message::Record(Some(Slot {
+            component: id,
+            step,
+        }))
+    };
+    let _ = app.update(record(0));
+    assert!(!app.is_recording(), "it is no shortcut");
+    let _ = app.update(record(2));
+    assert!(app.is_recording());
+    let recorded = Recorded::Shortcut(shortcut.clone());
+    let _ = app.update(Message::Recorded(recorded));
+    let kind = &draft(&app).deck().component(id).unwrap().kind;
+    let expected = [Step::Mute, empty, Step::Shortcut(shortcut)];
+    assert_eq!(kind.steps(), expected);
 }
 
 #[test]

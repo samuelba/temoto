@@ -17,6 +17,7 @@ mod preview;
 mod service;
 mod sheet;
 mod source;
+mod steps;
 mod style;
 mod tile;
 mod transfer;

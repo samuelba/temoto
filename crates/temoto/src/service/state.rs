@@ -44,7 +44,8 @@ impl World {
             | Kind::Command { .. }
             | Kind::Website { .. }
             | Kind::Shortcut(_)
-            | Kind::Text { .. } => self.action(component),
+            | Kind::Text { .. }
+            | Kind::Sequence { .. } => self.action(component),
             Kind::System {
                 metric: Metric::PhoneBattery,
                 ..

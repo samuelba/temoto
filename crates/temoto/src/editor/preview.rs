@@ -10,7 +10,7 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
     Area, Component, Grid, Heat, Kind, Metric, MetricView, Modifier, Orientation, OutputDevice,
-    Rgb, Shell, Shortcut, StatusCommand, StatusShown, Style, TemperatureUnit, Theme,
+    Rgb, Shell, Shortcut, StatusCommand, StatusShown, Step, Style, TemperatureUnit, Theme,
 };
 use temoto_link::hub::UsbPhone;
 use temoto_system::audio::Output;
@@ -21,7 +21,7 @@ use super::app::{App, Carried, Dialog, Link, Message, Tab};
 use super::devices::{self, Devices};
 use super::draft::{Draft, Edit, Field};
 use super::source;
-use super::updates::Step;
+use super::updates::Step as UpdateStep;
 use super::{backups, board};
 use crate::service::request::{Comparing, KeyAccess, PhoneStatus, Status, Way};
 use crate::starter;
@@ -303,9 +303,9 @@ fn colors_and_dialogs_draw() {
     app.updates.is_by_script = true;
     app.status.updates.found = Some(temoto_update::Version::new(9, 1, 0));
     render(&app, "update");
-    app.updates.step = Step::Installed(temoto_update::Version::new(9, 1, 0));
+    app.updates.step = UpdateStep::Installed(temoto_update::Version::new(9, 1, 0));
     render(&app, "updated");
-    app.updates.step = Step::Idle;
+    app.updates.step = UpdateStep::Idle;
     app.status.updates.found = None;
     app.link = Link::Gone("Temoto's service is not running".to_owned());
     let _ = app.warn("That does not work: another component is already there.".to_owned());
@@ -392,7 +392,7 @@ fn single_rows_and_two_memories_draw() {
     });
     let _ = app.update(Message::AppsFound(apps.collect()));
     let id = app.draft.as_ref().unwrap().selected().unwrap().id;
-    let _ = app.update(Message::ChooseApp(id));
+    let _ = app.update(Message::ChooseApp(id.into()));
     let down = Key::Named(Named::ArrowDown);
     let _ = app.update(Message::Key(down, Modifiers::empty()));
     render(&app, "apps");
@@ -455,7 +455,7 @@ fn keys_draw_with_and_without_permission() {
     render(&app, "shortcut");
     let id = app.draft.as_ref().unwrap().selected().unwrap().id;
     app.status.keys = KeyAccess::Allowed;
-    let _ = app.update(Message::Record(Some(id)));
+    let _ = app.update(Message::Record(Some(id.into())));
     render(&app, "recording");
     let text = Kind::Text {
         text: "Kind regards".to_owned(),
@@ -517,4 +517,30 @@ fn apps_and_outputs_are_listed() {
     });
     edit(&mut app, Edit::Create(Kind::Output { device }, None));
     render(&app, "output");
+}
+
+#[test]
+fn steps_draw() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let steps = vec![
+        Step::App { id: String::new() },
+        Step::Wait { tenths: 10 },
+        Step::Shortcut(Shortcut::default().toggled(Modifier::Super)),
+        Step::Command {
+            script: "notify-send Hello".to_owned(),
+            shell: Shell::Plain,
+        },
+    ];
+    edit(&mut app, Edit::Create(Kind::Sequence { steps }, None));
+    app.status.keys = KeyAccess::NotAllowed;
+    render(&app, "steps");
+    let command = Kind::Website {
+        url: "example.com".to_owned(),
+    };
+    edit(&mut app, Edit::Create(command, None));
+    let website = app.draft.as_ref().unwrap().selected().unwrap().clone();
+    let hold = vec![Step::Page { page: None }, Step::Mute];
+    edit(&mut app, Edit::Change(Component { hold, ..website }, None));
+    render(&app, "hold");
 }

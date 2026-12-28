@@ -5,6 +5,8 @@ use temoto_deck::{
     PageId, Profile, ProfileId, Style, TemperatureUnit, Theme,
 };
 
+use super::steps::{StepAt, presses_keys};
+
 const STEPS: usize = 200;
 
 /// Where the user is in the deck.
@@ -29,6 +31,8 @@ pub enum Field {
     Foreground(ComponentId),
     /// The background from a temperature on, by its place among them.
     Heat(ComponentId, usize),
+    /// The script, text or address of a step.
+    Step(ComponentId, StepAt),
     /// The temperature that background begins at.
     HeatFrom(ComponentId, usize),
     Accent(ProfileId),
@@ -237,7 +241,9 @@ impl Draft {
             }
             Edit::Duplicate(id) => {
                 let original = deck.component(id).ok_or(DeckError::NoComponent)?.clone();
-                let (deck, id) = deck.add_component(original.kind, original.style)?;
+                let (deck, id) =
+                    deck.add_component(original.kind.clone(), original.style.clone())?;
+                let deck = deck.update_component(Component { id, ..original })?;
                 self.with_placed(&deck, id, None)?
             }
             Edit::Place(id, area) => {
@@ -387,11 +393,11 @@ fn lost(text: impl Into<String>) -> Note {
 /// Whoever made the file also chose what its commands do, and what it types.
 fn imported(deck: &Deck) -> String {
     let count = |is: fn(&Kind) -> bool| {
-        let kinds = deck.library.iter().map(|component| &component.kind);
-        kinds.filter(|kind| is(kind)).count()
+        let kinds = deck.library.iter().flat_map(Component::deeds);
+        kinds.filter(is).count()
     };
     let commands = count(|kind| matches!(kind, Kind::Command { .. }));
-    let keys = count(|kind| matches!(kind, Kind::Shortcut(_) | Kind::Text { .. }));
+    let keys = count(presses_keys);
     let runs_itself =
         |kind: &Kind| matches!(kind, Kind::Command { status, .. } if status.is_some());
     if count(runs_itself) > 0 {

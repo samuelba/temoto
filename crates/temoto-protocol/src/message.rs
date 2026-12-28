@@ -135,6 +135,8 @@ pub enum Gesture {
     Previous,
     PlayPause,
     Next,
+    /// A long press. Only for buttons that take it.
+    Hold,
     /// Something only a newer app does.
     #[serde(other, skip_serializing)]
     Unknown,
@@ -281,6 +283,9 @@ pub enum Control {
     /// Starts an app or a command.
     Button {
         confirm: bool,
+        /// Whether a long press does something else.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hold: bool,
     },
     Gauge {
         view: View,

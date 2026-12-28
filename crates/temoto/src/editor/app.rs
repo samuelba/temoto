@@ -19,6 +19,7 @@ use super::devices::{self, Devices};
 use super::draft::{Draft, Edit, Field};
 use super::keys::{self, Recorded};
 use super::pictures::{self, Drawn, Pictures};
+use super::steps::Slot;
 use super::updates::{self, Updates};
 use super::{backups, board, service, source, style, transfer};
 use crate::desktop::ipc::{Client, ClientError};
@@ -65,10 +66,10 @@ pub enum Dialog {
     Icons(Chooser),
 }
 
-/// A list to choose from, for one component.
+/// A list to choose from, for one component or step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chooser {
-    pub of: ComponentId,
+    pub of: Slot,
     pub search: String,
     /// The entry that the keys are at.
     pub at: usize,
@@ -104,7 +105,7 @@ pub enum Message {
     OpenColor(Option<(Field, Hsv)>),
     PickColor(Field, Hsv),
     ClearColor(Field),
-    ChooseApp(ComponentId),
+    ChooseApp(Slot),
     ChooseIcon(ComponentId),
     SearchDialog(String),
     AppChosen(String),
@@ -119,8 +120,8 @@ pub enum Message {
     Backups(backups::Message),
     Try(ComponentId),
     Tried(Result<(), String>),
-    /// Whether the next keys are for the shortcut of this component.
-    Record(Option<ComponentId>),
+    /// Whether the next keys are for the shortcut there.
+    Record(Option<Slot>),
     Recorded(Recorded),
     AllowKeys,
     Devices(devices::Message),
@@ -168,7 +169,7 @@ pub struct App {
     /// What runs because the user wants to see whether it works.
     pub trying: Option<ComponentId>,
     /// The shortcut that waits for its keys.
-    pub recording: Option<ComponentId>,
+    pub recording: Option<Slot>,
     pub toast: Option<Toast>,
     toasts: u32,
     /// Whether to get ready to pair as soon as the service answers.
@@ -259,6 +260,7 @@ impl App {
             Message::Done(result) => self.report(result),
             Message::Edit(edit) => {
                 self.typed = None;
+                self.recording = None;
                 self.edit(*edit)
             }
             Message::Undo => self.change_draft(Draft::undo),
@@ -316,8 +318,8 @@ impl App {
             Message::Backups(message) => self.go_back(message),
             Message::Try(id) => self.try_out(id),
             Message::Tried(result) => self.tried(result),
-            Message::Record(id) => {
-                self.recording = id;
+            Message::Record(slot) => {
+                self.recording = slot;
                 Task::none()
             }
             Message::Recorded(recorded) => self.recorded(recorded),

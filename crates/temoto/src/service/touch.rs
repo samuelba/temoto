@@ -1,11 +1,14 @@
 //! What a touch on the phone means. The phone only says which component was touched and how.
 
-use temoto_deck::{Component, ComponentId, Deck, Kind, Profile, Shell, VolumeControl};
+use temoto_deck::{
+    Component, ComponentId, Deck, Kind, PageId, Profile, Shell, Step, VolumeControl,
+};
 use temoto_protocol::Gesture;
 use temoto_system::audio::{Change, Source};
 use temoto_system::media::Button;
 
 use super::keyboard::Strokes;
+use super::steps::{Stage, stages};
 
 const STEP: f32 = 0.05;
 
@@ -16,7 +19,11 @@ pub enum Action {
         player: Option<String>,
         button: Button,
     },
+    /// Turns the phone that was pressed to a page.
+    Turn(PageId),
     Start(Program),
+    /// One after the other.
+    Steps(Vec<Stage>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,8 +55,10 @@ pub fn press(deck: &Deck, pressed: ComponentId) -> Option<Action> {
     meaning(deck.component(pressed)?, Gesture::Tap)
 }
 
-fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
+pub fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
     let action = match (&component.kind, gesture) {
+        (kind, Gesture::Hold) if kind.is_button() => return all_of(&component.hold),
+        (Kind::Sequence { steps }, Gesture::Tap) => return all_of(steps),
         (Kind::Volume(control), gesture) => {
             let change = match (control, gesture) {
                 (VolumeControl::Slider, gesture) => return slide(Source::Output, gesture),
@@ -73,7 +82,7 @@ fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
                 Gesture::Tap | Gesture::PlayPause => Button::PlayPause,
                 Gesture::Previous => Button::Previous,
                 Gesture::Next => Button::Next,
-                Gesture::Set { .. } | Gesture::Unknown => return None,
+                Gesture::Set { .. } | Gesture::Hold | Gesture::Unknown => return None,
             },
         },
         (Kind::App { id }, Gesture::Tap) => Action::Start(Program::App(id.clone())),
@@ -95,6 +104,11 @@ fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
     Some(action)
 }
 
+fn all_of(steps: &[Step]) -> Option<Action> {
+    let stages = stages(steps);
+    (!stages.is_empty()).then_some(Action::Steps(stages))
+}
+
 fn slide(source: Source, gesture: Gesture) -> Option<Action> {
     match gesture {
         Gesture::Set { value } => Some(Action::Sound(Change::SetVolume(source, value.get()))),
@@ -111,9 +125,27 @@ mod tests {
     use super::*;
 
     fn touch(kind: Kind, gesture: Gesture) -> Option<Action> {
-        let id = ComponentId(1);
-        let style = Style::default();
-        meaning(&Component { id, kind, style }, gesture)
+        let component = Component {
+            id: ComponentId(1),
+            kind,
+            style: Style::default(),
+            hold: vec![Step::Mute],
+        };
+        meaning(&component, gesture)
+    }
+
+    #[test]
+    fn only_buttons_can_be_held() {
+        let mute = Some(Action::Steps(stages(&[Step::Mute])));
+        let sequence = |steps| Kind::Sequence { steps };
+        for kind in [Kind::Output { device: None }, sequence(vec![])] {
+            assert_eq!(touch(kind, Gesture::Hold), mute);
+        }
+        for kind in [Kind::Microphone, Kind::Media { player: None }] {
+            assert_eq!(touch(kind, Gesture::Hold), None);
+        }
+        assert_eq!(touch(sequence(vec![Step::Mute]), Gesture::Tap), mute);
+        assert_eq!(touch(sequence(vec![]), Gesture::Tap), None);
     }
 
     #[test]

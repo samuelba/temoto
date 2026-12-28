@@ -9,6 +9,7 @@ use temoto_ui::icon::Icon;
 use temoto_ui::{radius, space};
 
 use crate::editor::app::{App, Link, Message};
+use crate::editor::steps::tap_presses_keys;
 use crate::editor::style;
 use crate::service::request::KeyAccess;
 
@@ -26,12 +27,15 @@ impl App {
             | Kind::Website { url: what } => !what.trim().is_empty(),
             Kind::Shortcut(shortcut) => self.may_press() && !shortcut.is_empty(),
             Kind::Text { text, enter } => self.may_press() && (*enter || !text.is_empty()),
+            Kind::Sequence { steps } => {
+                !steps.is_empty() && (self.may_press() || !tap_presses_keys(component))
+            }
             _ => return None,
         };
         let palette = self.palette;
         let is_running = self.trying == Some(component.id);
         let attempt = (is_ready && self.trying.is_none()).then_some(Message::Try(component.id));
-        let label = match (is_running, presses_keys(&component.kind)) {
+        let label = match (is_running, tap_presses_keys(component)) {
             (true, true) => "Click where the keys should go…",
             (true, false) => "Running…",
             (false, true) => "Try it in 3 seconds",
@@ -63,11 +67,11 @@ impl App {
             return self.warn("Temoto's service is not running.".to_owned());
         };
         let (client, unsaved) = (client.clone(), self.unsaved().cloned());
-        let kind = self
+        let component = self
             .draft
             .as_ref()
             .and_then(|draft| draft.deck().component(id));
-        let waits = kind.is_some_and(|component| presses_keys(&component.kind));
+        let waits = component.is_some_and(tap_presses_keys);
         self.trying = Some(id);
         Task::future(async move {
             let tried = async {
@@ -90,10 +94,6 @@ impl App {
             Err(error) => self.warn(sentence(&error)),
         }
     }
-}
-
-fn presses_keys(kind: &Kind) -> bool {
-    matches!(kind, Kind::Shortcut(_) | Kind::Text { .. })
 }
 
 /// The first line, as the rest is shown at the component.

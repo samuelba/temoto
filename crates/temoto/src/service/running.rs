@@ -7,7 +7,7 @@ mod turning;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
-use temoto_deck::{ComponentId, Deck, PageId, Profile, ProfileId};
+use temoto_deck::{Component, ComponentId, Deck, PageId, Profile, ProfileId};
 use temoto_link::hub::{ConnectionId, Event, Hub, Link, PAIRING_OPEN, Phone};
 use temoto_link::identity::Fingerprint;
 use temoto_link::pairing::Digits;
@@ -16,7 +16,7 @@ use temoto_system::art;
 use temoto_system::audio::{Audio, Change};
 use temoto_system::media::Media;
 use tokio::sync::{mpsc, watch};
-use tokio::task::{AbortHandle, JoinSet};
+use tokio::task::{AbortHandle, JoinError, JoinSet};
 use tokio::time::{Instant, sleep};
 
 use super::countdowns::{self, Alert, Countdowns, Over, since_boot};
@@ -28,15 +28,17 @@ use super::pictures::{Covers, Pictures};
 use super::programs::Programs;
 use super::request::{Answer, Request, Status};
 use super::state::{self, Told, World};
+use super::steps::{Ask, LOCKED};
 use super::touch::{self, Action};
 use super::updates::Updates;
 use super::watching::Watching;
 use super::websites::Websites;
 use crate::storage::{Devices, PairedPhone, Storage, UsbDevice};
 
-const LOCKED: &str = "the screen is locked";
 /// A player may name a cover before its file is written.
 const COVER_AGAIN: Duration = Duration::from_secs(3);
+/// How many steps can wait for the loop.
+const ASKS: usize = 8;
 
 #[derive(Debug)]
 pub struct Parts {
@@ -119,6 +121,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         mut requests,
         ..
     } = parts;
+    let (asks, mut asked) = mpsc::channel(ASKS);
     let mut service = Service {
         storage: parts.storage,
         deck: parts.deck,
@@ -135,7 +138,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         covers: Covers::default(),
         loading: HashMap::new(),
         drawing: Drawing::Finished,
-        programs: Programs::new(parts.keyboard.clone()),
+        programs: Programs::new(parts.keyboard.clone(), parts.locked.clone(), asks),
         watching: Watching::default(),
         pairing_until: None,
         comparing: None,
@@ -188,6 +191,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             Ok(()) = updates.changed() => {}
             Ok(()) = keys.changed() => {}
             Ok(()) = website_icons.changed() => service.draw(),
+            Some(ask) = asked.recv() => service.take(ask),
             Some(readings) = measuring.next() => service.measure(readings),
             Some(ended) = service.programs.next() => {
                 if let Some(component) = service.programs.finish(ended) {
@@ -197,11 +201,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             (component, found) = service.watching.next() => {
                 service.world.found.insert(component, found);
             }
-            Some(done) = service.work.join_next() => match done {
-                Ok(done) => service.finish(done),
-                Err(error) if error.is_cancelled() => {}
-                Err(error) => tracing::error!(%error, "something failed in the background"),
-            },
+            Some(done) = service.work.join_next() => service.ended(done),
             () = until(pairing_ends) => service.pairing_until = None,
             () = countdowns::until(countdown_ends) => {
                 for (phone, countdown) in service.countdowns.due(since_boot()) {
@@ -293,7 +293,7 @@ impl Service {
                 let component = ComponentId(component);
                 let profile = profile(&self.deck, &self.devices, connected.phone.fingerprint);
                 if let Some(action) = touch::action(&self.deck, profile, component, gesture) {
-                    self.act(component, action, None);
+                    self.act(component, action, Some(connection), None);
                 } else {
                     tracing::debug!(?component, ?gesture, "nothing to do");
                 }
@@ -322,10 +322,17 @@ impl Service {
         }
     }
 
-    fn act(&mut self, component: ComponentId, action: Action, answer: Option<Answer<()>>) {
+    /// Does it for this phone, or for whoever is at the computer.
+    fn act(
+        &mut self,
+        component: ComponentId,
+        action: Action,
+        phone: Option<ConnectionId>,
+        answer: Option<Answer<()>>,
+    ) {
         let is_locked = *self.locked.borrow();
         let result = match action {
-            Action::Start(_) if is_locked => {
+            Action::Start(_) | Action::Steps(_) if is_locked => {
                 // Shows as failed, also on a phone whose app does not know about locked computers.
                 tracing::info!(?component, "not while the screen is locked");
                 self.programs.refuse(component);
@@ -346,6 +353,10 @@ impl Service {
                 self.media.press(player, button);
                 Ok(())
             }
+            Action::Turn(page) => self.turn_to(page, phone),
+            Action::Steps(stages) => {
+                return self.programs.start_steps(component, stages, phone, answer);
+            }
             Action::Start(program) => return self.programs.start(component, program, answer),
         };
         if let Some(answer) = answer {
@@ -353,10 +364,29 @@ impl Service {
         }
     }
 
+    /// Does a step for a press that has several.
+    fn take(&mut self, ask: Ask) {
+        let Ask {
+            component,
+            action,
+            phone,
+            answer,
+        } = ask;
+        self.act(component, action, phone, Some(answer));
+    }
+
     fn press(&mut self, component: ComponentId, answer: Answer<()>) {
         match touch::press(&self.deck, component) {
-            Some(action) => self.act(component, action, Some(answer)),
+            Some(action) => self.act(component, action, None, Some(answer)),
             None => reply(answer, Err("only the phone can do that".to_owned())),
+        }
+    }
+
+    fn ended(&mut self, work: Result<Done, JoinError>) {
+        match work {
+            Ok(done) => self.finish(done),
+            Err(error) if error.is_cancelled() => {}
+            Err(error) => tracing::error!(%error, "something failed in the background"),
         }
     }
 
@@ -440,12 +470,16 @@ impl Service {
         self.storage
             .save_deck(&deck)
             .map_err(|error| error.to_string())?;
-        let is_same = |id| {
-            let kind = |deck: &Deck| deck.component(id).map(|component| component.kind.clone());
-            kind(&self.deck) == kind(&deck)
-        };
-        self.programs.forget_changed(is_same);
-        self.world.found.retain(|id, _| is_same(*id));
+        let both = |id| (self.deck.component(id), deck.component(id));
+        self.programs.forget_changed(|id| {
+            let does = |component: &Component| (component.kind.clone(), component.hold.clone());
+            let (before, now) = both(id);
+            before.map(does) == now.map(does)
+        });
+        self.world.found.retain(|id, _| {
+            let (before, now) = both(*id);
+            before.map(|component| &component.kind) == now.map(|component| &component.kind)
+        });
         self.deck = deck;
         self.deck_lost = None;
         self.websites.follow(&self.deck);

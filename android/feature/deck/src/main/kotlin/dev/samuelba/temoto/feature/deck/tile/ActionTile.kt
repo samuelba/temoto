@@ -19,9 +19,18 @@ import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.feature.deck.R
 import dev.samuelba.temoto.core.designsystem.R as Design
 
-/** Starts an app or a command, and shows in its corner how that goes. It is filled while what it switches is on. */
+/**
+ * Starts an app or a command, and shows in its corner how that goes. It is filled while what it switches is on.
+ * [onHold] is missing when a long press does nothing else.
+ */
 @Composable
-internal fun ActionTile(face: TileFace, state: ComponentState.Action?, onTap: () -> Unit, modifier: Modifier) {
+internal fun ActionTile(
+    face: TileFace,
+    state: ComponentState.Action?,
+    onTap: () -> Unit,
+    onHold: (() -> Unit)?,
+    modifier: Modifier,
+) {
     val status = state?.status ?: ActionStatus.IDLE
     val palette = LocalPalette.current
     val shown = if (state?.isOn == true) {
@@ -38,7 +47,13 @@ internal fun ActionTile(face: TileFace, state: ComponentState.Action?, onTap: ()
     val switch = state?.isOn?.let { if (it) R.string.tile_on else R.string.tile_off }
     val words = listOfNotNull(progress, switch).map { stringResource(it) } + listOfNotNull(state?.text)
     val description = words.joinToString(", ").ifEmpty { null }
-    val action = TileAction(face.label ?: stringResource(R.string.deck_run), description, onClick = onTap)
+    val action = TileAction(
+        name = face.label ?: stringResource(R.string.deck_run),
+        state = description,
+        onLongClick = onHold,
+        longClickName = onHold?.let { stringResource(R.string.tile_hold) },
+        onClick = onTap,
+    )
     Tile(shown, action, modifier) {
         PictureAndText(shown, detail = state?.text) { side -> FaceIcon(shown, side) }
         val corner = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp)

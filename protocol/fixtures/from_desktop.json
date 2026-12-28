@@ -236,8 +236,9 @@
               "width": 1
             },
             "control": {
-              "type": "gauge",
-              "view": "value"
+              "confirm": false,
+              "hold": true,
+              "type": "button"
             },
             "face": {},
             "id": 14
@@ -251,7 +252,7 @@
             },
             "control": {
               "type": "gauge",
-              "view": "bar"
+              "view": "value"
             },
             "face": {},
             "id": 15
@@ -265,7 +266,7 @@
             },
             "control": {
               "type": "gauge",
-              "view": "graph"
+              "view": "bar"
             },
             "face": {},
             "id": 16
@@ -278,11 +279,25 @@
               "width": 1
             },
             "control": {
+              "type": "gauge",
+              "view": "graph"
+            },
+            "face": {},
+            "id": 17
+          },
+          {
+            "area": {
+              "column": 1,
+              "height": 1,
+              "row": 4,
+              "width": 1
+            },
+            "control": {
               "type": "phone_battery",
               "view": "bar"
             },
             "face": {},
-            "id": 17
+            "id": 18
           }
         ],
         "id": 100,

@@ -34,7 +34,7 @@ pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::L
                         width: area.width,
                         height: area.height,
                     },
-                    control: control(&component.kind, profile),
+                    control: control(component, profile),
                     face: face(component, profile, looks),
                 })
             })
@@ -53,8 +53,12 @@ pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::L
     }
 }
 
-fn control(kind: &Kind, profile: &Profile) -> protocol::Control {
-    match kind {
+fn control(component: &Component, profile: &Profile) -> protocol::Control {
+    let button = |confirm| protocol::Control::Button {
+        confirm,
+        hold: !component.hold.is_empty(),
+    };
+    match &component.kind {
         Kind::MicrophoneLevel | Kind::AppVolume { .. } => protocol::Control::Volume {
             control: protocol::VolumeControl::Slider,
         },
@@ -84,8 +88,9 @@ fn control(kind: &Kind, profile: &Profile) -> protocol::Control {
         | Kind::Website { .. }
         | Kind::Shortcut(_)
         | Kind::Text { .. }
-        | Kind::Output { .. } => protocol::Control::Button { confirm: false },
-        Kind::Command { confirm, .. } => protocol::Control::Button { confirm: *confirm },
+        | Kind::Output { .. }
+        | Kind::Sequence { .. } => button(false),
+        Kind::Command { confirm, .. } => button(*confirm),
         Kind::System { metric, view } => {
             let view = match view {
                 MetricView::Value => protocol::View::Value,
@@ -183,6 +188,7 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
         Kind::Command { .. } => "terminal",
         Kind::Shortcut(_) => "keyboard",
         Kind::Text { .. } => "text-cursor-input",
+        Kind::Sequence { .. } => "list-checks",
         Kind::Website { url } => match Website::read(url) {
             Some(website) => return Some(IconSource::Website(website.origin)),
             None => GLOBE,
@@ -247,6 +253,11 @@ mod tests {
         layout.pages[0].components[0].clone()
     }
 
+    fn button(confirm: bool) -> Control {
+        let hold = false;
+        Control::Button { confirm, hold }
+    }
+
     #[test]
     fn an_app_that_is_not_installed_has_a_short_label() {
         let id = "x".repeat(10_000);
@@ -263,7 +274,7 @@ mod tests {
             status: None,
         };
         let placed = shown(kind, Style::default());
-        assert_eq!(placed.control, Control::Button { confirm: true });
+        assert_eq!(placed.control, button(true));
         assert_eq!(placed.face.label, None);
         assert!(!format!("{placed:?}").contains("reboot"));
         let area = placed.area;
@@ -303,7 +314,7 @@ mod tests {
     fn a_website_is_called_by_where_it_is() {
         let to = |url: &str| shown(Kind::Website { url: url.into() }, Style::default());
         let placed = to("https://www.example.com/private?token=1");
-        assert_eq!(placed.control, Control::Button { confirm: false });
+        assert_eq!(placed.control, button(false));
         assert_eq!(placed.face.label.as_deref(), Some("example.com"));
         assert!(!format!("{placed:?}").contains("private"));
         assert!(
@@ -374,6 +385,7 @@ mod tests {
             Kind::Page { page: None },
             Kind::App { id: String::new() },
             Kind::Website { url: String::new() },
+            Kind::Sequence { steps: vec![] },
         ];
         for kind in system.into_iter().chain(volume).chain(others) {
             let placed = shown(kind.clone(), Style::default());

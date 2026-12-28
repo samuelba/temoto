@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.SemanticsMatcher.Companion.keyNotDefined
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -340,6 +342,17 @@ class DeckScreenshotTest {
             ),
             events.filterNot { it is DeckEvent.PageShown },
         )
+    }
+
+    @Test
+    fun `only a button that takes it can be held`() {
+        val lamp = placed(61, Control.Button(false, canHold = true), Area(0, 0, 1, 1), "Lamp")
+        val heater = placed(62, Control.Button(false), Area(1, 0, 1, 1), "Heater")
+        show(state(layout(lamp, heater)))
+        compose.onNodeWithContentDescription("Lamp").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithContentDescription("Heater").assert(keyNotDefined(SemanticsActions.OnLongClick))
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(DeckEvent.Touched(lamp, Gesture.Hold), events.last())
     }
 
     @Test

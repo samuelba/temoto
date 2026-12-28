@@ -3,18 +3,20 @@
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
 use iced::{Alignment, Color, Element, Font, Length};
 use temoto_deck::{
-    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, MetricView, PageId, Rgb, Style,
-    TemperatureUnit, VolumeControl, Website,
+    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, MetricView, Rgb, Style, TemperatureUnit,
+    VolumeControl,
 };
 use temoto_ui::color_picker::color_picker;
 use temoto_ui::hsv::Hsv;
 use temoto_ui::icon::Icon;
-use temoto_ui::widget::{ghost, pill, secondary_button, small_icon_button};
+use temoto_ui::widget::{ghost, pill, small_icon_button};
 use temoto_ui::{radius, readable_on, space};
 
+use super::keys::{NO_PASSWORDS, PUT_TOGETHER};
 use crate::editor::app::{App, Message};
-use crate::editor::draft::{Draft, Edit, Field};
+use crate::editor::draft::{Edit, Field};
 use crate::editor::editing::{color_in, degrees_in};
+use crate::editor::steps::Slot;
 use crate::editor::tile::{color, duration, phone_palette};
 use crate::editor::{catalog, style};
 
@@ -50,15 +52,6 @@ const WARMER: i16 = 150;
 struct MetricChoice(Metric, String);
 
 impl std::fmt::Display for MetricChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.1)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PageChoice(PageId, String);
-
-impl std::fmt::Display for PageChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.1)
     }
@@ -114,6 +107,7 @@ impl App {
             .push(head)
             .push(self.kind_view(component))
             .push(self.trying_view(component))
+            .push(self.hold_view(component))
             .push(self.label_view(component))
             .push(catalog::has_icon(&component.kind).then(|| self.icon_view(component)))
             .push(self.colors_view(component))
@@ -125,6 +119,7 @@ impl App {
 
     fn kind_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {
         let palette = self.palette;
+        let slot = Slot::from(component.id);
         let set = move |kind| change(with_kind(component, kind), None);
         Some(match &component.kind {
             Kind::Volume(control) => {
@@ -146,7 +141,10 @@ impl App {
                     })
                 })
             }
-            Kind::Page { page } => self.page_view(component, *page),
+            Kind::Page { page } => {
+                let list = self.page_view(component, slot, *page);
+                style::field("Goes to", list, palette).into()
+            }
             Kind::Media { player } => self.player_view(component, player.as_ref()),
             Kind::Clock { seconds, date } => {
                 let (seconds, date) = (*seconds, *date);
@@ -166,71 +164,34 @@ impl App {
                 notify,
                 sound,
             } => self.countdown_view(component, *seconds, *notify, *sound),
-            Kind::App { id } => {
-                let name = match id.as_str() {
-                    "" => "Choose an app…".to_owned(),
-                    id => self.pictures.app_name(id).unwrap_or_else(|| id.to_owned()),
-                };
-                let choose = secondary_button(name, palette, Message::ChooseApp(component.id));
-                style::field("Starts", choose, palette).into()
-            }
+            Kind::App { id } => style::field("Starts", self.app_view(slot, id), palette).into(),
             Kind::Command { .. } => self.command_view(component)?,
-            Kind::Website { url } => self.website_view(component, url),
-            Kind::Shortcut(shortcut) => self.shortcut_view(component, shortcut),
-            Kind::Text { text, enter } => self.text_view(component, text, *enter),
+            Kind::Website { url } => {
+                let hint = "Opens in this computer's browser, with https:// unless you type \
+                            http://.";
+                style::field("Address", self.website_view(component, slot, url), palette)
+                    .push(style::note(hint, palette))
+                    .into()
+            }
+            Kind::Shortcut(shortcut) => {
+                let keys = self.shortcut_view(component, slot, shortcut);
+                style::field("Presses", keys, palette)
+                    .push(style::note(PUT_TOGETHER, palette))
+                    .push(self.key_access_view())
+                    .spacing(space::S)
+                    .into()
+            }
+            Kind::Text { text, enter } => {
+                let typed = self.text_view(component, slot, text, *enter);
+                style::field("Types", typed, palette)
+                    .push(style::note(NO_PASSWORDS, palette))
+                    .push(self.key_access_view())
+                    .spacing(space::S)
+                    .into()
+            }
+            Kind::Sequence { .. } => self.sequence_view(component),
             Kind::System { metric, view } => self.metric_view(component, metric, *view),
         })
-    }
-
-    fn website_view<'a>(&'a self, component: &'a Component, url: &'a str) -> Element<'a, Message> {
-        let palette = self.palette;
-        let is_wrong = !url.is_empty() && Website::read(url).is_none();
-        let input = style::input("example.com", url, is_wrong, palette, |url| {
-            let kind = Kind::Website { url };
-            change(
-                with_kind(component, kind),
-                Some(Field::Website(component.id)),
-            )
-        });
-        let hint = "Opens in this computer's browser, with https:// unless you type http://.";
-        style::field("Address", input, palette)
-            .push(style::note(hint, palette))
-            .into()
-    }
-
-    fn page_view<'a>(
-        &'a self,
-        component: &'a Component,
-        chosen: Option<PageId>,
-    ) -> Element<'a, Message> {
-        let pages: Vec<PageChoice> = self
-            .draft
-            .iter()
-            .flat_map(|draft| {
-                let profile = draft.profile();
-                let pages = profile.pages.iter();
-                pages.filter_map(|page| Some(PageChoice(page.id, profile.page_name(page.id)?)))
-            })
-            .collect();
-        let is_elsewhere = chosen.is_some_and(|chosen| {
-            let deck = self.draft.as_ref().map(Draft::deck);
-            let mut profiles = deck.iter().flat_map(|deck| &deck.profiles);
-            pages.iter().all(|page| page.0 != chosen)
-                && profiles.any(|profile| profile.page(chosen).is_some())
-        });
-        let chosen = pages.iter().find(|page| Some(page.0) == chosen).cloned();
-        let list = style::choice(pages, chosen, "Choose a page", self.palette, |page| {
-            let page = Some(page.0);
-            change(with_kind(component, Kind::Page { page }), None)
-        });
-        let note = is_elsewhere.then(|| {
-            let text = "It goes to a page of another profile. Make a new button for this one.";
-            style::note(text, self.palette)
-        });
-        column![style::field("Goes to", list, self.palette)]
-            .push(note)
-            .spacing(space::S)
-            .into()
     }
 
     fn player_view<'a>(
@@ -608,7 +569,7 @@ impl App {
         let steps = heat
             .iter()
             .enumerate()
-            .map(|(index, heat)| self.step_view(component, index, *heat, unit));
+            .map(|(index, heat)| self.heat_step_view(component, index, *heat, unit));
         let add = (heat.len() < MAX_HEAT).then(|| {
             let style = Style {
                 heat: heat.iter().copied().chain([next_heat(heat)]).collect(),
@@ -630,7 +591,7 @@ impl App {
     }
 
     /// A background and the temperature it begins at, which opens a picker below it.
-    fn step_view<'a>(
+    fn heat_step_view<'a>(
         &'a self,
         component: &'a Component,
         index: usize,

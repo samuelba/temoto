@@ -6,6 +6,7 @@ mod component;
 mod deck;
 mod grid;
 mod keys;
+mod steps;
 mod temperature;
 mod website;
 
@@ -19,5 +20,6 @@ pub use deck::{
 };
 pub use grid::{Area, Grid, GridError, Size};
 pub use keys::{Key, MAX_TYPED, Modifier, Shortcut};
+pub use steps::{MAX_STEPS, MAX_WAIT, Step};
 pub use temperature::TemperatureUnit;
 pub use website::Website;

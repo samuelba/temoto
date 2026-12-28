@@ -4,23 +4,28 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use temoto_deck::ComponentId;
+use temoto_link::hub::ConnectionId;
 use temoto_protocol::ActionStatus;
 use temoto_system::{apps, launch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 use super::keyboard::Keyboard;
 use super::request::Answer;
+use super::steps::{Ask, Runner, Stage};
 use super::touch::Program;
 
 /// How long a phone shows how a program went.
 const SHOWN: Duration = Duration::from_secs(2);
 /// A command that takes longer goes on by itself, and can be started again.
-const WATCHED: Duration = Duration::from_secs(30);
+pub const WATCHED: Duration = Duration::from_secs(30);
 
 #[derive(Debug)]
 pub struct Programs {
     keyboard: Keyboard,
+    locked: watch::Receiver<bool>,
+    asks: mpsc::Sender<Ask>,
     statuses: HashMap<ComponentId, ActionStatus>,
     /// Why they failed when they were last started. Phones are not told.
     failures: BTreeMap<ComponentId, String>,
@@ -45,10 +50,30 @@ enum Outcome {
     GoesOn,
 }
 
+impl Outcome {
+    fn of(result: Result<(), String>) -> Self {
+        result.map_or_else(Self::Failed, |()| Self::Done)
+    }
+}
+
+/// Starts it, and waits until it is known how that went.
+pub async fn started(program: Program, keyboard: &Keyboard) -> Result<(), String> {
+    let started = match program {
+        Program::App(id) => apps::start(&id).await,
+        Program::Command(script, shell) => launch::run(&script, shell).await,
+        Program::Website(address) => launch::browse(&address).await,
+        Program::Keys(strokes) => return keyboard.press(strokes).await,
+    };
+    started.map_err(|error| error.to_string())
+}
+
 impl Programs {
-    pub fn new(keyboard: Keyboard) -> Self {
+    /// Steps that only the loop of the service can do are asked for with `asks`.
+    pub fn new(keyboard: Keyboard, locked: watch::Receiver<bool>, asks: mpsc::Sender<Ask>) -> Self {
         Self {
             keyboard,
+            locked,
+            asks,
             statuses: HashMap::new(),
             failures: BTreeMap::new(),
             runs: HashMap::new(),
@@ -83,6 +108,42 @@ impl Programs {
     }
 
     pub fn start(&mut self, component: ComponentId, program: Program, answer: Option<Answer<()>>) {
+        let keyboard = self.keyboard.clone();
+        self.follow(component, answer, async move {
+            match timeout(WATCHED, started(program, &keyboard)).await {
+                Ok(result) => Outcome::of(result),
+                Err(_) => Outcome::GoesOn,
+            }
+        });
+    }
+
+    /// Does one after the other, for this phone or for whoever is at the computer.
+    pub fn start_steps(
+        &mut self,
+        component: ComponentId,
+        stages: Vec<Stage>,
+        phone: Option<ConnectionId>,
+        answer: Option<Answer<()>>,
+    ) {
+        let runner = Runner {
+            component,
+            phone,
+            keyboard: self.keyboard.clone(),
+            locked: self.locked.clone(),
+            asks: self.asks.clone(),
+        };
+        self.follow(component, answer, async move {
+            Outcome::of(runner.run(stages).await)
+        });
+    }
+
+    /// Shows how it goes, and answers how it went.
+    fn follow(
+        &mut self,
+        component: ComponentId,
+        answer: Option<Answer<()>>,
+        work: impl Future<Output = Outcome> + Send + 'static,
+    ) {
         let tell = move |result| {
             if let Some(answer) = answer {
                 // Whoever asked may have given up waiting.
@@ -95,22 +156,8 @@ impl Programs {
         };
         self.failures.remove(&component);
         self.statuses.insert(component, ActionStatus::Running);
-        let keyboard = self.keyboard.clone();
         self.work.spawn(async move {
-            let started = async {
-                let started = match program {
-                    Program::App(id) => apps::start(&id).await,
-                    Program::Command(script, shell) => launch::run(&script, shell).await,
-                    Program::Website(address) => launch::browse(&address).await,
-                    Program::Keys(strokes) => return keyboard.press(strokes).await,
-                };
-                started.map_err(|error| error.to_string())
-            };
-            let outcome = match timeout(WATCHED, started).await {
-                Ok(Ok(())) => Outcome::Done,
-                Ok(Err(error)) => Outcome::Failed(error),
-                Err(_) => Outcome::GoesOn,
-            };
+            let outcome = work.await;
             tell(match &outcome {
                 Outcome::Failed(error) => Err(error.clone()),
                 Outcome::Done | Outcome::GoesOn => Ok(()),
