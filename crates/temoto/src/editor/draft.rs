@@ -54,6 +54,8 @@ pub enum Edit {
     Import(Box<Deck>),
     RenameProfile(String),
     DeleteProfile,
+    /// Goes back to an earlier version of the whole deck.
+    Restore(Box<Deck>),
     SetGrid(Grid),
     Turn(Orientation),
     SetTheme(Theme, Option<Field>),
@@ -289,6 +291,11 @@ impl Draft {
                 let deck = deck.delete_profile(profile)?;
                 let first = deck.profiles[0].id;
                 Self::opening(deck, first, Some(lost("Profile deleted.")))?
+            }
+            Edit::Restore(earlier) => {
+                let draft = self.reloaded(*earlier).ok_or(DeckError::NoProfile)?;
+                let note = lost("This is the deck as it was then.");
+                (draft.deck, draft.place, Some(note))
             }
             Edit::SetGrid(grid) => {
                 let displaced = deck.displaced_by(profile, grid).len();

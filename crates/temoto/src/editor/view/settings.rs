@@ -19,7 +19,8 @@ fn edit(edit: Edit) -> Message {
 impl App {
     pub(super) fn settings_view<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
         let palette = self.palette;
-        let content = column![self.page_settings(draft), self.profile_settings(draft)];
+        let content = column![self.page_settings(draft), self.profile_settings(draft)]
+            .push(self.backups_view());
         style::scroll(
             container(content.spacing(space::XL)).padding(space::L),
             palette,

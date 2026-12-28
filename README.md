@@ -60,6 +60,13 @@ curl -fsSL https://github.com/samuelba/temoto/releases/latest/download/install.s
 Your deck and paired phones stay in `~/.config/temoto`, and the key that phones know this computer
 by in `~/.local/share/temoto`.
 
+### Earlier versions of your deck
+
+Before the first change of a day, Temoto keeps the deck as it was, in `~/.config/temoto/backups`.
+The last seven are under **Earlier versions**, below the settings of the profile. Going back is a
+change like any other, so you can undo it. If Temoto ever cannot read your deck, it says so, keeps
+the file there too, and offers the latest version that it can read.
+
 ## Pair a phone
 
 1. Open Temoto on the computer and press **Pair a phone**.

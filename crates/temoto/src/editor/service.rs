@@ -18,7 +18,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(500);
 #[derive(Debug, Clone)]
 pub enum Event {
     Connected(Arc<Connected>),
-    Status(Status),
+    Status(Box<Status>),
     /// It is not running, or does not talk to this editor, with the reason.
     Gone(String),
 }
@@ -85,7 +85,9 @@ async fn talk(
     connected();
     let _ = events.send(Event::Connected(Arc::new(service))).await;
     while changes.next().await.is_some() {
-        let _ = events.send(Event::Status(client.status().await?)).await;
+        let _ = events
+            .send(Event::Status(Box::new(client.status().await?)))
+            .await;
     }
     Ok(())
 }

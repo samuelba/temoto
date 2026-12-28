@@ -1,6 +1,7 @@
 //! The editor: a window to arrange the deck, which the service then sends to the phones.
 
 mod app;
+mod backups;
 mod board;
 mod catalog;
 mod devices;

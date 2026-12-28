@@ -17,14 +17,14 @@ use temoto_ui::hsv::Hsv;
 use temoto_ui::{Palette, Scheme};
 
 use super::app::{App, Carried, Dialog, Link, Message, Tab};
-use super::board;
 use super::devices::{self, Devices};
 use super::draft::{Draft, Edit, Field};
 use super::source;
 use super::updates::Step;
+use super::{backups, board};
 use crate::service::request::{Comparing, PhoneStatus, Status, Way};
 use crate::starter;
-use crate::storage::UsbDevice;
+use crate::storage::{Backups, Storage, UsbDevice};
 
 /// The headless renderer is not safe to use from several tests at once.
 static RENDERER: Mutex<()> = Mutex::new(());
@@ -394,4 +394,26 @@ fn single_rows_and_two_memories_draw() {
     let down = Key::Named(Named::ArrowDown);
     let _ = app.update(Message::Key(down, Modifiers::empty()));
     render(&app, "apps");
+}
+
+#[test]
+fn a_lost_deck_offers_an_earlier_version() {
+    let folder = tempfile::tempdir().unwrap();
+    let storage = Storage::at(folder.path());
+    let earlier = starter::deck().unwrap();
+    storage.save_deck(&earlier).unwrap();
+    storage.save_deck(&earlier).unwrap();
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    app.status.deck_lost = Some("~/.config/temoto/backups/unreadable-1.ron".to_owned());
+    render(&app, "no-backup");
+    let _ = app.update(Message::Backups(backups::Message::Found(
+        storage.backups().all(),
+    )));
+    render(&app, "lost-deck");
+    let deck = Backups::read(&app.backups[0]).map(Box::new);
+    let read = backups::Message::Read(deck.map_err(|error| error.to_string()));
+    let _ = app.update(Message::Backups(read));
+    assert_eq!(*app.draft.as_ref().unwrap().deck(), earlier);
+    assert!(app.toast.as_ref().unwrap().can_undo);
 }

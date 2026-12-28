@@ -164,3 +164,19 @@ fn an_imported_profile_opens_and_can_be_undone() {
     };
     assert!(text.contains("Check its command"));
 }
+
+#[test]
+fn an_earlier_version_can_be_undone_again() {
+    let mut draft = draft();
+    let earlier = draft.deck().clone();
+    let first = draft.page().id;
+    draft.edit(Edit::AddPage).unwrap();
+    let later = draft.deck().clone();
+    let note = draft
+        .edit(Edit::Restore(Box::new(earlier.clone())))
+        .unwrap();
+    assert!(matches!(note, Some(Note::Lost(_))));
+    assert_eq!((draft.deck(), draft.page().id), (&earlier, first));
+    draft.undo();
+    assert_eq!(*draft.deck(), later);
+}

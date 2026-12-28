@@ -86,6 +86,7 @@ impl App {
         column![self.header(draft)]
             .push(self.news_view())
             .push(lost)
+            .push(self.lost_deck_view())
             .push(panels)
             .spacing(space::M)
             .into()

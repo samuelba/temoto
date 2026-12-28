@@ -274,7 +274,7 @@ where
 /// A flat button with an icon and a label, `tone` for both.
 pub fn action<'a, Message: Clone + 'a>(
     glyph: Icon,
-    label: &'a str,
+    label: impl text::IntoFragment<'a>,
     tone: Color,
     palette: Palette,
     on_press: Option<Message>,

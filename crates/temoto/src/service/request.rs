@@ -50,6 +50,9 @@ pub struct Status {
     pub version: Option<Version>,
     #[serde(default)]
     pub updates: UpdateStatus,
+    /// The deck could not be read, so this is a new one. Says where the other is kept.
+    #[serde(default)]
+    pub deck_lost: Option<String>,
     /// Goes up whenever the icon of a website is new.
     #[serde(default)]
     pub website_icons: u64,

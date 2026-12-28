@@ -9,7 +9,7 @@ use temoto::service::request::{Request, Status, Way};
 use temoto::service::running::{Parts, run};
 use temoto::service::updates::Updates;
 use temoto::service::websites::Websites;
-use temoto::storage::Storage;
+use temoto::storage::{Storage, StoredDeck};
 use temoto_deck::{
     Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Orientation, PageId, Shell,
     Style,
@@ -48,6 +48,11 @@ struct Desktop {
 
 impl Desktop {
     async fn start(folder: &Path, deck: Deck) -> Self {
+        Self::start_without(folder, deck, None).await
+    }
+
+    /// `lost` is where a deck is that could not be read.
+    async fn start_without(folder: &Path, deck: Deck, lost: Option<&str>) -> Self {
         let storage = Storage::at(folder);
         let identity = storage.identity().unwrap();
         let devices = storage.devices().unwrap();
@@ -88,6 +93,7 @@ impl Desktop {
         let parts = Parts {
             storage,
             deck,
+            deck_lost: lost.map(str::to_owned),
             devices,
             hub,
             events,
@@ -407,7 +413,20 @@ async fn an_edited_deck_shows_at_once_and_is_kept() {
     });
     assert!(desktop.ask(set(broken)).await.is_err());
     assert_eq!(desktop.ask(Request::Deck).await.unwrap(), deck);
-    assert_eq!(Storage::at(folder.path()).deck().unwrap(), Some(deck));
+    let kept = Storage::at(folder.path()).deck().unwrap();
+    assert_eq!(kept, StoredDeck::Read(deck));
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn a_lost_deck_is_told_until_there_is_another() {
+    let folder = tempfile::tempdir().unwrap();
+    let lost = Some("backups/unreadable-1.ron");
+    let mut desktop = Desktop::start_without(folder.path(), empty(), lost).await;
+    desktop.until(|now| now.deck_lost.as_deref() == lost).await;
+    let set = |answer| Request::SetDeck(Box::new(empty()), answer);
+    desktop.ask(set).await.unwrap();
+    desktop.until(|now| now.deck_lost.is_none()).await;
     desktop.quit().await;
 }
 

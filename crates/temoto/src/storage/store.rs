@@ -20,17 +20,23 @@ pub fn read<T: DeserializeOwned>(
     let Some(bytes) = bytes(path)? else {
         return Ok(None);
     };
-    let parsed = std::str::from_utf8(&bytes)
-        .map_err(|error| error.to_string())
-        .and_then(|text| ron::from_str(text).map_err(|error| error.to_string()))
-        .and_then(|value| check(&value).map(|()| value));
-    match parsed {
+    match parse(&bytes, check) {
         Ok(value) => Ok(Some(value)),
         Err(error) => {
             keep_aside(path, &bytes, &error)?;
             Ok(None)
         }
     }
+}
+
+pub fn parse<T: DeserializeOwned>(
+    bytes: &[u8],
+    check: impl FnOnce(&T) -> Result<(), String>,
+) -> Result<T, String> {
+    std::str::from_utf8(bytes)
+        .map_err(|error| error.to_string())
+        .and_then(|text| ron::from_str(text).map_err(|error| error.to_string()))
+        .and_then(|value| check(&value).map(|()| value))
 }
 
 pub fn bytes(path: &Path) -> io::Result<Option<Vec<u8>>> {

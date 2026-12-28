@@ -39,6 +39,8 @@ const COVER_AGAIN: Duration = Duration::from_secs(3);
 pub struct Parts {
     pub storage: Storage,
     pub deck: Deck,
+    /// Where a deck is that could not be read.
+    pub deck_lost: Option<String>,
     pub devices: Devices,
     pub hub: Hub,
     pub events: mpsc::Receiver<Event>,
@@ -57,6 +59,7 @@ pub struct Parts {
 struct Service {
     storage: Storage,
     deck: Deck,
+    deck_lost: Option<String>,
     devices: Devices,
     hub: Hub,
     audio: Audio,
@@ -123,6 +126,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
     let mut service = Service {
         storage: parts.storage,
         deck: parts.deck,
+        deck_lost: parts.deck_lost,
         devices: parts.devices,
         hub: parts.hub,
         audio: parts.audio,
@@ -468,6 +472,7 @@ impl Service {
             .save_deck(&deck)
             .map_err(|error| error.to_string())?;
         self.deck = deck;
+        self.deck_lost = None;
         self.websites.follow(&self.deck);
         self.draw();
         Ok(())
@@ -660,6 +665,7 @@ impl Service {
             }),
             version: Some(temoto_update::current()),
             updates: self.updates.status().borrow().clone(),
+            deck_lost: self.deck_lost.clone(),
             website_icons: *self.websites.changes().borrow(),
         }
     }

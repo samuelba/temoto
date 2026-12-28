@@ -17,7 +17,7 @@ use super::updates::Updates;
 use super::websites::Websites;
 use crate::desktop::{ipc, tray};
 use crate::starter;
-use crate::storage::Storage;
+use crate::storage::{Storage, StoredDeck};
 
 pub async fn serve() -> anyhow::Result<()> {
     let bus = Connection::session()
@@ -29,9 +29,10 @@ pub async fn serve() -> anyhow::Result<()> {
         return Ok(());
     }
     let storage = Storage::of_user()?;
-    let deck = match storage.deck()? {
-        Some(deck) => deck,
-        None => starter::deck()?,
+    let (deck, deck_lost) = match storage.deck()? {
+        StoredDeck::Read(deck) => (deck, None),
+        StoredDeck::Missing => (starter::deck()?, None),
+        StoredDeck::Unreadable(kept) => (starter::deck()?, Some(kept.display().to_string())),
     };
     let devices = storage.devices()?;
     let (hub, events) = Hub::start(Config {
@@ -71,6 +72,7 @@ pub async fn serve() -> anyhow::Result<()> {
     let parts = Parts {
         storage,
         deck,
+        deck_lost,
         devices,
         hub,
         events,

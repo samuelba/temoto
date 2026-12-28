@@ -19,12 +19,12 @@ use super::devices::{self, Devices};
 use super::draft::{Draft, Edit, Field};
 use super::pictures::{self, Drawn, Pictures};
 use super::updates::{self, Updates};
-use super::{board, service, source, style, transfer};
+use super::{backups, board, service, source, style, transfer};
 use crate::desktop::ipc::{Client, ClientError};
 use crate::desktop::window::Present;
 use crate::desktop::{activation, appearance, launch, portal};
 use crate::service::request::Status;
-use crate::storage::{Geometry, Storage};
+use crate::storage::{Backup, Geometry, Storage};
 
 pub const SEARCH: &str = "search";
 const TOAST_STAYS: Duration = Duration::from_secs(6);
@@ -115,6 +115,7 @@ pub enum Message {
     },
     Update(updates::Message),
     Transfer(transfer::Message),
+    Backups(backups::Message),
     Devices(devices::Message),
     CloseDialog,
     AppsFound(Vec<DesktopApp>),
@@ -155,6 +156,8 @@ pub struct App {
     pub carry: Option<Carry>,
     pub dialog: Option<Dialog>,
     pub updates: Updates,
+    /// Earlier versions of the deck, the latest first.
+    pub backups: Vec<Backup>,
     pub toast: Option<Toast>,
     toasts: u32,
     /// Whether to get ready to pair as soon as the service answers.
@@ -189,6 +192,7 @@ impl App {
             carry: None,
             dialog: None,
             updates: Updates::new(),
+            backups: Vec::new(),
             toast: None,
             toasts: 0,
             wants_pairing,
@@ -289,6 +293,7 @@ impl App {
             }
             Message::Update(message) => self.update_itself(message),
             Message::Transfer(message) => self.transfer(message),
+            Message::Backups(message) => self.go_back(message),
             Message::ChooseApp(_)
             | Message::ChooseIcon(_)
             | Message::SearchDialog(_)
@@ -414,9 +419,15 @@ impl App {
                 } else {
                     Task::none()
                 };
-                Task::batch([new_status, self.draw_deck(), self.save(), open])
+                Task::batch([
+                    new_status,
+                    self.draw_deck(),
+                    self.save(),
+                    self.find_backups(),
+                    open,
+                ])
             }
-            service::Event::Status(status) => self.with_status(status),
+            service::Event::Status(status) => self.with_status(*status),
             service::Event::Gone(reason) => {
                 self.link = Link::Gone(reason);
                 self.status = Status::default();
@@ -461,7 +472,7 @@ impl App {
                 if std::mem::take(&mut self.may_discard) {
                     self.toast = None;
                 }
-                self.save()
+                Task::batch([self.save(), self.find_backups()])
             }
             Err(error) => self.warn(format!("Not saved: {error}")),
         }
