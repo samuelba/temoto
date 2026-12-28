@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.samuelba.temoto.core.domain.DesktopRepository
 import dev.samuelba.temoto.core.domain.PairingRepository
 import dev.samuelba.temoto.core.domain.SettingsRepository
+import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +28,7 @@ data class SettingsUiState(
 sealed interface SettingsEvent {
     data class HapticsChanged(val isOn: Boolean) : SettingsEvent
     data class KeepScreenOnChanged(val isOn: Boolean) : SettingsEvent
+    data class DimAfterChanged(val dimAfter: DimAfter) : SettingsEvent
     data class CountdownSoundChanged(val isOn: Boolean) : SettingsEvent
     data object ForgetAsked : SettingsEvent
     data object ForgetConfirmed : SettingsEvent
@@ -51,6 +53,7 @@ class SettingsViewModel @Inject constructor(
         when (event) {
             is SettingsEvent.HapticsChanged -> change { it.copy(haptics = event.isOn) }
             is SettingsEvent.KeepScreenOnChanged -> change { it.copy(keepScreenOn = event.isOn) }
+            is SettingsEvent.DimAfterChanged -> change { it.copy(dimAfter = event.dimAfter) }
             is SettingsEvent.CountdownSoundChanged -> change { it.copy(countdownSound = event.isOn) }
             SettingsEvent.ForgetAsked -> isForgetting.value = true
             SettingsEvent.ForgetCancelled -> isForgetting.value = false

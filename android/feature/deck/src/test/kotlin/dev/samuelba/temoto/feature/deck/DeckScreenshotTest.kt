@@ -41,6 +41,7 @@ import dev.samuelba.temoto.core.model.Battery
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
@@ -51,6 +52,7 @@ import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
 import dev.samuelba.temoto.core.model.Run
+import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.feature.deck.tile.LocalNow
@@ -58,6 +60,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -69,6 +72,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.sin
 import dev.samuelba.temoto.core.designsystem.R as Design
 
@@ -193,16 +197,26 @@ class DeckScreenshotTest {
     )
 
     /** The clock never stands still, so the test moves it by hand. */
-    private fun show(state: DeckUiState, turns: Flow<PageId> = emptyFlow()) {
+    private fun show(state: DeckUiState, turns: Flow<PageId> = emptyFlow(), onDimmed: (Boolean) -> Unit = {}) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, events::add, {}, { gets++ }, {}, turns) }
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, events::add, {}, { gets++ }, {}, turns, onDimmed) }
         }
         compose.mainClock.advanceTimeBy(1_000)
     }
 
+    private fun shootAfter(name: String, minutes: Int, onDimmed: (Boolean) -> Unit) {
+        show(state(layout(*home)), onDimmed = onDimmed)
+        compose.mainClock.advanceTimeBy(minutes * 60_000L + 2_000)
+        save(name)
+    }
+
     private fun shoot(name: String, state: DeckUiState) {
         show(state)
+        save(name)
+    }
+
+    private fun save(name: String) {
         val directory = File("build/screenshots").apply { mkdirs() }
         val picture = compose.onRoot().captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -450,6 +464,60 @@ class DeckScreenshotTest {
         feel.press()
         val attributes = motor.vibrationAttributesFromLastVibration as VibrationAttributes
         assertEquals("not as touch feedback, which the phone may ignore", VibrationAttributes.USAGE_MEDIA, attributes.usage)
+    }
+
+    @Test
+    fun `the touch that wakes up the deck does nothing else`() {
+        var isDim = false
+        shootAfter("phone_dim", minutes = 5) { isDim = it }
+        assertTrue(isDim)
+        events.clear()
+        compose.onRoot().performTouchInput { click(center) }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertFalse(isDim)
+        assertEquals(emptyList<DeckEvent>(), events)
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(DeckEvent.Touched(home[1], Gesture.Next), events.last())
+        compose.mainClock.advanceTimeBy(4 * 60_000)
+        assertFalse("it was touched", isDim)
+        compose.mainClock.advanceTimeBy(60_000)
+        assertTrue(isDim)
+    }
+
+    @Test
+    fun `a deck that is needed stays bright`() {
+        var isDim = false
+        val usual = state(layout(*home))
+        var state by mutableStateOf(usual.copy(isRinging = true))
+        fun become(next: DeckUiState, forMillis: Long) {
+            compose.runOnUiThread { state = next }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(forMillis)
+        }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, {}, {}, {}, {}) { isDim = it } }
+        }
+        compose.mainClock.advanceTimeBy(6 * 60_000L)
+        assertFalse("it rings", isDim)
+        become(usual.copy(settings = Settings(dimAfter = DimAfter.NEVER)), 20 * 60_000L)
+        assertFalse("the user does not want it", isDim)
+        become(usual.copy(settings = Settings(keepScreenOn = false)), 20 * 60_000L)
+        assertFalse("the phone turns it off", isDim)
+        become(usual, 6 * 60_000L)
+        assertTrue(isDim)
+        become(usual.copy(isRinging = true), 1_000)
+        assertFalse("it rings again", isDim)
+    }
+
+    @Test
+    fun `the deck wanders within its margin`() {
+        val places = (0..500).map(::wanderedAfter)
+        assertEquals(0 to 0, places.first())
+        assertTrue(places.all { (x, y) -> abs(x) <= 4 && abs(y) <= 3 })
+        assertTrue(places.zipWithNext().all { (a, b) -> abs(a.first - b.first) <= 1 && abs(a.second - b.second) <= 1 })
+        assertTrue(places.toSet().size > 20)
     }
 
     @Test

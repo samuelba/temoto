@@ -147,8 +147,10 @@ class DeckViewModelTest {
         viewModel.onEvent(DeckEvent.TimerToggled(countdown))
         advanceTimeBy(10_100)
         assertTrue(alarm.isRinging)
+        assertTrue(viewModel.state.value.isRinging)
         advanceTimeBy(60_000)
         assertFalse(alarm.isRinging)
+        assertFalse(viewModel.state.value.isRinging)
         viewModel.onEvent(DeckEvent.TimerReset(countdown))
         assertTrue(timers.runs.value.isEmpty())
     }

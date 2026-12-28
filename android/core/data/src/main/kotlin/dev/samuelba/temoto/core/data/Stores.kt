@@ -13,6 +13,7 @@ import dev.samuelba.temoto.core.domain.TimerRepository
 import dev.samuelba.temoto.core.model.Address
 import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ComponentId
+import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.core.model.Settings
@@ -48,6 +49,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
             val now = change(preferences.settings())
             preferences[HAPTICS] = now.haptics
             preferences[KEEP_SCREEN_ON] = now.keepScreenOn
+            preferences[DIM_AFTER] = now.dimAfter.name
             preferences[COUNTDOWN_SOUND] = now.countdownSound
         }
     }
@@ -57,6 +59,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
         return Settings(
             haptics = this[HAPTICS] ?: usual.haptics,
             keepScreenOn = this[KEEP_SCREEN_ON] ?: usual.keepScreenOn,
+            dimAfter = DimAfter.entries.find { it.name == this[DIM_AFTER] } ?: usual.dimAfter,
             countdownSound = this[COUNTDOWN_SOUND] ?: usual.countdownSound,
         )
     }
@@ -64,6 +67,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
     private companion object {
         val HAPTICS = booleanPreferencesKey("haptics")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val DIM_AFTER = stringPreferencesKey("dim_after")
         val COUNTDOWN_SOUND = booleanPreferencesKey("countdown_sound")
     }
 }

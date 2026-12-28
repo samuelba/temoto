@@ -204,12 +204,12 @@ class DeckViewModel @Inject constructor(
             try {
                 while (true) {
                     val now = clock.now()
-                    if (at.any { now - it in 0 until RINGS_FOR }) ring() else alarm.stop()
+                    if (at.any { now - it in 0 until RINGS_FOR }) ring() else silence()
                     val next = at.flatMap { listOf(it, it + RINGS_FOR) }.filter { it > now }.minOrNull()
                     if (next == null) awaitCancellation() else delay(next - now)
                 }
             } finally {
-                alarm.stop()
+                silence()
             }
         }
     }
@@ -217,6 +217,12 @@ class DeckViewModel @Inject constructor(
     private fun ring() {
         val settings = _state.value.settings
         alarm.start(withSound = settings.countdownSound, withVibration = settings.haptics)
+        _state.update { it.copy(isRinging = true) }
+    }
+
+    private fun silence() {
+        alarm.stop()
+        _state.update { it.copy(isRinging = false) }
     }
 
     private companion object {

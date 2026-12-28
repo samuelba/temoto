@@ -1,6 +1,7 @@
 package dev.samuelba.temoto.feature.settings
 
 import app.cash.turbine.test
+import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.testing.FakeDesktopRepository
@@ -30,8 +31,12 @@ class SettingsViewModelTest {
     fun `switches are stored`() {
         model.onEvent(SettingsEvent.HapticsChanged(false))
         model.onEvent(SettingsEvent.KeepScreenOnChanged(false))
+        model.onEvent(SettingsEvent.DimAfterChanged(DimAfter.ONE_MINUTE))
         model.onEvent(SettingsEvent.CountdownSoundChanged(false))
-        assertEquals(Settings(haptics = false, keepScreenOn = false, countdownSound = false), settings.settings.value)
+        val changed = Settings(
+            haptics = false, keepScreenOn = false, dimAfter = DimAfter.ONE_MINUTE, countdownSound = false,
+        )
+        assertEquals(changed, settings.settings.value)
     }
 
     @Test

@@ -30,6 +30,8 @@ data class DeckUiState(
     /** What the graphs showed lately, the latest last. */
     val history: Map<ComponentId, List<GraphPoint>> = emptyMap(),
     val battery: Battery? = null,
+    /** Whether a countdown ended that nobody has touched yet. */
+    val isRinging: Boolean = false,
     val settings: Settings = Settings(),
     /** The button that waits for the user to say that they mean it. */
     val confirming: Placed? = null,

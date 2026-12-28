@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.samuelba.temoto.core.model.Address
 import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ComponentId
+import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.core.model.Settings
@@ -32,6 +33,8 @@ class StoresTest {
         assertEquals(Settings(), settings.settings.first())
         settings.update { it.copy(haptics = false) }
         assertEquals(Settings(haptics = false), settings.settings.first())
+        settings.update { it.copy(dimAfter = DimAfter.NEVER) }
+        assertEquals(Settings(haptics = false, dimAfter = DimAfter.NEVER), settings.settings.first())
     }
 
     @Test

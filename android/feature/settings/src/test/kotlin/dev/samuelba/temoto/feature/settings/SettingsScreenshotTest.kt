@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import dev.samuelba.temoto.core.model.DimAfter
+import dev.samuelba.temoto.core.model.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -28,8 +30,8 @@ class SettingsScreenshotTest {
     private val events = mutableListOf<SettingsEvent>()
     private var gets = 0
 
-    private fun shoot(name: String, desktop: String? = "Workshop", version: String? = "0.1.0") {
-        val state = SettingsUiState(desktop = desktop, desktopVersion = version)
+    private fun shoot(name: String, desktop: String? = "Workshop", version: String? = "0.1.0", settings: Settings = Settings()) {
+        val state = SettingsUiState(settings, desktop, version)
         compose.setContent { SettingsScreen(state, "0.1.0", events::add, {}, {}, { gets++ }) }
         val directory = File("build/screenshots").apply { mkdirs() }
         val picture = compose.onRoot().captureToImage().asAndroidBitmap()
@@ -55,4 +57,21 @@ class SettingsScreenshotTest {
     @Test
     @Config(qualifiers = "w800dp-h1280dp-notnight-hdpi")
     fun `light tablet`() = shoot("settings_light_tablet", desktop = null)
+
+    @Test
+    fun `the time until it dims is chosen`() {
+        shoot("settings_dim")
+        compose.onNodeWithText("15 min").performClick()
+        assertEquals(listOf(SettingsEvent.DimAfterChanged(DimAfter.FIFTEEN_MINUTES)), events)
+    }
+
+    @Test
+    fun `nothing dims if the phone turns off its screen`() {
+        shoot("settings_screen_off", settings = Settings(keepScreenOn = false))
+        compose.onNodeWithText("15 min").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    fun `fits a small phone`() = shoot("settings_small")
 }

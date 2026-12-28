@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +17,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -41,6 +45,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.TemotoTheme
+import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.isNewerVersionThan
 import dev.samuelba.temoto.core.designsystem.R as Design
 
@@ -118,6 +123,10 @@ internal fun SettingsScreen(
                     stringResource(R.string.settings_screen_hint),
                     state.settings.keepScreenOn,
                 ) { onEvent(SettingsEvent.KeepScreenOnChanged(it)) }
+                if (state.settings.keepScreenOn) {
+                    Line(stringResource(R.string.settings_dim), hint = stringResource(R.string.settings_dim_hint))
+                    DimChoice(state.settings.dimAfter) { onEvent(SettingsEvent.DimAfterChanged(it)) }
+                }
                 Choice(
                     stringResource(R.string.settings_sound),
                     stringResource(R.string.settings_sound_hint),
@@ -181,6 +190,35 @@ private fun Choice(title: String, hint: String?, isOn: Boolean, onChange: (Boole
     Line(title, Modifier.toggleable(isOn, role = Role.Switch, onValueChange = onChange), hint) {
         Switch(isOn, onCheckedChange = null)
     }
+
+@Composable
+private fun DimChoice(chosen: DimAfter, onChange: (DimAfter) -> Unit) = FlowRow(
+    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).selectableGroup(),
+    Arrangement.spacedBy(8.dp),
+    Arrangement.spacedBy(8.dp),
+) {
+    val palette = LocalPalette.current
+    DimAfter.entries.forEach { choice ->
+        val isChosen = choice == chosen
+        val minutes = choice.minutes
+        Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .clip(CircleShape)
+                .background(if (isChosen) palette.accent else palette.surfaceHighest)
+                .selectable(isChosen, role = Role.RadioButton) { onChange(choice) }
+                .padding(horizontal = 18.dp),
+            Alignment.Center,
+        ) {
+            Text(
+                if (minutes == null) stringResource(R.string.settings_dim_never) else stringResource(R.string.settings_dim_minutes, minutes),
+                color = if (isChosen) palette.onAccent else palette.text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+        }
+    }
+}
 
 @Composable
 private fun ForgetDialog(desktop: String, onEvent: (SettingsEvent) -> Unit) = AlertDialog(

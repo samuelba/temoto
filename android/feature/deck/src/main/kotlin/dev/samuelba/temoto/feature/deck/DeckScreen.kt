@@ -36,8 +36,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +58,7 @@ import dev.samuelba.temoto.core.designsystem.LocalFeel
 import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.TemotoTheme
 import dev.samuelba.temoto.core.designsystem.rememberFeel
+import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.Orientation
@@ -71,20 +75,27 @@ import dev.samuelba.temoto.core.designsystem.R as Design
 
 private val BAR = 40.dp
 
-/** [onShown] hears which way the desktop wants the deck to be held, and whether the screen stays on. */
+/** What the deck asks of the window that it is in. */
+data class DeckWindow(
+    /** Which way the desktop wants the deck to be held. */
+    val orientation: Orientation? = null,
+    val keepScreenOn: Boolean = false,
+    val isDim: Boolean = false,
+)
+
 @Composable
 fun DeckRoute(
     onPair: () -> Unit,
     onGetApp: () -> Unit,
     onSettings: () -> Unit,
-    onShown: (Orientation?, keepScreenOn: Boolean) -> Unit,
+    onShown: (DeckWindow) -> Unit,
     viewModel: DeckViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val feel = rememberFeel(state.settings.haptics)
-    LaunchedEffect(state.layout?.orientation, state.settings.keepScreenOn) {
-        onShown(state.layout?.orientation, state.settings.keepScreenOn && state.layout != null)
-    }
+    var isDim by remember { mutableStateOf(false) }
+    val window = DeckWindow(state.layout?.orientation, state.settings.keepScreenOn && state.layout != null, isDim)
+    LaunchedEffect(window) { onShown(window) }
     LaunchedEffect(feel) {
         viewModel.effects.collect { effect ->
             when (effect) {
@@ -95,7 +106,7 @@ fun DeckRoute(
     // The cable needs no permission, so there is a moment for it to be found first.
     if (state.status == LinkStatus.Connecting) AskForNetwork(after = 4.seconds)
     CompositionLocalProvider(LocalFeel provides feel) {
-        DeckScreen(state, viewModel::onEvent, onPair, onGetApp, onSettings, viewModel.turns)
+        DeckScreen(state, viewModel::onEvent, onPair, onGetApp, onSettings, viewModel.turns) { isDim = it }
     }
 }
 
@@ -107,14 +118,20 @@ internal fun DeckScreen(
     onGetApp: () -> Unit,
     onSettings: () -> Unit,
     turns: Flow<PageId> = emptyFlow(),
+    onDimmed: (Boolean) -> Unit = {},
 ) {
     val layout = state.layout
     if (layout == null || state.status == LinkStatus.NotPaired) {
+        LaunchedEffect(Unit) { onDimmed(false) }
         TemotoTheme { NoDeck(state.status, onPair, onGetApp, onSettings) }
         return
     }
     TemotoTheme(isLight = layout.isLight, accent = layout.accent?.toColor()) {
-        Deck(state, layout, turns, onEvent, onPair, onGetApp, onSettings)
+        val dimAfter = if (state.settings.keepScreenOn) state.settings.dimAfter else DimAfter.NEVER
+        val isNeeded = state.isRinging || state.confirming != null || state.timed != null
+        Dimming(dimAfter, isNeeded, onDimmed) {
+            Deck(state, layout, turns, onEvent, onPair, onGetApp, onSettings)
+        }
         state.confirming?.let { ConfirmDialog(it, onEvent) }
         state.timed?.let { key(it.control) { TimeDialog(it, onEvent) } }
     }
@@ -145,7 +162,7 @@ private fun Deck(
             .collect { page -> if (page != null) report(DeckEvent.PageShown(page)) }
     }
     LaunchedEffect(turns) { turns.collect { goTo(it) } }
-    BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.background).safeDrawingPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.background).safeDrawingPadding().wandering()) {
         val isWide = maxWidth > maxHeight
         val content = @Composable { modifier: Modifier ->
             HorizontalPager(pager, modifier, key = { layout.pages.getOrNull(it)?.id?.value ?: it }) { index ->

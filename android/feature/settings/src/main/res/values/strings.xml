@@ -18,6 +18,10 @@
     <string name="settings_haptics">Vibrate on touch</string>
     <string name="settings_screen">Keep the screen on</string>
     <string name="settings_screen_hint">While the deck is shown</string>
+    <string name="settings_dim">Dim the screen</string>
+    <string name="settings_dim_hint">When nobody touches it. A touch then only wakes it.</string>
+    <string name="settings_dim_minutes">%1$d min</string>
+    <string name="settings_dim_never">Never</string>
     <string name="settings_sound">Sound when a countdown ends</string>
     <string name="settings_sound_hint">Only while Temoto is open</string>
     <string name="settings_edit_hint">Pages and components are arranged in Temoto on your computer.</string>

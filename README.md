@@ -91,6 +91,13 @@ asks whether to open Temoto for the cable. USB debugging is not needed.
 While Temoto uses the cable, file transfer to that phone is off. Phones that you did not switch on
 are left alone.
 
+### The phone's screen
+
+The screen stays on while the deck is shown, and dims after five minutes without a touch. The next
+touch only wakes it up, and so does a countdown that ends. The deck also moves by a hair every
+minute, so that nothing burns in. The settings of the app change the time, or leave the screen to
+the phone.
+
 ## What goes on a page
 
 | | |
