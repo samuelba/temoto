@@ -7,7 +7,7 @@ use iced::advanced::widget::operation::focusable::count;
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::widget::operation;
 use iced::{Point, Size, Subscription, Task, Theme, window};
-use temoto_deck::{Area, ComponentId, Deck, IconSource, Kind, PageId, ProfileId};
+use temoto_deck::{ComponentId, Deck, IconSource, Kind, PageId, ProfileId};
 use temoto_system::apps::App as DesktopApp;
 use temoto_system::battery::Battery;
 use temoto_system::{battery, media};
@@ -160,7 +160,7 @@ pub struct App {
     pub search: String,
     pub typed: Option<(Field, String)>,
     pub color: Option<(Field, Hsv)>,
-    pub drag: Option<(ComponentId, Area)>,
+    pub drag: Option<board::Dragged>,
     pub carry: Option<Carry>,
     pub dialog: Option<Dialog>,
     pub updates: Updates,
@@ -568,7 +568,8 @@ impl App {
             Key::Character("y") if modifiers.command() => self.update(Message::Redo),
             Key::Character("f") if modifiers.command() => operation::focus(SEARCH),
             Key::Character("d") if modifiers.command() => self.with_selected(Edit::Duplicate),
-            Key::Named(Named::Delete | Named::Backspace) => self.with_placed(Edit::TakeOff),
+            Key::Character("a") if modifiers.command() => self.change_draft(Draft::select_page),
+            Key::Named(Named::Delete | Named::Backspace) => self.take_off_selected(),
             Key::Named(Named::Escape) => self.update(Message::Select(None)),
             Key::Named(Named::ArrowLeft) => nudge_unless_typing((-1, 0), modifiers.shift()),
             Key::Named(Named::ArrowRight) => nudge_unless_typing((1, 0), modifiers.shift()),

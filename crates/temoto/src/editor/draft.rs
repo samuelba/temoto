@@ -1,20 +1,24 @@
 //! The deck while it is edited: what it was before, and which part of it is shown.
 
+use std::collections::BTreeSet;
+
 use temoto_deck::{
     Area, Component, ComponentId, Deck, DeckError, Grid, GridError, Kind, Orientation, Page,
     PageId, Profile, ProfileId, Style, TemperatureUnit, Theme,
 };
 
+use super::board::Dragged;
 use super::steps::{StepAt, presses_keys};
 
 const STEPS: usize = 200;
 
 /// Where the user is in the deck.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Place {
     profile: ProfileId,
     page: PageId,
-    selected: Option<ComponentId>,
+    /// Several are all on the page.
+    selected: BTreeSet<ComponentId>,
 }
 
 /// Something that changes many times in a row, such as a text while it is typed, and is undone
@@ -29,6 +33,9 @@ pub enum Field {
     Seconds(ComponentId),
     Background(ComponentId),
     Foreground(ComponentId),
+    /// The background of everything that is selected.
+    Backgrounds,
+    Foregrounds,
     /// The background from a temperature on, by its place among them.
     Heat(ComponentId, usize),
     /// The script, text or address of a step.
@@ -47,10 +54,13 @@ pub enum Edit {
     /// Puts a component of the library on the shown page.
     Place(ComponentId, Option<Area>),
     Arrange(ComponentId, Area),
-    TakeOff(ComponentId),
+    /// Moves what is selected by some columns and rows.
+    Shift((i16, i16)),
+    TakeOff(Vec<ComponentId>),
     Duplicate(ComponentId),
-    Delete(ComponentId),
+    Delete(Vec<ComponentId>),
     Change(Component, Option<Field>),
+    ChangeAll(Vec<Component>, Option<Field>),
     AddPage,
     RenamePage(String),
     /// The apps that phones turn to the shown page for.
@@ -100,7 +110,7 @@ impl Draft {
         let place = Place {
             profile: profile.id,
             page: profile.pages.first()?.id,
-            selected: None,
+            selected: BTreeSet::new(),
         };
         Some(Self {
             deck,
@@ -116,7 +126,10 @@ impl Draft {
         let mut draft = Self::new(deck)?;
         draft.open_profile(self.place.profile);
         draft.open_page(self.place.page);
-        draft.select(self.place.selected);
+        match self.selected() {
+            Some(component) => draft.select(Some(component.id)),
+            None => draft.select_shown(|id| self.place.selected.contains(&id)),
+        }
         Some(draft)
     }
 
@@ -135,8 +148,20 @@ impl Draft {
         profile.page(self.place.page).unwrap_or(&profile.pages[0])
     }
 
+    /// The selected component, unless there are several.
     pub fn selected(&self) -> Option<&Component> {
-        self.deck.component(self.place.selected?)
+        let mut selected = self.selection();
+        selected.next().filter(|_| selected.next().is_none())
+    }
+
+    /// Everything that is selected.
+    pub fn selection(&self) -> impl Iterator<Item = &Component> {
+        let ids = self.place.selected.iter();
+        ids.filter_map(|id| self.deck.component(*id))
+    }
+
+    pub fn selected_ids(&self) -> &BTreeSet<ComponentId> {
+        &self.place.selected
     }
 
     pub fn open_profile(&mut self, id: ProfileId) {
@@ -150,7 +175,7 @@ impl Draft {
         self.go(Place {
             profile: id,
             page: page.id,
-            selected: None,
+            selected: BTreeSet::new(),
         });
     }
 
@@ -158,14 +183,36 @@ impl Draft {
         if self.profile().page(page).is_some() {
             self.go(Place {
                 page,
-                selected: None,
-                ..self.place
+                ..self.unselected()
             });
         }
     }
 
     pub fn select(&mut self, component: Option<ComponentId>) {
         let selected = component.filter(|id| self.deck.component(*id).is_some());
+        self.go(Place {
+            selected: selected.into_iter().collect(),
+            ..self.place
+        });
+    }
+
+    /// Adds a component of the page to those that are selected, or leaves it out.
+    pub fn toggle(&mut self, component: ComponentId) {
+        let was = self.place.selected.clone();
+        self.select_shown(|id| was.contains(&id) != (id == component));
+    }
+
+    pub fn select_page(&mut self) {
+        self.select_shown(|_| true);
+    }
+
+    /// Selects those on the page that are wanted.
+    fn select_shown(&mut self, is_wanted: impl Fn(ComponentId) -> bool) {
+        let shown = self.page().placements.iter();
+        let selected = shown
+            .map(|placement| placement.component)
+            .filter(|id| is_wanted(*id))
+            .collect();
         self.go(Place {
             selected,
             ..self.place
@@ -188,7 +235,7 @@ impl Draft {
     pub fn undo(&mut self) {
         if let Some((deck, place)) = self.past.pop() {
             let now = std::mem::replace(&mut self.deck, deck);
-            self.future.push((now, self.place));
+            self.future.push((now, self.place.clone()));
             self.go(place);
         }
     }
@@ -196,21 +243,31 @@ impl Draft {
     pub fn redo(&mut self) {
         if let Some((deck, place)) = self.future.pop() {
             let now = std::mem::replace(&mut self.deck, deck);
-            self.past.push((now, self.place));
+            self.past.push((now, self.place.clone()));
             self.go(place);
         }
     }
 
-    /// The deck as it would be with the component there.
-    pub fn arranged(&self, component: ComponentId, area: Area) -> Result<Deck, DeckError> {
-        self.deck
-            .arrange(self.place.profile, self.place.page, component, area)
+    /// The deck as it would be if what is dragged were let go.
+    pub fn arranged(&self, dragged: Dragged) -> Result<Deck, DeckError> {
+        let Place {
+            profile,
+            page,
+            selected,
+        } = &self.place;
+        match dragged {
+            Dragged::One(id, area) => self.deck.arrange(*profile, *page, id, area),
+            Dragged::All(by) => {
+                let ids: Vec<_> = selected.iter().copied().collect();
+                self.deck.shift(*profile, *page, &ids, by)
+            }
+        }
     }
 
     /// Makes a change, and says what the user should know about it.
     pub fn edit(&mut self, edit: Edit) -> Result<Option<Note>, DeckError> {
         let field = match &edit {
-            Edit::Change(_, field) | Edit::SetTheme(_, field) => *field,
+            Edit::Change(_, field) | Edit::ChangeAll(_, field) | Edit::SetTheme(_, field) => *field,
             Edit::RenamePage(_) => Some(Field::PageName(self.place.page)),
             Edit::RenameProfile(_) => Some(Field::ProfileName(self.place.profile)),
             _ => None,
@@ -220,7 +277,7 @@ impl Draft {
             let goes_on = field.is_some() && field == self.typing;
             let before = std::mem::replace(&mut self.deck, deck);
             if !goes_on {
-                self.past.push((before, self.place));
+                self.past.push((before, self.place.clone()));
                 let surplus = self.past.len().saturating_sub(STEPS);
                 self.past.drain(..surplus);
             }
@@ -234,7 +291,7 @@ impl Draft {
     fn after(&self, edit: Edit) -> Result<Change, DeckError> {
         let Place { profile, page, .. } = self.place;
         let deck = &self.deck;
-        let stay = |deck: Deck| (deck, self.place, None);
+        let stay = |deck: Deck| (deck, self.place.clone(), None);
         Ok(match edit {
             Edit::Create(kind, area) => {
                 let kind = self.with_other_page(kind);
@@ -255,16 +312,27 @@ impl Draft {
                 }
                 (deck, place, None)
             }
-            Edit::Arrange(id, area) => stay(self.arranged(id, area)?),
-            Edit::TakeOff(id) => {
-                let deck = deck.take_off(profile, page, id)?;
+            Edit::Arrange(id, area) => stay(self.arranged(Dragged::One(id, area))?),
+            Edit::Shift(by) => stay(self.arranged(Dragged::All(by))?),
+            Edit::TakeOff(ids) => {
+                let without = |deck: Deck, id| deck.take_off(profile, page, id);
+                let deck = ids.into_iter().try_fold(deck.clone(), without)?;
                 (deck, self.unselected(), None)
             }
-            Edit::Delete(id) => {
-                let deck = deck.delete_component(id)?;
-                (deck, self.unselected(), Some(lost("Component deleted.")))
+            Edit::Delete(ids) => {
+                let note = match ids.len() {
+                    1 => lost("Component deleted."),
+                    count => lost(format!("{count} components deleted.")),
+                };
+                let without = |deck: Deck, id| deck.delete_component(id);
+                let deck = ids.into_iter().try_fold(deck.clone(), without)?;
+                (deck, self.unselected(), Some(note))
             }
             Edit::Change(component, _) => stay(deck.update_component(component)?),
+            Edit::ChangeAll(components, _) => {
+                let with = |deck: Deck, component| deck.update_component(component);
+                stay(components.into_iter().try_fold(deck.clone(), with)?)
+            }
             Edit::AddPage => {
                 let (deck, page) = deck.add_page(profile, "")?;
                 let place = Place {
@@ -312,7 +380,7 @@ impl Draft {
                 let displaced = deck.displaced_by(profile, grid).len();
                 let orientation = self.profile().orientation;
                 let deck = deck.set_grid(profile, grid, orientation)?;
-                (deck, self.place, displaced_note(displaced))
+                (deck, self.place.clone(), displaced_note(displaced))
             }
             Edit::Turn(orientation) => stay(deck.turn(profile, orientation)?),
             Edit::SetTheme(theme, _) => stay(deck.set_theme(profile, theme)?),
@@ -340,7 +408,7 @@ impl Draft {
 
     fn unselected(&self) -> Place {
         Place {
-            selected: None,
+            selected: BTreeSet::new(),
             ..self.place
         }
     }
@@ -350,7 +418,7 @@ impl Draft {
         let place = Place {
             profile: id,
             page: profile.pages.first().ok_or(DeckError::NoPage)?.id,
-            selected: None,
+            selected: BTreeSet::new(),
         };
         Ok((deck, place, note))
     }
@@ -363,7 +431,7 @@ impl Draft {
         area: Option<Area>,
     ) -> Result<Change, DeckError> {
         let place = Place {
-            selected: Some(id),
+            selected: BTreeSet::from([id]),
             ..self.place
         };
         let size = deck

@@ -34,7 +34,7 @@ fn undo_goes_back_to_the_deck_and_to_the_place() {
     let before = draft.deck().clone();
     let first = draft.page().id;
     let id = draft.page().placements[0].component;
-    draft.edit(Edit::TakeOff(id)).unwrap();
+    draft.edit(Edit::TakeOff(vec![id])).unwrap();
     let after = draft.deck().clone();
     let second = draft.profile().pages[1].id;
     draft.open_page(second);
@@ -242,4 +242,40 @@ fn an_earlier_version_can_be_undone_again() {
     assert_eq!((draft.deck(), draft.page().id), (&earlier, first));
     draft.undo();
     assert_eq!(*draft.deck(), later);
+}
+
+#[test]
+fn several_selected_components_are_deleted_and_come_back_together() {
+    let mut draft = draft();
+    draft.select_page();
+    let ids = draft.selected_ids().clone();
+    let count = ids.len();
+    let before = draft.deck().clone();
+    let note = draft
+        .edit(Edit::Delete(ids.iter().copied().collect()))
+        .unwrap();
+    let told = format!("{count} components deleted.");
+    assert_eq!(note, Some(Note::Lost(told)));
+    assert!(draft.page().placements.is_empty());
+    draft.undo();
+    assert_eq!((draft.deck(), draft.selected_ids()), (&before, &ids));
+}
+
+#[test]
+fn only_components_of_the_page_join_a_selection() {
+    let draft = draft();
+    let shown = draft.page().placements[0].component;
+    let (deck, kept) = draft
+        .deck()
+        .add_component(Kind::Stopwatch, Style::default())
+        .unwrap();
+    let mut draft = Draft::new(deck).unwrap();
+    draft.select(Some(kept));
+    draft.toggle(shown);
+    assert_eq!(draft.selected().unwrap().id, shown);
+    draft.select_page();
+    let same = draft.reloaded(draft.deck().clone()).unwrap();
+    assert_eq!(same.selected_ids(), draft.selected_ids());
+    draft.open_page(draft.profile().pages[1].id);
+    assert!(draft.selected_ids().is_empty());
 }

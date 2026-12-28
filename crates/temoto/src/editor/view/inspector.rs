@@ -1,16 +1,15 @@
 //! The properties of the selected component.
 
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
-use iced::{Alignment, Color, Element, Font, Length};
+use iced::{Alignment, Element, Font, Length};
 use temoto_deck::{
     Component, Heat, IconSource, Kind, MAX_TEXT, Metric, MetricView, Rgb, Style, TemperatureUnit,
     VolumeControl,
 };
-use temoto_ui::color_picker::color_picker;
 use temoto_ui::hsv::Hsv;
 use temoto_ui::icon::Icon;
 use temoto_ui::widget::{ghost, pill, small_icon_button};
-use temoto_ui::{radius, readable_on, space};
+use temoto_ui::{readable_on, space};
 
 use super::keys::{NO_PASSWORDS, PUT_TOGETHER};
 use crate::editor::app::{App, Message};
@@ -473,89 +472,6 @@ impl App {
         .into()
     }
 
-    /// A color that opens a picker below it.
-    pub(super) fn color_view<'a>(
-        &'a self,
-        name: &'a str,
-        field: Field,
-        chosen: Option<Rgb>,
-        usual: Color,
-    ) -> Element<'a, Message> {
-        let palette = self.palette;
-        let open = self
-            .color
-            .filter(|(open, _)| *open == field)
-            .map(|(_, hsv)| hsv);
-        let shown = chosen.map_or(usual, color);
-        let [red, green, blue, _] = shown.into_rgba8();
-        let start = Hsv::from_rgb([red, green, blue]);
-        let placeholder = Rgb([red, green, blue]).to_string();
-        let toggle = Message::OpenColor(open.is_none().then_some((field, start)));
-        let swatch = container("").width(22).height(22).style(style::boxed(
-            shown,
-            palette.muted.scale_alpha(0.6),
-            6.0,
-        ));
-        let state = chosen.map_or_else(|| "As the theme".to_owned(), |color| color.to_string());
-        let line = button(
-            row![
-                swatch,
-                text(name).size(style::TEXT).width(Length::Fill),
-                style::note(state, palette),
-            ]
-            .spacing(space::M)
-            .align_y(Alignment::Center),
-        )
-        .padding([space::XS + 2.0, space::XS])
-        .on_press(toggle)
-        .style(ghost(palette, None));
-        let picker = open.map(|hsv| {
-            let typed = self.typed_in(field).map(str::to_owned);
-            let shown = typed
-                .clone()
-                .or_else(|| chosen.map(|color| color.to_string()))
-                .unwrap_or_default();
-            let is_wrong = typed.is_some_and(|text| color_in(&text).is_none());
-            let hex = style::input(&placeholder, &shown, is_wrong, palette, move |text| {
-                Message::Typed(field, text)
-            })
-            .font(Font::MONOSPACE);
-            let reset = style::action(
-                Icon::Reset,
-                "As the theme",
-                palette.text,
-                palette,
-                chosen.map(|_| Message::ClearColor(field)),
-            );
-            self.picker_view(field, hsv, row![hex, reset])
-        });
-        column![line].push(picker).spacing(space::XS).into()
-    }
-
-    /// The picker of an open color, above the color as text.
-    fn picker_view<'a>(
-        &self,
-        field: Field,
-        hsv: Hsv,
-        typed: Row<'a, Message>,
-    ) -> Element<'a, Message> {
-        let palette = self.palette;
-        container(
-            column![
-                color_picker(hsv, palette, move |hsv| Message::PickColor(field, hsv)),
-                typed.spacing(space::S).align_y(Alignment::Center),
-            ]
-            .spacing(space::S),
-        )
-        .padding(space::S)
-        .style(style::boxed(
-            palette.surface[1],
-            palette.border,
-            radius::CONTROL,
-        ))
-        .into()
-    }
-
     /// The backgrounds of a component that measures a temperature.
     fn heat_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {
         let Kind::System {
@@ -683,7 +599,7 @@ impl App {
                 "Take off this page (Del)",
                 palette.text,
                 palette,
-                edit(Edit::TakeOff(id)),
+                edit(Edit::TakeOff(vec![id])),
             )
         } else {
             style::action(
@@ -708,7 +624,7 @@ impl App {
                 "Delete everywhere",
                 palette.danger,
                 palette,
-                edit(Edit::Delete(id))
+                edit(Edit::Delete(vec![id]))
             ),
         ]
         .into()

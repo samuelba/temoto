@@ -140,6 +140,41 @@ impl Page {
             ..self.clone()
         })
     }
+
+    /// Moves several components by as much. What is in their way goes back by the same, if all of
+    /// it fits there.
+    fn shifted(&self, grid: Grid, ids: &[ComponentId], by: (i16, i16)) -> Result<Self, DeckError> {
+        if !ids.iter().all(|id| self.shows(*id)) {
+            return Err(DeckError::NoComponent);
+        }
+        let shift = |area: Area, by| area.shifted(by).filter(|area| grid.holds(*area));
+        let is_moved = |placement: &&Placement| ids.contains(&placement.component);
+        let taken = self
+            .placements
+            .iter()
+            .filter(is_moved)
+            .map(|placement| shift(placement.area, by))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(GridError::Outside)?;
+        let back = (by.0.saturating_neg(), by.1.saturating_neg());
+        let mut page = Self {
+            placements: Vec::new(),
+            ..self.clone()
+        };
+        for placement in &self.placements {
+            let old = placement.area;
+            let area = if is_moved(&placement) {
+                shift(old, by).ok_or(GridError::Outside)?
+            } else if taken.iter().any(|area| area.overlaps(old)) {
+                shift(old, back).ok_or(GridError::Occupied)?
+            } else {
+                old
+            };
+            page.accepts(grid, placement.component, area)?;
+            page.placements.push(Placement { area, ..*placement });
+        }
+        Ok(page)
+    }
 }
 
 impl Profile {
@@ -209,6 +244,20 @@ impl Deck {
         })
     }
 
+    /// Moves several components of a page together, which may change places with others.
+    pub fn shift(
+        &self,
+        id: ProfileId,
+        page: PageId,
+        components: &[ComponentId],
+        by: (i16, i16),
+    ) -> Result<Self, DeckError> {
+        self.edit_page(id, page, |grid, page| {
+            *page = page.shifted(grid, components, by)?;
+            Ok(())
+        })
+    }
+
     /// Lets phones turn to a page while one of these apps is in front. Other pages of the profile
     /// no longer follow them.
     pub fn set_page_apps(
@@ -228,5 +277,66 @@ impl Deck {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Orientation;
+    use crate::component::{Kind, Style};
+
+    /// A page of 4 by 4 with a component of one cell at each of these.
+    fn page(cells: &[(u8, u8)]) -> (Deck, ProfileId, PageId, Vec<ComponentId>) {
+        let grid = Grid::new(4, 4).unwrap();
+        let (mut deck, profile) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
+        let page = deck.profiles[0].pages[0].id;
+        let mut ids = Vec::new();
+        for &(column, row) in cells {
+            let (with, id) = deck
+                .add_component(Kind::Stopwatch, Style::default())
+                .unwrap();
+            let area = Area::new(column, row, 1, 1);
+            deck = with.place(profile, page, id, area).unwrap();
+            ids.push(id);
+        }
+        (deck, profile, page, ids)
+    }
+
+    fn cells(deck: &Deck) -> Vec<(u8, u8)> {
+        let placements = &deck.profiles[0].pages[0].placements;
+        let cell = |placement: &Placement| (placement.area.column, placement.area.row);
+        placements.iter().map(cell).collect()
+    }
+
+    #[test]
+    fn several_components_move_together_over_their_own_cells() {
+        let (deck, profile, page, ids) = page(&[(0, 0), (1, 0), (3, 3)]);
+        let moved = deck.shift(profile, page, &ids[..2], (1, 0)).unwrap();
+        assert_eq!(cells(&moved), [(1, 0), (2, 0), (3, 3)]);
+        moved.validate().unwrap();
+        let outside = deck.shift(profile, page, &ids[..2], (3, 0));
+        assert_eq!(outside, Err(GridError::Outside.into()));
+        let outside = deck.shift(profile, page, &ids[..2], (-1, 0));
+        assert_eq!(outside, Err(GridError::Outside.into()));
+    }
+
+    #[test]
+    fn what_is_in_the_way_of_several_goes_where_they_were() {
+        let (deck, profile, page, ids) = page(&[(0, 0), (1, 0), (0, 2)]);
+        let moved = deck.shift(profile, page, &ids[..2], (0, 2)).unwrap();
+        assert_eq!(cells(&moved), [(0, 2), (1, 2), (0, 0)]);
+        moved.validate().unwrap();
+        let (deck, profile, page, ids) = self::page(&[(0, 0), (1, 0), (2, 0)]);
+        let blocked = deck.shift(profile, page, &ids[..2], (1, 0));
+        assert_eq!(blocked, Err(GridError::Occupied.into()));
+    }
+
+    #[test]
+    fn only_what_is_on_the_page_moves() {
+        let (deck, profile, page, ids) = page(&[(0, 0), (1, 0)]);
+        let without = deck.take_off(profile, page, ids[1]).unwrap();
+        let moved = without.shift(profile, page, &ids, (0, 1));
+        assert_eq!(moved, Err(DeckError::NoComponent));
     }
 }

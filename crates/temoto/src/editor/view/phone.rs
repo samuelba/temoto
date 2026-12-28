@@ -9,7 +9,7 @@ use temoto_ui::{Palette, radius, space};
 
 use super::over;
 use crate::editor::app::{App, Message};
-use crate::editor::board::{Board, Target};
+use crate::editor::board::Board;
 use crate::editor::draft::{Draft, Edit};
 use crate::editor::geometry::{BAR, Cells, Screen};
 use crate::editor::sheet::sheet;
@@ -78,15 +78,10 @@ impl App {
     fn phone<'a>(&'a self, draft: &'a Draft, screen: Screen, scale: f32) -> Element<'a, Message> {
         let palette = phone_palette(draft.profile().theme);
         let cells = Cells::new(screen, draft.profile().grid, scale);
-        let preview = self
-            .drag
-            .map(|(component, area)| (area, draft.arranged(component, area)));
-        let target = match &preview {
-            Some((area, result)) => Some(Target {
-                area: *area,
-                fits: result.is_ok(),
-            }),
-            None => self.carry_target(),
+        let preview = self.drag.map(|dragged| (dragged, draft.arranged(dragged)));
+        let targets = match &preview {
+            Some((dragged, result)) => self.drag_targets(*dragged, result.is_ok()),
+            None => self.carry_target().into_iter().collect(),
         };
         let page = draft.page();
         let shown = preview
@@ -113,8 +108,8 @@ impl App {
         let board = Board {
             cells,
             placements: shown.placements.clone(),
-            selected: draft.selected().map(|component| component.id),
-            target,
+            selected: draft.selected_ids().clone(),
+            targets,
             is_carrying: self.carry.is_some(),
             palette,
         };

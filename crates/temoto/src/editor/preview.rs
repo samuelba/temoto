@@ -91,6 +91,21 @@ fn the_window_draws_in_both_schemes() {
 }
 
 #[test]
+fn several_selected_components_draw_while_they_are_dragged() {
+    let mut app = app();
+    for index in [0, 1, 4] {
+        let id = app.draft.as_ref().unwrap().page().placements[index].component;
+        let _ = app.update(Message::Board(board::Touch::Toggled(id)));
+    }
+    let picked = Message::PickColor(Field::Backgrounds, Hsv::new(260.0, 0.6, 0.5));
+    let _ = app.update(picked);
+    render(&app, "several");
+    let dragged = board::Dragged::All((0, 1));
+    let _ = app.update(Message::Board(board::Touch::Dragged(dragged)));
+    render(&app, "several-dragged");
+}
+
+#[test]
 fn a_new_phone_is_asked_about() {
     let mut app = app();
     let comparing = Comparing {
@@ -264,11 +279,11 @@ fn dragging_shows_where_things_go() {
     let mut app = app();
     let id = app.draft.as_ref().unwrap().page().placements[4].component;
     select(&mut app, 4);
-    let blocked = board::Touch::Dragged(id, Area::new(0, 2, 2, 2));
+    let blocked = board::Touch::Dragged(board::Dragged::One(id, Area::new(0, 2, 2, 2)));
     let _ = app.update(Message::Board(blocked));
     render(&app, "blocked");
     let _ = app.update(Message::Board(board::Touch::Canceled));
-    edit(&mut app, Edit::TakeOff(id));
+    edit(&mut app, Edit::TakeOff(vec![id]));
     let new = Carried::New(Kind::Microphone);
     let at = Point::new(620.0, 640.0);
     let _ = app.update(Message::Carry(new.clone(), source::Touch::PickedUp(at)));
@@ -317,7 +332,7 @@ fn a_fine_grid_draws() {
     let mut app = app();
     let _ = app.update(Message::OpenTab(Tab::Yours));
     for placement in app.draft.as_ref().unwrap().page().placements.clone() {
-        edit(&mut app, Edit::TakeOff(placement.component));
+        edit(&mut app, Edit::TakeOff(vec![placement.component]));
     }
     edit(&mut app, Edit::SetGrid(Grid::new(36, 64).unwrap()));
     let parts = [
@@ -339,7 +354,7 @@ fn speeds_and_disks_draw() {
     let mut app = app();
     let placed = app.draft.as_ref().unwrap().page().placements.clone();
     for placement in placed {
-        edit(&mut app, Edit::TakeOff(placement.component));
+        edit(&mut app, Edit::TakeOff(vec![placement.component]));
     }
     let parts = [
         (Metric::Network, MetricView::Graph, Area::new(0, 0, 4, 1)),
@@ -367,7 +382,7 @@ fn single_rows_and_two_memories_draw() {
     let page = |app: &App| app.draft.as_ref().unwrap().page().placements.clone();
     let _ = app.update(Message::OpenTab(Tab::Yours));
     for placement in page(&app) {
-        edit(&mut app, Edit::TakeOff(placement.component));
+        edit(&mut app, Edit::TakeOff(vec![placement.component]));
     }
     let both = |view| Kind::System {
         metric: Metric::MemoryAndSwap,

@@ -132,7 +132,7 @@ minutes late. The settings of the app say what is missing.
 Drag components onto the page, move them, and pull their edges to resize them. Every component can
 have its own label, icon and colours. Icons come from the app or the website, from
 [Lucide](https://lucide.dev), or from your own SVG or PNG. What you take off a page stays under
-**Yours**.
+**Yours**. Click with Shift or Ctrl to select several, and move, colour or delete them together.
 
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
@@ -224,9 +224,11 @@ settings.
 
 | Key | Does |
 |---|---|
-| Arrows | Move the selected component |
-| Shift + arrows | Resize it |
-| Delete | Take it off the page |
+| Shift or Ctrl + click | Select one more component, or leave it out |
+| Ctrl+A | Select all on the page |
+| Arrows | Move what is selected |
+| Shift + arrows | Resize the selected component |
+| Delete | Take what is selected off the page |
 | Ctrl+D | Duplicate it |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+F | Search the components |

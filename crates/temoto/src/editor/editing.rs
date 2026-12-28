@@ -1,13 +1,13 @@
 //! What the user does to the deck: dragging, carrying, typing and picking colors.
 
 use iced::Task;
-use temoto_deck::{Area, Component, ComponentId, Heat, Kind, Rgb, Style, Theme};
+use temoto_deck::{Area, Component, ComponentId, Heat, Kind, Placement, Rgb, Style, Theme};
 use temoto_ui::hsv::Hsv;
 
 use super::app::{App, Carried, Carry, Dialog, Message};
-use super::board::{self, Target};
+use super::board::{self, Dragged, Target};
 use super::draft::{Draft, Edit, Field, Note};
-use super::geometry::{Sides, moved, stretched};
+use super::geometry::{Room, Sides, moved, stretched};
 use super::source;
 use super::tile::parse_duration;
 
@@ -54,30 +54,41 @@ impl App {
         }
     }
 
-    /// Only for a selected component that is on the page.
-    pub fn with_placed(&mut self, edit: impl FnOnce(ComponentId) -> Edit) -> Task<Message> {
-        match self.placed() {
-            Some((id, _)) => self.edit(edit(id)),
-            None => Task::none(),
+    pub fn take_off_selected(&mut self) -> Task<Message> {
+        let placed = self.placed();
+        if placed.is_empty() {
+            return Task::none();
         }
+        let ids = placed.iter().map(|placement| placement.component).collect();
+        self.edit(Edit::TakeOff(ids))
     }
 
-    /// The selected component and where it is on the page.
-    pub fn placed(&self) -> Option<(ComponentId, Area)> {
-        let draft = self.draft.as_ref()?;
-        let id = draft.selected()?.id;
-        let placements = &draft.page().placements;
-        let placement = placements
-            .iter()
-            .find(|placement| placement.component == id)?;
-        Some((id, placement.area))
+    /// What is selected and on the page.
+    pub fn placed(&self) -> Vec<Placement> {
+        let Some(draft) = &self.draft else {
+            return Vec::new();
+        };
+        let placements = draft.page().placements.iter().copied();
+        placements
+            .filter(|placement| draft.selected_ids().contains(&placement.component))
+            .collect()
     }
 
     pub fn nudge(&mut self, by: (i16, i16), resizes: bool) -> Task<Message> {
-        let (Some((id, area)), Some(draft)) = (self.placed(), &self.draft) else {
+        let Some(draft) = &self.draft else {
             return Task::none();
         };
         let grid = draft.profile().grid;
+        let placed = self.placed();
+        let (id, area) = match placed.as_slice() {
+            [] => return Task::none(),
+            [one] => (one.component, one.area),
+            _ if resizes => return Task::none(),
+            several => {
+                let room = Room::of(grid, several.iter().map(|placement| placement.area));
+                return self.edit(Edit::Shift(room.clamp(by)));
+            }
+        };
         let to = if resizes {
             let sides = Sides {
                 right: true,
@@ -94,18 +105,20 @@ impl App {
     pub fn touch_board(&mut self, touch: board::Touch) -> Task<Message> {
         match touch {
             board::Touch::Selected(id) => {
-                let selected = self.draft.as_ref().and_then(Draft::selected);
-                if selected.map(|component| component.id) == id {
+                let is_same = |draft: &Draft| draft.selected_ids().iter().copied().eq(id);
+                if self.draft.as_ref().is_some_and(is_same) {
                     return Task::none();
                 }
                 self.change_draft(|draft| draft.select(id))
             }
-            board::Touch::Dragged(id, area) => {
-                self.drag = Some((id, area));
+            board::Touch::Toggled(id) => self.change_draft(|draft| draft.toggle(id)),
+            board::Touch::Dragged(dragged) => {
+                self.drag = Some(dragged);
                 Task::none()
             }
             board::Touch::Released => match self.drag.take() {
-                Some((id, area)) => self.edit(Edit::Arrange(id, area)),
+                Some(Dragged::One(id, area)) => self.edit(Edit::Arrange(id, area)),
+                Some(Dragged::All(by)) => self.edit(Edit::Shift(by)),
                 None => Task::none(),
             },
             board::Touch::Canceled => {
@@ -195,6 +208,23 @@ impl App {
             let placements = &draft.page().placements;
             placements.iter().any(|placement| placement.component == id)
         })
+    }
+
+    /// Where what is dragged would go, and whether it can.
+    pub fn drag_targets(&self, dragged: Dragged, fits: bool) -> Vec<Target> {
+        let areas = match dragged {
+            Dragged::One(_, area) => vec![area],
+            Dragged::All(by) => {
+                let placed = self.placed().into_iter();
+                placed
+                    .filter_map(|placement| placement.area.shifted(by))
+                    .collect()
+            }
+        };
+        areas
+            .into_iter()
+            .map(|area| Target { area, fits })
+            .collect()
     }
 
     /// Where the carried component would go.
@@ -302,16 +332,24 @@ impl App {
             };
             return Some(Edit::SetTheme(theme, typing));
         }
+        if let Field::Backgrounds | Field::Foregrounds = field {
+            let painted = draft.selection().map(|component| {
+                let style = component.style.clone();
+                let style = match field {
+                    Field::Backgrounds => with_background(style, color),
+                    _ => with_foreground(style, color),
+                };
+                Component {
+                    style,
+                    ..component.clone()
+                }
+            });
+            return Some(Edit::ChangeAll(painted.collect(), typing));
+        }
         let component = draft.selected()?.clone();
         let style = match field {
-            Field::Background(_) => Style {
-                background: color,
-                ..component.style
-            },
-            Field::Foreground(_) => Style {
-                foreground: color,
-                ..component.style
-            },
+            Field::Background(_) => with_background(component.style, color),
+            Field::Foreground(_) => with_foreground(component.style, color),
             Field::Heat(_, index) => with_heat(&component.style, index, |heat| {
                 color.map(|background| Heat { background, ..heat })
             })?,
@@ -326,6 +364,20 @@ impl App {
             Some(Dialog::Apps(..)) => self.pictures.draw_apps().map(Message::Drawn),
             _ => Task::none(),
         }
+    }
+}
+
+fn with_background(style: Style, background: Option<Rgb>) -> Style {
+    Style {
+        background,
+        ..style
+    }
+}
+
+fn with_foreground(style: Style, foreground: Option<Rgb>) -> Style {
+    Style {
+        foreground,
+        ..style
     }
 }
 

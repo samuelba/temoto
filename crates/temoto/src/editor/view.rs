@@ -1,8 +1,10 @@
 //! The window: the library on the left, the phone in the middle, and what is selected on the
 //! right.
 
+mod colors;
 mod command;
 mod goals;
+mod group;
 mod inspector;
 mod keys;
 mod library;
@@ -71,7 +73,8 @@ impl App {
     fn editor<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
         let inspector = match draft.selected() {
             Some(component) => self.component_view(component),
-            None => self.settings_view(draft),
+            None if draft.selected_ids().is_empty() => self.settings_view(draft),
+            None => self.group_view(draft),
         };
         let panels = row![
             container(self.library_view(draft)).width(LIBRARY),
@@ -122,7 +125,7 @@ impl App {
                 "Page and profile",
                 palette,
                 false,
-                when(draft.selected().is_some(), Message::Select(None))
+                when(!draft.selected_ids().is_empty(), Message::Select(None))
             ),
             Space::new().width(Length::Fill),
             icon_button(

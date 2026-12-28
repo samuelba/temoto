@@ -1,24 +1,35 @@
 //! What lies over the picture of a page: empty cells, the selection, and the pointer that drags
 //! and resizes components.
 
-use iced::keyboard::{self, Key, key::Named};
+use std::collections::BTreeSet;
+
+use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke};
 use iced::{Color, Point, Rectangle, Renderer, Theme, mouse, window};
 use temoto_deck::{Area, ComponentId, Placement};
 use temoto_ui::Palette;
 
-use super::geometry::{Cells, Sides, moved, stretched};
+use super::geometry::{Cells, Room, Sides, moved, stretched};
 
 const REACH: f32 = 9.0;
 const HANDLE: f32 = 4.5;
 /// The corners of a tile on the phone.
 pub const CORNER: f32 = 16.0;
 
+/// Where something goes if it is let go now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dragged {
+    One(ComponentId, Area),
+    /// Everything that is selected, by some columns and rows.
+    All((i16, i16)),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Touch {
     Selected(Option<ComponentId>),
-    /// Where the component would go if it were let go now.
-    Dragged(ComponentId, Area),
+    /// Joins those that are selected, or leaves them.
+    Toggled(ComponentId),
+    Dragged(Dragged),
     Released,
     Canceled,
     /// The cell under something that is carried from the library.
@@ -36,26 +47,41 @@ pub struct Target {
 pub struct Board {
     pub cells: Cells,
     pub placements: Vec<Placement>,
-    pub selected: Option<ComponentId>,
-    pub target: Option<Target>,
+    pub selected: BTreeSet<ComponentId>,
+    pub targets: Vec<Target>,
     pub is_carrying: bool,
     pub palette: Palette,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+enum Grip {
+    One {
+        component: ComponentId,
+        from: Area,
+        to: Area,
+        /// Those that are pulled, or none to move all of it.
+        sides: Sides,
+    },
+    All {
+        /// The one under the pointer, which alone is selected if nothing moves.
+        pressed: ComponentId,
+        room: Room,
+        by: (i16, i16),
+        has_moved: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Drag {
-    component: ComponentId,
     start: Point,
-    from: Area,
-    to: Area,
-    /// Those that are pulled, or none to move all of it.
-    sides: Sides,
+    grip: Grip,
 }
 
 #[derive(Debug, Default)]
 pub struct Held {
     drag: Option<Drag>,
     over: Option<(u8, u8)>,
+    modifiers: Modifiers,
 }
 
 impl Board {
@@ -65,48 +91,91 @@ impl Board {
             .find(|placement| self.cells.bounds(placement.area).contains(point))
     }
 
-    fn selection(&self) -> Option<&Placement> {
-        self.placements
-            .iter()
-            .find(|placement| Some(placement.component) == self.selected)
+    fn selection(&self) -> impl Iterator<Item = &Placement> {
+        let is_selected = |placement: &&Placement| self.selected.contains(&placement.component);
+        self.placements.iter().filter(is_selected)
+    }
+
+    fn has_several(&self) -> bool {
+        self.selected.len() > 1
     }
 
     fn sides_at(&self, point: Point) -> Option<(&Placement, Sides)> {
-        let selection = self.selection()?;
+        if self.has_several() {
+            return None;
+        }
+        let selection = self.selection().next()?;
         let sides = Sides::near(point, self.cells.bounds(selection.area), REACH);
         sides.any().then_some((selection, sides))
     }
 
-    fn press(&self, held: &mut Held, point: Point) -> Touch {
+    fn press(&self, held: &mut Held, point: Point) -> Option<Touch> {
+        if held.modifiers.shift() || held.modifiers.command() {
+            return Some(Touch::Toggled(self.at(point)?.component));
+        }
         let (placement, sides) = match self.sides_at(point) {
             Some((placement, sides)) => (placement, sides),
             None => match self.at(point) {
                 Some(placement) => (placement, Sides::default()),
-                None => return Touch::Selected(None),
+                None => return Some(Touch::Selected(None)),
             },
         };
-        held.drag = Some(Drag {
-            component: placement.component,
-            start: point,
-            from: placement.area,
-            to: placement.area,
-            sides,
-        });
-        Touch::Selected(Some(placement.component))
+        let component = placement.component;
+        let is_one_of_several = self.has_several() && self.selected.contains(&component);
+        let grip = if is_one_of_several {
+            Grip::All {
+                pressed: component,
+                room: Room::of(
+                    self.cells.grid(),
+                    self.selection().map(|placement| placement.area),
+                ),
+                by: (0, 0),
+                has_moved: false,
+            }
+        } else {
+            Grip::One {
+                component,
+                from: placement.area,
+                to: placement.area,
+                sides,
+            }
+        };
+        held.drag = Some(Drag { start: point, grip });
+        (!is_one_of_several).then_some(Touch::Selected(Some(component)))
     }
 
     fn follow(&self, held: &mut Held, point: Point) -> Option<Touch> {
         if let Some(drag) = &mut held.drag {
             let steps = self.cells.steps(point - drag.start);
             let grid = self.cells.grid();
-            let to = if drag.sides.any() {
-                stretched(grid, drag.from, drag.sides, steps)
-            } else {
-                moved(grid, drag.from, steps)
+            let (has_changed, dragged) = match &mut drag.grip {
+                Grip::One {
+                    component,
+                    from,
+                    to,
+                    sides,
+                } => {
+                    let area = if sides.any() {
+                        stretched(grid, *from, *sides, steps)
+                    } else {
+                        moved(grid, *from, steps)
+                    };
+                    let before = std::mem::replace(to, area);
+                    (before != area, Dragged::One(*component, area))
+                }
+                Grip::All {
+                    room,
+                    by,
+                    has_moved,
+                    ..
+                } => {
+                    let steps = room.clamp(steps);
+                    let before = std::mem::replace(by, steps);
+                    *has_moved |= before != steps;
+                    (before != steps, Dragged::All(steps))
+                }
             };
-            let has_changed = to != drag.to;
-            drag.to = to;
-            return has_changed.then_some(Touch::Dragged(drag.component, to));
+            return has_changed.then_some(Touch::Dragged(dragged));
         }
         if !self.is_carrying {
             return None;
@@ -123,11 +192,22 @@ impl Board {
         }
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                Some(self.press(held, point?))
+                self.press(held, point?)
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => self.follow(held, point?),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                held.drag.take().map(|_| Touch::Released)
+                Some(match held.drag.take()?.grip {
+                    Grip::All {
+                        pressed,
+                        has_moved: false,
+                        ..
+                    } => Touch::Selected(Some(pressed)),
+                    _ => Touch::Released,
+                })
+            }
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                held.modifiers = *modifiers;
+                None
             }
             Event::Window(window::Event::Unfocused)
             | Event::Keyboard(keyboard::Event::KeyPressed {
@@ -163,6 +243,9 @@ impl Board {
         let accent = self.palette.accent;
         let line = Stroke::default().with_color(accent).with_width(2.0);
         frame.stroke(&self.outline(area, 2.0), line);
+        if self.has_several() {
+            return;
+        }
         let bounds = self.cells.bounds(area).expand(2.0);
         let (right, bottom) = (bounds.x + bounds.width, bounds.y + bounds.height);
         for handle in [
@@ -219,10 +302,10 @@ impl canvas::Program<Touch> for Board {
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         self.draw_empty_cells(&mut frame);
-        if let Some(target) = self.target {
-            self.draw_target(&mut frame, target);
+        for target in &self.targets {
+            self.draw_target(&mut frame, *target);
         }
-        if let Some(selection) = self.selection() {
+        for selection in self.selection() {
             self.draw_selection(&mut frame, selection.area);
         }
         vec![frame.into_geometry()]
@@ -235,7 +318,11 @@ impl canvas::Program<Touch> for Board {
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
         if let Some(drag) = held.drag {
-            return pointer_for(drag.sides, true);
+            let sides = match drag.grip {
+                Grip::One { sides, .. } => sides,
+                Grip::All { .. } => Sides::default(),
+            };
+            return pointer_for(sides, true);
         }
         let Some(point) = cursor.position_in(bounds) else {
             return mouse::Interaction::None;
@@ -278,16 +365,22 @@ mod tests {
         position: Point::ORIGIN,
     });
 
-    fn board(selected: Option<ComponentId>) -> Board {
+    fn board(selected: &[u32]) -> Board {
         let screen = Screen::new(400, 840, Orientation::Portrait);
         Board {
             cells: Cells::new(screen, Grid::new(4, 7).unwrap(), 1.0),
-            placements: vec![Placement {
-                component: ComponentId(7),
-                area: Area::new(1, 1, 1, 1),
-            }],
-            selected,
-            target: None,
+            placements: vec![
+                Placement {
+                    component: ComponentId(7),
+                    area: Area::new(1, 1, 1, 1),
+                },
+                Placement {
+                    component: ComponentId(8),
+                    area: Area::new(2, 1, 1, 1),
+                },
+            ],
+            selected: selected.iter().copied().map(ComponentId).collect(),
+            targets: Vec::new(),
             is_carrying: false,
             palette: Palette::DARK,
         }
@@ -295,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_component_is_dragged_by_its_middle() {
-        let board = board(None);
+        let board = board(&[]);
         let mut held = Held::default();
         let start = board.cells.bounds(Area::new(1, 1, 1, 1)).center();
         let to = board.cells.bounds(Area::new(2, 3, 1, 1)).center();
@@ -305,7 +398,7 @@ mod tests {
         assert_eq!(respond(&MOVE, start), None);
         assert_eq!(
             respond(&MOVE, to),
-            Some(Touch::Dragged(id, Area::new(2, 3, 1, 1)))
+            Some(Touch::Dragged(Dragged::One(id, Area::new(2, 3, 1, 1))))
         );
         assert_eq!(respond(&MOVE, to), None, "only changes are told");
         assert_eq!(respond(&RELEASE, to), Some(Touch::Released));
@@ -314,7 +407,7 @@ mod tests {
 
     #[test]
     fn a_selected_component_is_resized_by_its_edge() {
-        let board = board(Some(ComponentId(7)));
+        let board = board(&[7]);
         let mut held = Held::default();
         let bounds = board.cells.bounds(Area::new(1, 1, 1, 1));
         let edge = Point::new(bounds.x + bounds.width, bounds.center_y());
@@ -322,13 +415,50 @@ mod tests {
         board.respond(&mut held, &PRESS, Some(edge));
         assert_eq!(
             board.respond(&mut held, &MOVE, Some(to)),
-            Some(Touch::Dragged(ComponentId(7), Area::new(1, 1, 2, 1)))
+            Some(Touch::Dragged(Dragged::One(
+                ComponentId(7),
+                Area::new(1, 1, 2, 1)
+            )))
         );
     }
 
     #[test]
+    fn several_components_are_dragged_by_one_of_them() {
+        let board = board(&[7, 8]);
+        let mut held = Held::default();
+        let start = board.cells.bounds(Area::new(1, 1, 1, 1)).center();
+        let beyond = board.cells.bounds(Area::new(3, 3, 1, 1)).center();
+        let mut respond = |event, point| board.respond(&mut held, event, Some(point));
+        assert_eq!(respond(&PRESS, start), None, "all stay selected");
+        let dragged = Touch::Dragged(Dragged::All((1, 2)));
+        assert_eq!(respond(&MOVE, beyond), Some(dragged), "no further than all");
+        assert_eq!(respond(&RELEASE, beyond), Some(Touch::Released));
+
+        assert_eq!(respond(&PRESS, start), None);
+        let alone = Touch::Selected(Some(ComponentId(7)));
+        assert_eq!(respond(&RELEASE, start), Some(alone), "a click is for one");
+    }
+
+    #[test]
+    fn a_click_with_shift_or_ctrl_adds_and_leaves_out() {
+        let board = board(&[7]);
+        let point = board.cells.bounds(Area::new(2, 1, 1, 1)).center();
+        let empty = board.cells.bounds(Area::new(3, 5, 1, 1)).center();
+        for modifiers in [Modifiers::SHIFT, Modifiers::COMMAND] {
+            let mut held = Held::default();
+            let mut respond = |event, point| board.respond(&mut held, event, Some(point));
+            let changed = Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers));
+            assert_eq!(respond(&changed, point), None);
+            let toggled = Touch::Toggled(ComponentId(8));
+            assert_eq!(respond(&PRESS, point), Some(toggled));
+            assert_eq!(respond(&RELEASE, point), None);
+            assert_eq!(respond(&PRESS, empty), None, "a miss loses nothing");
+        }
+    }
+
+    #[test]
     fn an_empty_cell_deselects_and_carrying_tells_the_cell() {
-        let mut board = board(Some(ComponentId(7)));
+        let mut board = board(&[7]);
         let mut held = Held::default();
         let empty = board.cells.bounds(Area::new(3, 5, 1, 1)).center();
         let pressed = board.respond(&mut held, &PRESS, Some(empty));

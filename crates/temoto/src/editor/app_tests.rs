@@ -1,5 +1,6 @@
 use temoto_deck::{
-    Heat, Modifier, Rgb, Shell, Shortcut, StatusCommand, StatusShown, Step, Style, TemperatureUnit,
+    Area, Grid, Heat, Modifier, Orientation, Rgb, Shell, Shortcut, StatusCommand, StatusShown,
+    Step, Style, TemperatureUnit,
 };
 
 use super::*;
@@ -40,7 +41,7 @@ fn closing_without_the_service_warns_before_changes_are_lost() {
     select(&mut app, 0);
     let _ = app.update(Message::Nudge((0, 1), true));
     let id = select(&mut app, 0);
-    let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(id))));
+    let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(vec![id]))));
     let _ = app.update(Message::CloseRequested(window));
     assert!(app.may_discard);
     assert!(app.toast.as_ref().unwrap().text.contains("Try again"));
@@ -127,7 +128,9 @@ fn keys_wait_while_something_is_dragged() {
     let mut app = app();
     let id = select(&mut app, 4);
     let area = Area::new(0, 0, 2, 2);
-    let _ = app.update(Message::Board(board::Touch::Dragged(id, area)));
+    let _ = app.update(Message::Board(board::Touch::Dragged(board::Dragged::One(
+        id, area,
+    ))));
     let delete = Key::Named(Named::Delete);
     let _ = app.update(Message::Key(delete.clone(), Modifiers::empty()));
     assert!(app.shows(id));
@@ -263,7 +266,7 @@ fn a_new_page_button_goes_to_another_page() {
     let _ = app.update(Message::OpenPage(system));
     let area = Area::new(2, 0, 1, 1);
     let first = draft(&app).page().placements[0].component;
-    let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(first))));
+    let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(vec![first]))));
     let create = Edit::Create(Kind::Page { page: None }, Some(area));
     let _ = app.update(Message::Edit(Box::new(create)));
     let made = draft(&app).selected().unwrap();
@@ -449,4 +452,86 @@ fn a_status_command_does_not_count_while_it_is_typed() {
     let typed = Message::Typed(Field::StatusScript(id), "rm -rf /".to_owned());
     let _ = app.update(typed);
     assert_eq!(*draft(&app).deck(), before, "half a command must never run");
+}
+
+fn command(app: &mut App, letter: &str) {
+    let key = Key::Character(letter.into());
+    let _ = app.update(Message::Key(key, Modifiers::COMMAND));
+}
+
+#[test]
+fn everything_on_the_page_is_selected_colored_and_taken_off_at_once() {
+    let mut app = app();
+    let shown = draft(&app).page().placements.len();
+    let before = draft(&app).deck().clone();
+    command(&mut app, "a");
+    assert_eq!(draft(&app).selected_ids().len(), shown);
+    assert!(draft(&app).selected().is_none(), "there is not just one");
+
+    let picked = |hue| Message::PickColor(Field::Backgrounds, Hsv::new(hue, 0.5, 0.5));
+    let _ = app.update(picked(200.0));
+    let _ = app.update(picked(220.0));
+    let is_painted = |app: &App| {
+        let mut all = draft(app).selection();
+        all.all(|component| component.style.background.is_some())
+    };
+    assert!(is_painted(&app));
+    let _ = app.update(Message::Undo);
+    assert_eq!(*draft(&app).deck(), before, "picking is one step");
+    assert_eq!(draft(&app).selected_ids().len(), shown);
+
+    press(&mut app, Named::Delete);
+    assert!(draft(&app).page().placements.is_empty());
+    assert_eq!(draft(&app).deck().library, before.library);
+    assert!(draft(&app).selected_ids().is_empty());
+}
+
+#[test]
+fn several_components_move_as_far_as_all_of_them_can() {
+    let mut app = app();
+    let grid = Grid::new(4, 4).unwrap();
+    let (deck, _) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
+    app.draft = Draft::new(deck);
+    for column in [0, 1] {
+        let area = Area::new(column, 0, 1, 1);
+        let create = Edit::Create(Kind::Stopwatch, Some(area));
+        let _ = app.update(Message::Edit(Box::new(create)));
+    }
+    command(&mut app, "a");
+    let columns = |app: &App| {
+        let placements = draft(app).page().placements.iter();
+        placements
+            .map(|placement| placement.area.column)
+            .collect::<Vec<_>>()
+    };
+    let _ = app.update(Message::Nudge((1, 0), false));
+    assert_eq!(columns(&app), [1, 2]);
+    let _ = app.update(Message::Nudge((1, 0), true));
+    assert_eq!(columns(&app), [1, 2], "several are not resized");
+    let _ = app.update(Message::Nudge((5, 0), false));
+    assert_eq!(columns(&app), [2, 3]);
+    let _ = app.update(Message::Nudge((1, 0), false));
+    assert_eq!((columns(&app), &app.toast), (vec![2, 3], &None));
+
+    let dragged = board::Dragged::All((-2, 1));
+    let _ = app.update(Message::Board(board::Touch::Dragged(dragged)));
+    assert_eq!(app.drag_targets(dragged, true)[0].area.row, 1);
+    let _ = app.update(Message::Board(board::Touch::Released));
+    assert_eq!(columns(&app), [0, 1]);
+    assert_eq!(draft(&app).selected_ids().len(), 2, "they stay selected");
+}
+
+#[test]
+fn a_click_that_adds_or_leaves_out_changes_no_deck() {
+    let mut app = app();
+    let first = select(&mut app, 0);
+    let second = draft(&app).page().placements[1].component;
+    let toggle = |id| Message::Board(board::Touch::Toggled(id));
+    let _ = app.update(toggle(second));
+    assert_eq!(draft(&app).selected_ids().len(), 2);
+    let _ = app.update(toggle(first));
+    assert_eq!(draft(&app).selected().unwrap().id, second);
+    let _ = app.update(toggle(second));
+    assert!(draft(&app).selected_ids().is_empty());
+    assert!(!draft(&app).can_undo());
 }
