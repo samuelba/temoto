@@ -9,7 +9,7 @@ out="$root/android/fastlane/metadata/android/en-US/images"
 chrome="${CHROME:-google-chrome}"
 shot_count=6
 
-for screen in deck/{store_home,store_buttons,store_system,store_sideways,store_sideways_dark} pairing/digits; do
+for screen in deck/{store_home,store_buttons,store_system,store_sideways,store_coding} pairing/digits; do
   file="android/feature/${screen%/*}/build/screenshots/${screen#*/}.png"
   [ -f "$root/$file" ] || {
     echo "Missing $file: run ./gradlew testDebugUnitTest in android/ first." >&2

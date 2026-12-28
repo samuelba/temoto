@@ -21,6 +21,7 @@ import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Placed
+import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Run
 import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.core.model.VolumeControl
@@ -42,7 +43,7 @@ private const val PURPLE = 0x7A4FD0
 private const val AMBER = 0xFFC861
 private const val RED = 0xC23B4B
 
-/** Draws the decks that `docs/play-store/render.sh` puts into the screenshots of the store. */
+/** Draws the decks for the pictures of the store and the README, which the scripts in `docs` use. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
@@ -74,11 +75,11 @@ class StoreScreensTest {
         placed(11, Control.Button(false), Area(0, 0, 1, 1), "Browser", "globe", BLUE),
         placed(12, Control.Button(false), Area(1, 0, 1, 1), "Mail", "mail"),
         placed(13, Control.Button(false), Area(2, 0, 1, 1), "Calendar", "calendar"),
-        placed(14, Control.Button(false), Area(0, 1, 1, 1), "Files", "folder"),
+        placed(14, Control.Button(false), Area(0, 1, 1, 1), "Start work", "list-checks"),
         placed(15, Control.Button(false), Area(1, 1, 1, 1), "Editor", "code", PURPLE),
         placed(16, Control.Button(false), Area(2, 1, 1, 1), "Chat", "message-circle", TEAL),
         placed(17, Control.Button(false), Area(0, 2, 1, 1), "Terminal", "terminal"),
-        placed(18, Control.Button(false), Area(1, 2, 1, 1), "Music", "eighth-notes"),
+        placed(18, Control.Button(false), Area(1, 2, 1, 1), "Headphones", "headphones"),
         placed(19, Control.Button(false), Area(2, 2, 1, 1), "Desk lamp", "lightbulb", AMBER),
         placed(20, Control.Button(false), Area(0, 3, 1, 1), "Screenshot", "camera"),
         placed(21, Control.Button(false), Area(1, 3, 1, 1), "Back up", "hard-drive"),
@@ -89,12 +90,26 @@ class StoreScreensTest {
 
     private val system = arrayOf(
         placed(31, Control.Gauge(GaugeView.GRAPH), Area(0, 0, 4, 2), "CPU", "cpu"),
-        placed(32, Control.Gauge(GaugeView.GRAPH), Area(0, 2, 4, 2), "GPU", "gpu"),
+        placed(32, Control.Gauge(GaugeView.GRAPH), Area(0, 2, 4, 2), "Network", "arrow-down-up"),
         placed(33, Control.Gauge(GaugeView.BAR), Area(0, 4, 4, 1), "RAM / swap", "memory-stick"),
-        placed(34, Control.Gauge(GaugeView.BAR), Area(0, 5, 2, 1), "VRAM", "memory-stick"),
+        placed(34, Control.Gauge(GaugeView.BAR), Area(0, 5, 2, 1), "Disk", "hard-drive"),
         placed(35, Control.Gauge(GaugeView.VALUE), Area(2, 5, 2, 1), "CPU", "thermometer"),
         placed(36, Control.PhoneBattery(GaugeView.BAR), Area(0, 6, 2, 1), "Phone", "smartphone"),
-        placed(37, Control.Gauge(GaugeView.VALUE), Area(2, 6, 2, 1), "GPU", "thermometer"),
+        placed(37, Control.Gauge(GaugeView.VALUE), Area(2, 6, 2, 1), "Fan", "fan"),
+    )
+
+    private val coding = arrayOf(
+        placed(41, Control.Button(false), Area(0, 0, 2, 1), "Save", "save"),
+        placed(42, Control.Button(false), Area(2, 0, 2, 1), "Commands", "terminal"),
+        placed(43, Control.Button(false), Area(0, 1, 2, 1), "Go to file", "file-search"),
+        placed(44, Control.Button(false), Area(2, 1, 2, 1), "Find in files", "search"),
+        placed(45, Control.Button(false), Area(0, 2, 2, 1), "Build", "hammer", TEAL),
+        placed(46, Control.Button(false), Area(2, 2, 2, 1), "Debug", "bug", PURPLE),
+        placed(2, Control.Media, Area(0, 3, 4, 1)),
+        placed(1, Control.Clock(withSeconds = false, withDate = true), Area(4, 0, 3, 1)),
+        placed(7, Control.Countdown(1_500), Area(4, 1, 3, 1), "Focus", "hourglass"),
+        placed(31, Control.Gauge(GaugeView.GRAPH), Area(4, 2, 3, 1), "CPU", "cpu"),
+        placed(33, Control.Gauge(GaugeView.BAR), Area(4, 3, 3, 1), "RAM / swap", "memory-stick"),
     )
 
     private val sideways = arrayOf(
@@ -114,27 +129,36 @@ class StoreScreensTest {
         GraphPoint(base + height * sin(it / pace) + height / 2 * sin(it / (pace / 3.7f)) + height / 4 * sin(it * 2.1f))
     }
 
+    private val song = ComponentState.Media(
+        isPlaying = true, title = "Clair de lune", artist = "Claude Debussy", cover = PictureId("cover"),
+        canPrevious = true, canNext = true,
+        progress = Progress(position = 134_000, length = 302_000, speed = 1f, canSeek = true, since = now),
+    )
+
     private fun state(layout: Layout) = DeckUiState(
         status = LinkStatus.Connected(Way.NETWORK),
         layout = layout,
         pictures = picturesOf(layout.pages.flatMap { it.components }),
         states = mapOf(
-            2L to ComponentState.Media(true, "Clair de lune", "Claude Debussy", PictureId("cover"), true, true),
+            2L to song,
             3L to ComponentState.Audio(0.62f, isMuted = false),
             4L to ComponentState.Audio(1f, isMuted = false),
+            14L to ComponentState.Action(ActionStatus.DONE),
+            18L to ComponentState.Action(ActionStatus.IDLE, isOn = true),
             21L to ComponentState.Action(ActionStatus.RUNNING),
-            24L to ComponentState.Media(true, "Clair de lune", "Claude Debussy", PictureId("cover"), true, true),
+            24L to song,
             31L to ComponentState.Gauge(0.38f, "38 %"),
-            32L to ComponentState.Gauge(0.54f, "54 %"),
+            32L to ComponentState.Gauge(0.6f, "↓ 84.2 | ↑ 6.1 MB/s", second = 0.05f, pair = ValuePair("↓ 84.2", "↑ 6.1", "MB/s")),
             33L to ComponentState.Gauge(0.39f, "12.4 | 1.2 GB", second = 0.15f, pair = ValuePair("12.4", "1.2", "GB")),
-            34L to ComponentState.Gauge(0.35f, "5.6 GB"),
+            34L to ComponentState.Gauge(0.62f, "1.2 TB"),
             35L to ComponentState.Gauge(0.52f, "52 °C"),
-            37L to ComponentState.Gauge(0.48f, "48 °C"),
+            37L to ComponentState.Gauge(0.32f, "590 rpm"),
         ).mapKeys { (id, _) -> ComponentId(id) },
         runs = mapOf(ComponentId(7) to Run(startedAt = now - 400_000)),
         history = mapOf(
             ComponentId(31) to wave(base = 0.36f, height = 0.14f, pace = 5f),
-            ComponentId(32) to wave(base = 0.5f, height = 0.2f, pace = 9f),
+            ComponentId(32) to wave(base = 0.5f, height = 0.2f, pace = 9f)
+                .zip(wave(base = 0.13f, height = 0.05f, pace = 6f)) { down, up -> down.copy(second = up.fill) },
         ),
         battery = Battery(charge = 0.8f, isCharging = true),
     )
@@ -170,5 +194,5 @@ class StoreScreensTest {
 
     @Test
     @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
-    fun `sideways in the dark`() = shoot("sideways_dark", layout(*sideways, columns = 7, rows = 4))
+    fun `a page for coding`() = shoot("coding", layout(*coding, columns = 7, rows = 4))
 }

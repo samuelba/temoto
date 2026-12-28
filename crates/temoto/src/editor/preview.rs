@@ -30,6 +30,8 @@ use crate::starter;
 use crate::storage::{Backups, Storage, UsbDevice};
 use crate::templates::Template;
 
+mod shots;
+
 /// The headless renderer is not safe to use from several tests at once.
 static RENDERER: Mutex<()> = Mutex::new(());
 

@@ -19,8 +19,13 @@ and run your own shell commands. Temoto is free and open source.
 ![Temoto's editor: the components on the left, a page at the phone's proportions in the middle, and the settings of the page on the right](docs/screenshots/editor.webp)
 
 <p align="center">
-  <img src="docs/screenshots/home.webp" width="260" alt="The deck on a phone: clock, the song that plays, volume, microphone, a countdown and a stopwatch">
-  <img src="docs/screenshots/system.webp" width="260" alt="A second page on the phone: load, memory and temperatures of the computer, and the phone's battery">
+  <img src="docs/screenshots/home.webp" width="260" alt="The deck on a phone: clock, the song that plays, volume, microphone, a countdown and buttons for the browser, files and turning the screen off">
+  <img src="docs/screenshots/system.webp" width="260" alt="A second page on the phone: graphs of the CPU load and the network, memory, disk, temperature and fan of the computer, and the phone's battery">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/coding.webp" width="400" alt="A phone held sideways with a dark page for coding: buttons that press shortcuts, the song that plays, a clock, a countdown, CPU load and memory">
+  <img src="docs/screenshots/sideways.webp" width="400" alt="A phone held sideways with a light page: volume, clock, the song that plays, microphone, memory, CPU load and four buttons">
 </p>
 
 ## Install
@@ -151,6 +156,8 @@ Under **Follows apps** in the settings of a page, choose the apps it is for. Whi
 front on the computer, connected phones show that page. Afterwards they return to the page before,
 unless you turned to another one yourself.
 
+![The editor with a page for coding on a phone held sideways, which follows Visual Studio Code](docs/screenshots/editor-sideways.webp)
+
 This needs a desktop that tells which app is in front: COSMIC, or one with the protocol
 `wlr-foreign-toplevel-management`, such as Sway and Hyprland. GNOME and KDE Plasma do not tell, so
 the setting is hidden there.
@@ -221,6 +228,8 @@ there.
 shortcut, type a text, turn the page, switch the sound or the microphone, play or pause, and wait.
 Every button that starts or switches something can also do steps on a **long press**, set in its
 settings.
+
+![The editor with a page of buttons, and the steps of the button "Start work" on the right: a website, a wait, a command, and play or pause](docs/screenshots/editor-steps.webp)
 
 - A step begins when the one before is done, and the first that fails ends it. The editor says which
   one that was. An app counts as done once it was started, so add a **Wait** before you type into it.
@@ -315,6 +324,9 @@ adb install -r dist/temoto-<version>.apk
 
 The Android app is in `android/`: `app`, `core/*` and one module per screen in `feature/*`. The
 messages in `protocol/fixtures` are read and written by the tests of both sides.
+
+`docs/screenshots/render.sh` draws the pictures above, and `docs/play-store/render.sh` those of Google
+Play.
 
 `cargo test --workspace` and `./gradlew test` run the tests. `TEMOTO_PREVIEW=<folder> cargo test
 -p temoto preview` also writes pictures of the editor, drawn without a display, to that folder.
