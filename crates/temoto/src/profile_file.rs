@@ -226,6 +226,7 @@ mod tests {
             script: "true".to_owned(),
             confirm: false,
             shell: temoto_deck::Shell::Plain,
+            status: None,
         };
         let (deck, _) = shown.add_component(hidden, Style::default()).unwrap();
         save(&deck, &["1.png", "2.png", "3.png"]);

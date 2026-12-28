@@ -4,6 +4,7 @@ import dev.samuelba.temoto.core.link.wire.FromDesktop
 import dev.samuelba.temoto.core.link.wire.FromPhone
 import dev.samuelba.temoto.core.link.wire.WireRefusal
 import dev.samuelba.temoto.core.model.FoundDesktop
+import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.PairingFailure
 import dev.samuelba.temoto.core.model.PairingStep
 import dev.samuelba.temoto.core.model.Refusal
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,7 +37,7 @@ class LinkPairingRepositoryTest {
     private val card by lazy { TestCard(folder.identity("phone")) }
     private val pairing by lazy {
         val discovery = Discovery { flowOf(emptyList()) }
-        LinkPairingRepository(desktops, Connector(NoCable, discovery, card), discovery, NoCable, card)
+        LinkPairingRepository(desktops, Connector(NoCable, discovery, card), discovery, NoCable, card, DeckCache(folder.newFolder()))
     }
     private val secret = "05".repeat(16)
 
@@ -128,6 +130,17 @@ class LinkPairingRepositoryTest {
         assertEquals(PairingStep.Failed(PairingFailure.AlreadyKnown), steps.last())
         assertNull(desktops.desktop.value)
         desktop.close()
+    }
+
+    @Test
+    fun `the phone stays who it is until the last computer is forgotten`() = inTime {
+        desktops.save(PairedDesktop("ab", "Workshop", emptyList()))
+        desktops.save(PairedDesktop("cd", "Attic", emptyList()))
+        pairing.forget("cd")
+        assertFalse(card.isForgotten)
+        assertEquals("Workshop", desktops.desktop.value?.name)
+        pairing.forget("ab")
+        assertTrue(card.isForgotten)
     }
 
     @Test

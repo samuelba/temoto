@@ -13,14 +13,19 @@ desktop: volume, microphone, media, timers, apps, websites, commands and system 
 arrange yourself. It works over Wi-Fi or a USB cable, without an account or a server in between.
 
 Put an old phone beside your keyboard, and it is a macro pad with a touchscreen, a media remote and
-a system monitor in one: its buttons start apps, open websites and run your own shell commands.
-Temoto is free and open source.
+a system monitor in one: its buttons start apps, open websites, press keyboard shortcuts, type text
+and run your own shell commands. Temoto is free and open source.
 
 ![Temoto's editor: the components on the left, a page at the phone's proportions in the middle, and the settings of the page on the right](docs/screenshots/editor.webp)
 
 <p align="center">
-  <img src="docs/screenshots/home.webp" width="260" alt="The deck on a phone: clock, the song that plays, volume, microphone, a countdown and a stopwatch">
-  <img src="docs/screenshots/system.webp" width="260" alt="A second page on the phone: load, memory and temperatures of the computer, and the phone's battery">
+  <img src="docs/screenshots/home.webp" width="260" alt="The deck on a phone: clock, the song that plays, volume, microphone, a countdown and buttons for the browser, files and turning the screen off">
+  <img src="docs/screenshots/system.webp" width="260" alt="A second page on the phone: graphs of the CPU load and the network, memory, disk, temperature and fan of the computer, and the phone's battery">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/coding.webp" width="400" alt="A phone held sideways with a dark page for coding: buttons that press shortcuts, the song that plays, a clock, a countdown, CPU load and memory">
+  <img src="docs/screenshots/sideways.webp" width="400" alt="A phone held sideways with a light page: volume, clock, the song that plays, microphone, memory, CPU load and four buttons">
 </p>
 
 ## Install
@@ -48,8 +53,8 @@ with its key. Phones reconnect by themselves. To look only when you want to, tur
 under **Phones**.
 
 The app on the phone does not look for updates itself. When the computer has a newer Temoto, the
-app's settings offer the download, or open Google Play if the app came from there. Update both
-together, as a new version of one may not understand an old version of the other.
+app's settings offer the download, or open Google Play if the app came from there. The two need not
+have the same version: what an app is too old for says **Update the app** in its place.
 
 ### Uninstall
 
@@ -59,6 +64,13 @@ curl -fsSL https://github.com/samuelba/temoto/releases/latest/download/install.s
 
 Your deck and paired phones stay in `~/.config/temoto`, and the key that phones know this computer
 by in `~/.local/share/temoto`.
+
+### Earlier versions of your deck
+
+Before the first change of a day, Temoto keeps the deck as it was, in `~/.config/temoto/backups`.
+The last seven are under **Earlier versions**, below the settings of the profile. Going back is a
+change like any other, so you can undo it. If Temoto ever cannot read your deck, it says so, keeps
+the file there too, and offers the latest version that it can read.
 
 ## Pair a phone
 
@@ -70,6 +82,10 @@ then show six digits. Confirm on the computer if they are the same.
 
 Wi-Fi needs both on the same network. If a firewall runs on the computer, open TCP port 47810, and
 UDP port 5353 for the phone to find the computer by itself.
+
+A phone can be paired with several computers, and shows the deck of one at a time. Switch in the
+settings of the app, or with a tap on the connection icon in the corner of the deck. Each computer
+has its own countdowns, and those ring whichever deck is shown.
 
 ### USB
 
@@ -84,27 +100,67 @@ asks whether to open Temoto for the cable. USB debugging is not needed.
 While Temoto uses the cable, file transfer to that phone is off. Phones that you did not switch on
 are left alone.
 
+### The phone's screen
+
+The screen stays on while the deck is shown, and dims after five minutes without a touch. The next
+touch only wakes it up, and so does a countdown that ends. After half an hour, only a clock is left
+on a black screen, at another place every minute. The deck also moves by a hair every minute, so
+that nothing burns in. It wakes up when the computer turns the page, such as to that of the app you
+use. The settings of the app change all of that, or leave the screen to the phone.
+
+### Countdowns while the app is closed
+
+A countdown also rings while you use another app, while the phone sleeps and after a restart, with a
+notification that has a **Stop** button. When you start the first one, the app asks for what this
+needs: notifications, and alarms at an exact time. Without the second, Android may let it ring some
+minutes late. The settings of the app say what is missing.
+
 ## What goes on a page
 
 | | |
 |---|---|
 | **Volume** | A slider, upright or lying, that mutes with a tap. Or buttons for up, down and mute. |
+| **App volume** | The same slider for a single app, such as the browser. Apps can be picked while they play something. |
+| **Sound output** | Lets the sound go to the speakers or headphones you pick, and is lit while it does. Or goes to the next one with every press, and shows which it is. |
 | **Microphone** | Mutes and unmutes, and shows which it is. |
-| **Media** | Play, pause, previous and next for the player used last, or one you pick. A single row of three cells already has room for title, artist and cover. |
+| **Microphone level** | A slider for how loud the microphone is. |
+| **Media** | Play, pause, previous and next for the player used last, or one you pick. With enough room it shows how far the track is, and a drag goes elsewhere in it. A single row of three cells already has room for title, artist and cover. |
 | **App** | Starts an installed app. |
 | **Website** | Opens an address in the computer's browser, and shows the [website's own icon](#icons-of-websites). |
-| **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first. |
+| **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first, and [show how things are](#showing-how-things-are), such as whether the light is on. |
+| **Shortcut** | Presses [keys](#shortcuts-and-text) on the computer, such as Ctrl + Shift + T or a media key. |
+| **Type text** | Types a text into the window in front, and Enter after it if you like. |
+| **Several steps** | Does [several things](#several-steps-and-long-presses) with one press. |
 | **Go to page** | Turns to another page, without swiping. |
-| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
-| **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. Temperatures are in °C or °F, and can change the background once it gets warm. |
+| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away: the phone remembers its deck. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. The phone [rings too](#countdowns-while-the-app-is-closed). Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
+| **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, the speed of the network in MB/s or Mbit/s, what all disks or one of them read and write, the used or free space of a disk, a fan of the computer or the graphics card, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. Two values at once have two colors: ↓ received and ↑ sent, R read and W written. Temperatures are in °C or °F, and can change the background once it gets warm. |
 
 Drag components onto the page, move them, and pull their edges to resize them. Every component can
 have its own label, icon and colours. Icons come from the app or the website, from
 [Lucide](https://lucide.dev), or from your own SVG or PNG. What you take off a page stays under
-**Yours**.
+**Yours**. Click with Shift or Ctrl to select several, and move, colour or delete them together.
+
+Copies are independent: changing one leaves the other alone. Ctrl+C and Ctrl+V also take components
+to another page or profile, arranged as they were if there is room. A page and a profile have
+**Duplicate** in their settings.
+
+**+** above the phone adds a page: an empty one, or one for meetings, media, coding or the system,
+which you change like any other. The keys on the page for coding are those of VS Code.
 
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
+
+### Pages that follow your apps
+
+Under **Follows apps** in the settings of a page, choose the apps it is for. While one of them is in
+front on the computer, connected phones show that page. Afterwards they return to the page before,
+unless you turned to another one yourself.
+
+![The editor with a page for coding on a phone held sideways, which follows Visual Studio Code](docs/screenshots/editor-sideways.webp)
+
+This needs a desktop that tells which app is in front: COSMIC, or one with the protocol
+`wlr-foreign-toplevel-management`, such as Sway and Hyprland. GNOME and KDE Plasma do not tell, so
+the setting is hidden there.
 
 ### Export and import
 
@@ -114,9 +170,11 @@ those you have, on this or another computer. If the name is taken, it gets a num
 `Phone (1)`. Apps, players and devices are found by name, so they work where the same ones exist. An
 app's own icon comes from the computer too, unless you chose another.
 
-The file holds your commands as you typed them. Look for passwords in them before you give it to
-others, and look at the commands of a file you got before you use them. Nothing in it runs by
-itself, but its websites are asked for [their icons](#icons-of-websites).
+The file holds your commands and texts as you typed them. Look for passwords in them before you give
+it to others, and look at the commands, shortcuts and texts of a file you got before you use them.
+Until you choose the profile for a phone, nothing in it runs, but its websites are asked for
+[their icons](#icons-of-websites). After that, commands that
+[show how things are](#showing-how-things-are) run by themselves.
 
 ### Icons of websites
 
@@ -136,13 +194,59 @@ A command starts in your home folder, and you choose what runs it:
 | **Your shell** | Your login shell as in a terminal, so aliases, functions and `PATH` from `.bashrc` or the like work. |
 | **Terminal** | The same in a new terminal window, which stays open until you press Enter. For commands that print something or ask. |
 
+**Try it** runs the command from the editor. When one fails, there or from the phone, the end of its
+error output is shown below it. The phone only says that it failed.
+
+#### Showing how things are
+
+Under **Shows**, give a second command that finds out what the button is about:
+
+- **On or off** fills the button while that command ends with 0, such as
+  `systemctl is-active -q bluetooth`.
+- **A text** shows the first line that it prints, such as `date +%V` for the week.
+
+It runs by itself: every few seconds or minutes, as you choose, and after every press. It only does
+so while the button's page is on a phone and the computer is not locked, and is stopped after 10
+seconds. It uses the same shell as the command, but never opens a terminal.
+
+### Shortcuts and text
+
+Your desktop decides whether programs may press keys. The first time you add a **Shortcut** or **Type
+text**, press **Allow** in its settings and then agree in the desktop's dialog. The desktop
+remembers that. This takes the RemoteDesktop portal, which GNOME, KDE Plasma and COSMIC have.
+
+To choose a shortcut, click it and press the keys. The desktop keeps some to itself, such as those
+with Super, so there are switches for the modifiers and a list of other keys, up to F24. A shortcut
+is kept by the place of its key, so it stays the same key when you change the layout.
+
+Texts are saved as you typed them, and whoever holds the phone can type them. Do not put passwords
+there.
+
+### Several steps and long presses
+
+**Several steps** does up to 20 things in turn: start an app, run a command, open a website, press a
+shortcut, type a text, turn the page, switch the sound or the microphone, play or pause, and wait.
+Every button that starts or switches something can also do steps on a **long press**, set in its
+settings.
+
+![The editor with a page of buttons, and the steps of the button "Start work" on the right: a website, a wait, a command, and play or pause](docs/screenshots/editor-steps.webp)
+
+- A step begins when the one before is done, and the first that fails ends it. The editor says which
+  one that was. An app counts as done once it was started, so add a **Wait** before you type into it.
+- After 30 seconds a command goes on by itself, and the next step begins.
+- When the computer's screen is locked meanwhile, the steps that are left are not done.
+- **Ask before running it** is about a tap. A long press never asks.
+
 ### Keys
 
 | Key | Does |
 |---|---|
-| Arrows | Move the selected component |
-| Shift + arrows | Resize it |
-| Delete | Take it off the page |
+| Shift or Ctrl + click | Select one more component, or leave it out |
+| Ctrl+A | Select all on the page |
+| Arrows | Move what is selected |
+| Shift + arrows | Resize the selected component |
+| Delete | Take what is selected off the page |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste what is selected |
 | Ctrl+D | Duplicate it |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+F | Search the components |
@@ -158,12 +262,17 @@ session, turn that on under **Phones**, or run `temoto autostart on`.
 ```sh
 temoto status              # paired phones, and phones on USB
 temoto pair                # pair from the terminal
+temoto press "Lamp"        # do what a tap on a component does; --list shows them all
+temoto page Media          # turn the connected phones to a page; --phone NAME for only one
 temoto usb SERIAL          # use a phone over USB; --off to stop
 temoto usb-setup --show    # the udev rule, without installing it
 temoto self-update         # install the latest release
 temoto restart
 temoto quit
 ```
+
+With `temoto press` and `temoto page`, shortcuts of your desktop and scripts can use the deck too.
+Such a press does not ask first.
 
 ## Security
 
@@ -173,11 +282,14 @@ temoto quit
 - The phone never sends a command. It says which component was pressed, and the computer looks up
   what that means. Someone with your phone can press your buttons, but not run anything else.
   Remove a lost phone under **Phones**.
-- While the computer's screen is locked, it starts no apps, websites or commands for a phone, and
-  leaves the microphone as it is. The phone says that the computer is locked. Volume and media still
-  work, and the phone still shows what plays and the system stats. This works on GNOME, KDE Plasma,
-  COSMIC and other desktops that tell systemd-logind about their lock screen (`LockedHint`). Some
-  lock screens, such as swaylock, do not by themselves, and then nothing is held back.
+- Temoto presses keys only after you allowed it on the computer. The desktop's token for that is in
+  `~/.local/share/temoto/keyboard.ron`, readable only by you.
+- While the computer's screen is locked, it starts no apps, websites or commands for a phone,
+  presses no keys, and leaves the microphone and its level as they are. The phone says that the
+  computer is locked. Volume and media still work, and the phone still shows what plays and the
+  system stats. This works on GNOME, KDE Plasma, COSMIC and other desktops that tell systemd-logind
+  about their lock screen (`LockedHint`). Some lock screens, such as swaylock, do not by themselves,
+  and then nothing is held back.
 
 ## Build from source
 
@@ -212,6 +324,9 @@ adb install -r dist/temoto-<version>.apk
 
 The Android app is in `android/`: `app`, `core/*` and one module per screen in `feature/*`. The
 messages in `protocol/fixtures` are read and written by the tests of both sides.
+
+`docs/screenshots/render.sh` draws the pictures above, and `docs/play-store/render.sh` those of Google
+Play.
 
 `cargo test --workspace` and `./gradlew test` run the tests. `TEMOTO_PREVIEW=<folder> cargo test
 -p temoto preview` also writes pictures of the editor, drawn without a display, to that folder.

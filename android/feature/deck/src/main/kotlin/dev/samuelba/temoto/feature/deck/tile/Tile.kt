@@ -204,7 +204,7 @@ private fun Lines(text: String?, detail: String?, color: Color, align: TextAlign
         )
     }
     if (detail != null) {
-        Text(detail, color = color.copy(alpha = 0.65f), style = typography.labelMedium, maxLines = 1)
+        Text(detail, color = color.copy(alpha = 0.65f), style = typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -232,6 +232,17 @@ internal fun FaceIcon(
 @Composable
 internal fun FittingText(
     text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    min: TextUnit = 10.sp,
+    max: TextUnit = 72.sp,
+    align: TextAlign = TextAlign.Center,
+    style: TextStyle = MaterialTheme.typography.displaySmall,
+) = FittingText(AnnotatedString(text), color, modifier, min, max, align, style)
+
+@Composable
+internal fun FittingText(
+    text: AnnotatedString,
     color: Color,
     modifier: Modifier = Modifier,
     min: TextUnit = 10.sp,

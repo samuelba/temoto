@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,12 +17,16 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,9 +43,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.TemotoTheme
+import dev.samuelba.temoto.core.designsystem.rememberAskToRing
+import dev.samuelba.temoto.core.domain.Bell.Readiness
+import dev.samuelba.temoto.core.model.ClockAfter
+import dev.samuelba.temoto.core.model.DimAfter
+import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.isNewerVersionThan
 import dev.samuelba.temoto.core.designsystem.R as Design
 
@@ -53,7 +64,11 @@ fun SettingsRoute(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    SettingsScreen(state, version, viewModel::onEvent, onClose, onPair, onGetApp)
+    LifecycleResumeEffect(Unit) {
+        viewModel.onEvent(SettingsEvent.Shown)
+        onPauseOrDispose {}
+    }
+    SettingsScreen(state, version, viewModel::onEvent, onClose, onPair, onGetApp, rememberAskToRing())
 }
 
 @Composable
@@ -64,6 +79,7 @@ internal fun SettingsScreen(
     onClose: () -> Unit,
     onPair: () -> Unit,
     onGetApp: () -> Unit,
+    onAskToRing: () -> Unit = {},
 ) = TemotoTheme {
     val palette = LocalPalette.current
     Box(Modifier.fillMaxSize().background(palette.background).safeDrawingPadding(), Alignment.TopCenter) {
@@ -86,7 +102,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.headlineSmall,
                 )
             }
-            state.desktopVersion?.takeIf { it.isNewerVersionThan(version) }?.let { newer ->
+            state.desktop?.version?.takeIf { it.isNewerVersionThan(version) }?.let { newer ->
                 Group(stringResource(R.string.settings_update)) {
                     Line(
                         stringResource(R.string.settings_get_app, newer),
@@ -96,13 +112,21 @@ internal fun SettingsScreen(
                     )
                 }
             }
-            Group(stringResource(R.string.settings_computer)) {
-                Line(state.desktop ?: stringResource(R.string.settings_not_paired), icon = Design.drawable.ic_monitor)
+            val hasSeveral = state.desktops.size > 1
+            Group(stringResource(if (hasSeveral) R.string.settings_computers else R.string.settings_computer)) {
+                when {
+                    hasSeveral -> DesktopChoice(state.desktops, state.desktop, onEvent)
+                    else -> Line(
+                        state.desktop?.name ?: stringResource(R.string.settings_not_paired),
+                        icon = Design.drawable.ic_monitor,
+                    )
+                }
                 val pair = if (state.desktop == null) R.string.settings_pair else R.string.settings_pair_other
                 Line(stringResource(pair), Modifier.clickable(onClick = onPair), icon = Design.drawable.ic_qr_code)
                 if (state.desktop != null) {
                     Line(
-                        stringResource(R.string.settings_forget),
+                        if (hasSeveral) stringResource(R.string.settings_forget_named, state.desktop.name)
+                        else stringResource(R.string.settings_forget),
                         Modifier.clickable { onEvent(SettingsEvent.ForgetAsked) },
                         icon = Design.drawable.ic_unplug,
                         color = palette.danger,
@@ -118,11 +142,35 @@ internal fun SettingsScreen(
                     stringResource(R.string.settings_screen_hint),
                     state.settings.keepScreenOn,
                 ) { onEvent(SettingsEvent.KeepScreenOnChanged(it)) }
-                Choice(
-                    stringResource(R.string.settings_sound),
-                    stringResource(R.string.settings_sound_hint),
-                    state.settings.countdownSound,
-                ) { onEvent(SettingsEvent.CountdownSoundChanged(it)) }
+                if (state.settings.keepScreenOn) {
+                    Line(stringResource(R.string.settings_dim), hint = stringResource(R.string.settings_dim_hint))
+                    MinutesChoice(DimAfter.entries, state.settings.dimAfter, DimAfter::minutes) {
+                        onEvent(SettingsEvent.DimAfterChanged(it))
+                    }
+                }
+                if (state.settings.keepScreenOn && state.settings.dimAfter != DimAfter.NEVER) {
+                    Line(stringResource(R.string.settings_clock), hint = stringResource(R.string.settings_clock_hint))
+                    MinutesChoice(ClockAfter.entries, state.settings.clockAfter, ClockAfter::minutes) {
+                        onEvent(SettingsEvent.ClockAfterChanged(it))
+                    }
+                    Choice(
+                        stringResource(R.string.settings_wake),
+                        stringResource(R.string.settings_wake_hint),
+                        state.settings.wakeOnTurn,
+                    ) { onEvent(SettingsEvent.WakeOnTurnChanged(it)) }
+                }
+                Choice(stringResource(R.string.settings_sound), null, state.settings.countdownSound) {
+                    onEvent(SettingsEvent.CountdownSoundChanged(it))
+                }
+                when (state.readiness) {
+                    Readiness.MUTED -> R.string.settings_ring to R.string.settings_ring_hint
+                    Readiness.LATE -> R.string.settings_ring_exact to R.string.settings_ring_exact_hint
+                    Readiness.READY -> null
+                }?.let { (title, hint) ->
+                    Line(stringResource(title), Modifier.clickable(onClick = onAskToRing), stringResource(hint)) {
+                        Icon(painterResource(Design.drawable.ic_chevron_right), null, Modifier.size(20.dp), palette.muted)
+                    }
+                }
             }
             Text(
                 stringResource(R.string.settings_edit_hint),
@@ -138,7 +186,7 @@ internal fun SettingsScreen(
             )
         }
     }
-    if (state.isForgetting) ForgetDialog(state.desktop.orEmpty(), onEvent)
+    if (state.isForgetting) ForgetDialog(state.desktop?.name.orEmpty(), onEvent)
 }
 
 @Composable
@@ -181,6 +229,51 @@ private fun Choice(title: String, hint: String?, isOn: Boolean, onChange: (Boole
     Line(title, Modifier.toggleable(isOn, role = Role.Switch, onValueChange = onChange), hint) {
         Switch(isOn, onCheckedChange = null)
     }
+
+/** The one that is chosen shows its deck. */
+@Composable
+private fun DesktopChoice(desktops: List<PairedDesktop>, chosen: PairedDesktop?, onEvent: (SettingsEvent) -> Unit) =
+    Column(Modifier.selectableGroup()) {
+        desktops.forEach { desktop ->
+            val isChosen = desktop.fingerprint == chosen?.fingerprint
+            Line(
+                desktop.name,
+                Modifier.selectable(isChosen, role = Role.RadioButton) {
+                    onEvent(SettingsEvent.DesktopChosen(desktop.fingerprint))
+                },
+                icon = Design.drawable.ic_monitor,
+            ) { RadioButton(isChosen, onClick = null) }
+        }
+    }
+
+@Composable
+private fun <T> MinutesChoice(all: List<T>, chosen: T, minutesOf: (T) -> Int?, onChange: (T) -> Unit) = FlowRow(
+    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).selectableGroup(),
+    Arrangement.spacedBy(8.dp),
+    Arrangement.spacedBy(8.dp),
+) {
+    val palette = LocalPalette.current
+    all.forEach { choice ->
+        val isChosen = choice == chosen
+        val minutes = minutesOf(choice)
+        Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .clip(CircleShape)
+                .background(if (isChosen) palette.accent else palette.surfaceHighest)
+                .selectable(isChosen, role = Role.RadioButton) { onChange(choice) }
+                .padding(horizontal = 18.dp),
+            Alignment.Center,
+        ) {
+            Text(
+                if (minutes == null) stringResource(R.string.settings_dim_never) else stringResource(R.string.settings_dim_minutes, minutes),
+                color = if (isChosen) palette.onAccent else palette.text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+        }
+    }
+}
 
 @Composable
 private fun ForgetDialog(desktop: String, onEvent: (SettingsEvent) -> Unit) = AlertDialog(

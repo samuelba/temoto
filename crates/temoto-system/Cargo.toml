@@ -17,13 +17,20 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 nvml-wrapper = "0.13"
 pulseaudio = "0.3"
 resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
+rustix = { version = "1", features = ["fs"] }
+serde.workspace = true
 temoto-deck.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "process"] }
+tokio = { workspace = true, features = ["fs", "io-util", "net", "process"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 url = "2"
+wayland-backend = "0.3"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", default-features = false, features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3", default-features = false, features = ["client"] }
+wayland-scanner = "0.31"
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
 
 [dev-dependencies]
@@ -31,6 +38,9 @@ anyhow.workspace = true
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
+wayland-protocols = { version = "0.32", default-features = false, features = ["server", "staging"] }
+wayland-protocols-wlr = { version = "0.3", default-features = false, features = ["server"] }
+wayland-server = "0.31"
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy", "service"] }
 
 [lints]

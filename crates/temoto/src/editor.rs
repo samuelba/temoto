@@ -1,13 +1,15 @@
 //! The editor: a window to arrange the deck, which the service then sends to the phones.
 
 mod app;
+mod backups;
 mod board;
-mod catalog;
+pub(crate) mod catalog;
 mod devices;
 mod dialogs;
 mod draft;
 mod editing;
 mod geometry;
+mod keys;
 mod pairing;
 mod pictures;
 #[cfg(test)]
@@ -15,6 +17,7 @@ mod preview;
 mod service;
 mod sheet;
 mod source;
+mod steps;
 mod style;
 mod tile;
 mod transfer;

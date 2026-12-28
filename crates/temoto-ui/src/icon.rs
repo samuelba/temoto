@@ -34,6 +34,8 @@ icons! {
     Plus => "plus",
     Left => "chevron-left",
     Right => "chevron-right",
+    Up => "chevron-up",
+    Down => "chevron-down",
     Info => "info",
     Warning => "triangle-alert",
     Secure => "shield-check",

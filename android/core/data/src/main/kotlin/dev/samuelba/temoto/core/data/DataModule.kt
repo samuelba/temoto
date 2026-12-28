@@ -15,8 +15,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.samuelba.temoto.core.domain.Alarm
 import dev.samuelba.temoto.core.domain.BatteryRepository
+import dev.samuelba.temoto.core.domain.Bell
 import dev.samuelba.temoto.core.domain.Clock
 import dev.samuelba.temoto.core.domain.DesktopRepository
+import dev.samuelba.temoto.core.domain.Presence
 import dev.samuelba.temoto.core.domain.SettingsRepository
 import dev.samuelba.temoto.core.domain.TimerRepository
 import javax.inject.Singleton
@@ -37,6 +39,12 @@ internal abstract class DataBindings {
     abstract fun battery(impl: SystemBattery): BatteryRepository
 
     @Binds
+    abstract fun presence(impl: SystemPresence): Presence
+
+    @Binds
+    abstract fun bell(impl: SystemBell): Bell
+
+    @Binds
     abstract fun alarm(impl: SystemAlarm): Alarm
 }
 
@@ -47,6 +55,7 @@ internal object DataProviders {
     @Singleton
     fun preferences(@ApplicationContext context: Context): DataStore<Preferences> = PreferenceDataStoreFactory.create(
         corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+        migrations = listOf(FromOneDesktop),
     ) { context.preferencesDataStoreFile("temoto") }
 
     @Provides

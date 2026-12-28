@@ -14,11 +14,13 @@ pub use frame::{BlobId, Codec, Frame, FrameError, MAX_BLOB, MAX_MESSAGE};
 pub use hex::{BadHex, Hex};
 pub use message::{
     ActionStatus, Area, ComponentState, Control, Countdown, Face, Fraction, FromDesktop, FromPhone,
-    Gesture, Icon, Layout, MAX_COUNTDOWNS, MAX_WANTED, Message, Orientation, Page, Placed, Refusal,
-    Secret, State, View, VolumeControl,
+    Gesture, Icon, Layout, MAX_COUNTDOWNS, MAX_WANTED, Message, Orientation, Page, Pair, Placed,
+    Progress, Refusal, Secret, State, View, VolumeControl,
 };
 
 /// Raised when an old phone app and a new desktop, or the reverse, would misunderstand each
 /// other. Both ignore fields they do not know, so adding one is fine. Adding a kind of message,
-/// gesture, control or state is not: a side that does not know it refuses the whole message.
+/// gesture, control or state needs care, as either side up to 0.3.1 refuses the whole message: the
+/// phone may only say it when the layout asked for it, and the desktop only to a phone whose hello
+/// says that it knows it. A new value of a plain enum, such as [`View`], is still refused.
 pub const VERSION: u16 = 2;

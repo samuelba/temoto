@@ -5,17 +5,23 @@
 mod component;
 mod deck;
 mod grid;
+mod keys;
+mod metric;
+mod steps;
 mod temperature;
 mod website;
 
 pub use component::{
-    Component, ComponentId, Heat, IconSource, Kind, Metric, MetricView, Rgb, Shell, Style,
-    VolumeControl,
+    Component, ComponentId, Heat, IconSource, Kind, OutputDevice, Rgb, Shell, StatusCommand,
+    StatusShown, Style, VolumeControl,
 };
 pub use deck::{
-    Deck, DeckError, MAX_PAGES, MAX_SHOWN, MAX_TEXT, Orientation, Page, PageId, Placement, Profile,
-    ProfileId, Theme,
+    Deck, DeckError, MAX_APPS, MAX_PAGES, MAX_SHOWN, MAX_TEXT, Orientation, Page, PageId,
+    Placement, Profile, ProfileId, Theme,
 };
 pub use grid::{Area, Grid, GridError, Size};
+pub use keys::{Key, MAX_TYPED, Modifier, Shortcut};
+pub use metric::{Measure, Metric, MetricOptions, MetricView, SpaceShown, SpeedUnit};
+pub use steps::{MAX_STEPS, MAX_WAIT, Step};
 pub use temperature::TemperatureUnit;
 pub use website::Website;

@@ -1,6 +1,8 @@
 //! What can be added to a deck, and what things are called.
 
-use temoto_deck::{Component, IconSource, Kind, Metric, MetricView, PageId, Shell, VolumeControl};
+use temoto_deck::{
+    Component, IconSource, Kind, Metric, MetricView, PageId, Shell, Shortcut, VolumeControl,
+};
 
 use crate::service::layout::{usual_icon, usual_label};
 
@@ -18,10 +20,7 @@ fn entry(kind: Kind, words: &'static str) -> Entry {
 }
 
 fn gauge(metric: Metric) -> Kind {
-    Kind::System {
-        metric,
-        view: MetricView::Bar,
-    }
+    Kind::gauge(metric, MetricView::Bar)
 }
 
 /// Every kind of component, in groups with a title.
@@ -31,6 +30,11 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
         script: String::new(),
         confirm: false,
         shell: Shell::Plain,
+        status: None,
+    };
+    let text = Kind::Text {
+        text: String::new(),
+        enter: false,
     };
     let website = Kind::Website { url: String::new() };
     let clock = Kind::Clock {
@@ -48,7 +52,19 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
                 entry(Kind::Volume(VolumeControl::Mute), "sound audio silent"),
                 entry(Kind::Volume(VolumeControl::Up), "sound audio louder"),
                 entry(Kind::Volume(VolumeControl::Down), "sound audio quieter"),
+                entry(
+                    Kind::AppVolume { app: String::new() },
+                    "sound audio slider mute program single mixer",
+                ),
+                entry(
+                    Kind::Output { device: None },
+                    "sound audio device speakers headphones headset switch",
+                ),
                 entry(Kind::Microphone, "sound audio mute talk"),
+                entry(
+                    Kind::MicrophoneLevel,
+                    "sound audio slider volume gain input talk",
+                ),
                 entry(
                     Kind::Media { player: None },
                     "music video player play pause next song",
@@ -60,7 +76,16 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
             vec![
                 entry(app, "program launch start open"),
                 entry(command, "script shell run terminal bash"),
+                entry(
+                    Kind::Shortcut(Shortcut::default()),
+                    "keyboard keys press hotkey macro combination",
+                ),
+                entry(text, "keyboard keys write snippet macro"),
                 entry(website, "browser web page url link address internet open"),
+                entry(
+                    Kind::Sequence { steps: Vec::new() },
+                    "actions multi macro sequence chain one after the other",
+                ),
                 entry(
                     Kind::Page { page: None },
                     "switch jump open turn view swipe profile",
@@ -84,6 +109,10 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
                 entry(gauge(Metric::GpuMemory), "vram graphics usage"),
                 entry(gauge(Metric::CpuTemperature), "processor heat"),
                 entry(gauge(Metric::GpuTemperature), "graphics heat"),
+                entry(gauge(Metric::Network), "download upload internet speed"),
+                entry(gauge(Metric::DiskSpace), "storage drive ssd full"),
+                entry(gauge(Metric::DiskActivity), "storage drive ssd read write"),
+                entry(gauge(Metric::Fan), "cooling speed rpm"),
                 entry(gauge(Metric::Battery), "power charge laptop"),
                 entry(gauge(Metric::PhoneBattery), "power charge"),
             ],
@@ -126,6 +155,9 @@ pub fn name(kind: &Kind) -> &'static str {
         Kind::Volume(VolumeControl::Down) => "Volume down",
         Kind::Volume(VolumeControl::Mute) => "Mute",
         Kind::Microphone => "Microphone",
+        Kind::MicrophoneLevel => "Microphone level",
+        Kind::AppVolume { .. } => "App volume",
+        Kind::Output { .. } => "Sound output",
         Kind::Media { .. } => "Media",
         Kind::Clock { .. } => "Clock",
         Kind::Countdown { .. } => "Countdown",
@@ -134,6 +166,9 @@ pub fn name(kind: &Kind) -> &'static str {
         Kind::App { .. } => "App",
         Kind::Command { .. } => "Command",
         Kind::Website { .. } => "Website",
+        Kind::Shortcut(_) => "Shortcut",
+        Kind::Text { .. } => "Type text",
+        Kind::Sequence { .. } => "Several steps",
         Kind::System { metric, .. } => metric_name(metric),
     }
 }
@@ -148,6 +183,12 @@ pub fn metric_name(metric: &Metric) -> &'static str {
         Metric::Gpu => "GPU",
         Metric::GpuMemory => "GPU memory",
         Metric::GpuTemperature => "GPU temperature",
+        Metric::Network => "Network",
+        Metric::Download => "Download",
+        Metric::Upload => "Upload",
+        Metric::DiskSpace => "Disk space",
+        Metric::DiskActivity => "Disk activity",
+        Metric::Fan => "Fan",
         Metric::Battery => "Computer battery",
         Metric::DeviceBattery(_) => "Device battery",
         Metric::PhoneBattery => "Phone battery",
@@ -172,7 +213,11 @@ pub fn title(
         kind @ Kind::Page { page: Some(page) } => {
             page_name(*page).map_or_else(|| name(kind).to_owned(), |page| format!("Go to {page}"))
         }
-        kind @ Kind::Website { .. } => {
+        kind @ Kind::Shortcut(shortcut) if !shortcut.is_empty() => {
+            usual_label(kind, app_name, page_name).unwrap_or_else(|| name(kind).to_owned())
+        }
+        Kind::AppVolume { app } if !app.is_empty() => format!("{app} volume"),
+        kind @ (Kind::Website { .. } | Kind::Output { .. }) => {
             usual_label(kind, app_name, page_name).unwrap_or_else(|| name(kind).to_owned())
         }
         kind => name(kind).to_owned(),
@@ -209,7 +254,10 @@ pub fn kind_icon(kind: &Kind) -> IconSource {
 pub fn has_label(kind: &Kind) -> bool {
     !matches!(
         kind,
-        Kind::Volume(VolumeControl::Slider) | Kind::Clock { .. }
+        Kind::Volume(VolumeControl::Slider)
+            | Kind::MicrophoneLevel
+            | Kind::AppVolume { .. }
+            | Kind::Clock { .. }
     )
 }
 
@@ -227,7 +275,7 @@ mod tests {
 
     #[test]
     fn searching_looks_at_names_and_descriptions() {
-        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 21);
+        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 31);
         let names = |search| -> Vec<&str> {
             let groups = found(search);
             let entries = groups.iter().flat_map(|(_, entries)| entries);
@@ -259,6 +307,7 @@ mod tests {
                 label: label.map(str::to_owned),
                 ..Style::default()
             },
+            hold: Vec::new(),
         };
         let app = || Kind::App {
             id: "org.gimp".to_owned(),
@@ -277,6 +326,9 @@ mod tests {
             title(&component(Kind::Microphone, None), names, |_| None),
             "Microphone"
         );
+        let volume = |app: &str| component(Kind::AppVolume { app: app.into() }, None);
+        assert_eq!(title(&volume("Radio"), names, |_| None), "Radio volume");
+        assert_eq!(title(&volume(""), names, |_| None), "App volume");
         let website = |url: &str| component(Kind::Website { url: url.into() }, None);
         assert_eq!(title(&website("a.io/b"), names, |_| None), "a.io");
         assert_eq!(title(&website(""), names, |_| None), "Website");

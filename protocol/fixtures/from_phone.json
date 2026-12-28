@@ -3,6 +3,9 @@
     "app": "0.1.0",
     "device": "Pixel 6",
     "height": 914,
+    "knows": [
+      "on"
+    ],
     "type": "hello",
     "version": 2,
     "width": 411
@@ -56,6 +59,13 @@
     "component": 2,
     "gesture": {
       "type": "next"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 3,
+    "gesture": {
+      "type": "hold"
     },
     "type": "touched"
   },

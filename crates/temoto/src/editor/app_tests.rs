@@ -1,6 +1,10 @@
-use temoto_deck::{Heat, Rgb, Style, TemperatureUnit};
+use temoto_deck::{
+    Area, Grid, Heat, Modifier, Orientation, Rgb, Shell, Shortcut, StatusCommand, StatusShown,
+    Step, Style, TemperatureUnit,
+};
 
 use super::*;
+use crate::editor::steps::{Press, StepAt};
 use crate::editor::view::pickers::COLUMNS;
 use crate::starter;
 
@@ -37,7 +41,7 @@ fn closing_without_the_service_warns_before_changes_are_lost() {
     select(&mut app, 0);
     let _ = app.update(Message::Nudge((0, 1), true));
     let id = select(&mut app, 0);
-    let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(id))));
+    let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(vec![id]))));
     let _ = app.update(Message::CloseRequested(window));
     assert!(app.may_discard);
     assert!(app.toast.as_ref().unwrap().text.contains("Try again"));
@@ -124,7 +128,9 @@ fn keys_wait_while_something_is_dragged() {
     let mut app = app();
     let id = select(&mut app, 4);
     let area = Area::new(0, 0, 2, 2);
-    let _ = app.update(Message::Board(board::Touch::Dragged(id, area)));
+    let _ = app.update(Message::Board(board::Touch::Dragged(board::Dragged::One(
+        id, area,
+    ))));
     let delete = Key::Named(Named::Delete);
     let _ = app.update(Message::Key(delete.clone(), Modifiers::empty()));
     assert!(app.shows(id));
@@ -139,7 +145,7 @@ fn press(app: &mut App, key: Named) {
 
 fn at(app: &App) -> usize {
     match &app.dialog {
-        Some(Dialog::Apps(chooser) | Dialog::Icons(chooser)) => chooser.at,
+        Some(Dialog::Apps(_, chooser) | Dialog::Icons(_, chooser)) => chooser.at,
         _ => panic!("no list is open"),
     }
 }
@@ -158,7 +164,7 @@ fn an_app_is_chosen_with_the_keys() {
     let mut app = app();
     with_apps(&mut app, &["Files", "Firefox", "Maps"]);
     let id = select(&mut app, 4);
-    let _ = app.update(Message::ChooseApp(id));
+    let _ = app.update(Message::ChooseApp(id.into()));
     press(&mut app, Named::ArrowUp);
     assert_eq!(at(&app), 0);
     for _ in 0..5 {
@@ -178,12 +184,29 @@ fn an_app_is_chosen_with_the_keys() {
 }
 
 #[test]
+fn a_page_follows_the_apps_that_were_chosen() {
+    let mut app = app();
+    with_apps(&mut app, &["Files", "Firefox"]);
+    for steps in [0, 1, 1] {
+        let _ = app.update(Message::ChooseApp(AppFor::Page));
+        for _ in 0..steps {
+            press(&mut app, Named::ArrowDown);
+        }
+        press(&mut app, Named::Enter);
+        assert!(app.dialog.is_none());
+    }
+    assert_eq!(draft(&app).page().apps, ["org.Files", "org.Firefox"]);
+    let _ = app.update(Message::Undo);
+    assert_eq!(draft(&app).page().apps, ["org.Files"]);
+}
+
+#[test]
 fn enter_chooses_nothing_from_an_empty_list() {
     let mut app = app();
     with_apps(&mut app, &["Files"]);
     let id = select(&mut app, 4);
     let before = draft(&app).deck().clone();
-    let _ = app.update(Message::ChooseApp(id));
+    let _ = app.update(Message::ChooseApp(id.into()));
     let _ = app.update(Message::SearchDialog("nothing".to_owned()));
     press(&mut app, Named::ArrowDown);
     press(&mut app, Named::Enter);
@@ -227,7 +250,7 @@ fn typing_goes_on_after_a_walk_through_the_icons() {
     ] {
         press(&mut app, key);
     }
-    let Some(Dialog::Icons(chooser)) = &app.dialog else {
+    let Some(Dialog::Icons(_, chooser)) = &app.dialog else {
         panic!("the dialog closed");
     };
     assert_eq!((&*chooser.search, chooser.at), ("ligh", 0));
@@ -243,7 +266,7 @@ fn a_new_page_button_goes_to_another_page() {
     let _ = app.update(Message::OpenPage(system));
     let area = Area::new(2, 0, 1, 1);
     let first = draft(&app).page().placements[0].component;
-    let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(first))));
+    let _ = app.update(Message::Edit(Box::new(Edit::TakeOff(vec![first]))));
     let create = Edit::Create(Kind::Page { page: None }, Some(area));
     let _ = app.update(Message::Edit(Box::new(create)));
     let made = draft(&app).selected().unwrap();
@@ -350,4 +373,220 @@ fn an_export_without_all_icons_is_told() {
     let _ = app.update(done(2));
     let toast = app.toast.as_ref().unwrap();
     assert!(toast.is_error && toast.text.contains("missing: 2"));
+}
+
+#[test]
+fn a_shortcut_takes_the_keys_while_it_records() {
+    let mut app = app();
+    let create = Edit::Create(Kind::Shortcut(Shortcut::default()), None);
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let _ = app.update(Message::Edit(Box::new(create)));
+    let id = draft(&app).selected().unwrap().id;
+    let kind = |app: &App| draft(app).deck().component(id).unwrap().kind.clone();
+    let shortcut = Shortcut::default().toggled(Modifier::Ctrl);
+    let recorded = || Message::Recorded(Recorded::Shortcut(shortcut.clone()));
+
+    let _ = app.update(recorded());
+    assert_eq!(kind(&app), Kind::Shortcut(Shortcut::default()), "too late");
+    let _ = app.update(Message::Record(Some(id.into())));
+    assert!(app.is_recording());
+    let _ = app.update(Message::Recorded(Recorded::Canceled));
+    assert!(!app.is_recording());
+    let _ = app.update(Message::Record(Some(id.into())));
+    let _ = app.update(recorded());
+    assert_eq!(kind(&app), Kind::Shortcut(shortcut.clone()));
+    assert!(!app.is_recording());
+
+    let _ = app.update(Message::Record(Some(id.into())));
+    let _ = app.update(Message::Select(None));
+    assert!(!app.is_recording(), "another component is selected");
+}
+
+#[test]
+fn a_shortcut_among_the_steps_takes_the_keys() {
+    let mut app = app();
+    let shortcut = Shortcut::default().toggled(Modifier::Ctrl);
+    let empty = Step::Shortcut(Shortcut::default());
+    let steps = vec![Step::Mute, empty.clone(), empty.clone()];
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let create = Edit::Create(Kind::Sequence { steps }, None);
+    let _ = app.update(Message::Edit(Box::new(create)));
+    let id = draft(&app).selected().unwrap().id;
+    let record = |index| {
+        let press = Press::Tap;
+        let step = Some(StepAt { press, index });
+        Message::Record(Some(Slot {
+            component: id,
+            step,
+        }))
+    };
+    let _ = app.update(record(0));
+    assert!(!app.is_recording(), "it is no shortcut");
+    let _ = app.update(record(2));
+    assert!(app.is_recording());
+    let recorded = Recorded::Shortcut(shortcut.clone());
+    let _ = app.update(Message::Recorded(recorded));
+    let kind = &draft(&app).deck().component(id).unwrap().kind;
+    let expected = [Step::Mute, empty, Step::Shortcut(shortcut)];
+    assert_eq!(kind.steps(), expected);
+}
+
+#[test]
+fn a_status_command_does_not_count_while_it_is_typed() {
+    let mut app = app();
+    let status = StatusCommand {
+        script: "true".to_owned(),
+        shows: StatusShown::OnOff,
+        every: 5,
+    };
+    let command = Kind::Command {
+        script: String::new(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: Some(status),
+    };
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let _ = app.update(Message::Edit(Box::new(Edit::Create(command, None))));
+    let id = draft(&app).selected().unwrap().id;
+    let before = draft(&app).deck().clone();
+    let typed = Message::Typed(Field::StatusScript(id), "rm -rf /".to_owned());
+    let _ = app.update(typed);
+    assert_eq!(*draft(&app).deck(), before, "half a command must never run");
+}
+
+fn command(app: &mut App, letter: &str) {
+    let key = Key::Character(letter.into());
+    let _ = app.update(Message::Key(key, Modifiers::COMMAND));
+}
+
+#[test]
+fn everything_on_the_page_is_selected_colored_and_taken_off_at_once() {
+    let mut app = app();
+    let shown = draft(&app).page().placements.len();
+    let before = draft(&app).deck().clone();
+    command(&mut app, "a");
+    assert_eq!(draft(&app).selected_ids().len(), shown);
+    assert!(draft(&app).selected().is_none(), "there is not just one");
+
+    let picked = |hue| Message::PickColor(Field::Backgrounds, Hsv::new(hue, 0.5, 0.5));
+    let _ = app.update(picked(200.0));
+    let _ = app.update(picked(220.0));
+    let is_painted = |app: &App| {
+        let mut all = draft(app).selection();
+        all.all(|component| component.style.background.is_some())
+    };
+    assert!(is_painted(&app));
+    let _ = app.update(Message::Undo);
+    assert_eq!(*draft(&app).deck(), before, "picking is one step");
+    assert_eq!(draft(&app).selected_ids().len(), shown);
+
+    press(&mut app, Named::Delete);
+    assert!(draft(&app).page().placements.is_empty());
+    assert_eq!(draft(&app).deck().library, before.library);
+    assert!(draft(&app).selected_ids().is_empty());
+}
+
+#[test]
+fn several_components_move_as_far_as_all_of_them_can() {
+    let mut app = app();
+    let grid = Grid::new(4, 4).unwrap();
+    let (deck, _) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
+    app.draft = Draft::new(deck);
+    for column in [0, 1] {
+        let area = Area::new(column, 0, 1, 1);
+        let create = Edit::Create(Kind::Stopwatch, Some(area));
+        let _ = app.update(Message::Edit(Box::new(create)));
+    }
+    command(&mut app, "a");
+    let columns = |app: &App| {
+        let placements = draft(app).page().placements.iter();
+        placements
+            .map(|placement| placement.area.column)
+            .collect::<Vec<_>>()
+    };
+    let _ = app.update(Message::Nudge((1, 0), false));
+    assert_eq!(columns(&app), [1, 2]);
+    let _ = app.update(Message::Nudge((1, 0), true));
+    assert_eq!(columns(&app), [1, 2], "several are not resized");
+    let _ = app.update(Message::Nudge((5, 0), false));
+    assert_eq!(columns(&app), [2, 3]);
+    let _ = app.update(Message::Nudge((1, 0), false));
+    assert_eq!((columns(&app), &app.toast), (vec![2, 3], &None));
+
+    let dragged = board::Dragged::All((-2, 1));
+    let _ = app.update(Message::Board(board::Touch::Dragged(dragged)));
+    assert_eq!(app.drag_targets(dragged, true)[0].area.row, 1);
+    let _ = app.update(Message::Board(board::Touch::Released));
+    assert_eq!(columns(&app), [0, 1]);
+    assert_eq!(draft(&app).selected_ids().len(), 2, "they stay selected");
+}
+
+#[test]
+fn a_click_that_adds_or_leaves_out_changes_no_deck() {
+    let mut app = app();
+    let first = select(&mut app, 0);
+    let second = draft(&app).page().placements[1].component;
+    let toggle = |id| Message::Board(board::Touch::Toggled(id));
+    let _ = app.update(toggle(second));
+    assert_eq!(draft(&app).selected_ids().len(), 2);
+    let _ = app.update(toggle(first));
+    assert_eq!(draft(&app).selected().unwrap().id, second);
+    let _ = app.update(toggle(second));
+    assert!(draft(&app).selected_ids().is_empty());
+    assert!(!draft(&app).can_undo());
+}
+
+#[test]
+fn keys_copy_cut_and_paste_what_is_selected() {
+    let mut app = app();
+    let before = draft(&app).deck().clone();
+    command(&mut app, "v");
+    command(&mut app, "x");
+    command(&mut app, "d");
+    assert_eq!(
+        *draft(&app).deck(),
+        before,
+        "there is nothing to do it with"
+    );
+
+    let id = select(&mut app, 0);
+    let kind = draft(&app).selected().unwrap().kind.clone();
+    command(&mut app, "x");
+    assert!(draft(&app).deck().component(id).is_none());
+    assert!(app.toast.as_ref().unwrap().can_undo);
+    command(&mut app, "c");
+    command(&mut app, "v");
+    let pasted = draft(&app).selected().unwrap();
+    assert_eq!(pasted.kind, kind, "an empty selection copies nothing");
+    assert_ne!(pasted.id, id);
+
+    select(&mut app, 0);
+    command(&mut app, "c");
+    let _ = app.update(Message::OpenPage(draft(&app).profile().pages[1].id));
+    let count = draft(&app).deck().library.len();
+    command(&mut app, "v");
+    assert_eq!(draft(&app).deck().library.len(), count + 1);
+}
+
+#[test]
+fn a_page_starts_from_a_template_chosen_with_the_keys() {
+    let mut app = app();
+    let count = draft(&app).profile().pages.len();
+    let _ = app.update(Message::NewPage);
+    let _ = app.update(Message::CloseDialog);
+    assert_eq!(draft(&app).profile().pages.len(), count);
+
+    let _ = app.update(Message::NewPage);
+    press(&mut app, Named::ArrowDown);
+    press(&mut app, Named::Enter);
+    assert!(app.dialog.is_none());
+    assert_eq!(draft(&app).page().name, Template::Meeting.name());
+    assert!(!draft(&app).page().placements.is_empty());
+    let _ = app.update(Message::Undo);
+    assert_eq!(draft(&app).profile().pages.len(), count, "it is one step");
+
+    let _ = app.update(Message::NewPage);
+    press(&mut app, Named::Enter);
+    assert!(draft(&app).page().placements.is_empty());
+    assert_eq!(draft(&app).page_index(), count);
 }

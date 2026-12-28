@@ -1,14 +1,17 @@
 //! The settings of the shown page and profile, while no component is selected.
 
-use iced::widget::{column, container, row, text};
+use iced::widget::{Column, column, container, row, text};
 use iced::{Alignment, Element, Length};
-use temoto_deck::{Grid, MAX_PAGES, Orientation, TemperatureUnit, Theme};
+use temoto_deck::{
+    Grid, IconSource, MAX_APPS, MAX_PAGES, Orientation, Page, TemperatureUnit, Theme,
+};
 use temoto_ui::icon::Icon;
-use temoto_ui::widget::{pill, small_icon_button};
+use temoto_ui::widget::{pill, secondary_button, small_icon_button};
 use temoto_ui::{Palette, SHU, space};
 
 use super::inspector::cut;
 use crate::editor::app::{App, Message};
+use crate::editor::dialogs::AppFor;
 use crate::editor::draft::{Draft, Edit, Field};
 use crate::editor::{style, transfer};
 
@@ -19,7 +22,8 @@ fn edit(edit: Edit) -> Message {
 impl App {
     pub(super) fn settings_view<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
         let palette = self.palette;
-        let content = column![self.page_settings(draft), self.profile_settings(draft)];
+        let content = column![self.page_settings(draft), self.profile_settings(draft)]
+            .push(self.backups_view());
         style::scroll(
             container(content.spacing(space::XL)).padding(space::L),
             palette,
@@ -51,6 +55,15 @@ impl App {
                 palette,
                 (index + 1 < count).then(|| edit(Edit::MovePage(index + 1)))
             ),
+        ];
+        let changes = row![
+            style::action(
+                Icon::Duplicate,
+                "Duplicate",
+                palette.text,
+                palette,
+                (count < MAX_PAGES).then(|| edit(Edit::DuplicatePage))
+            ),
             style::action(
                 Icon::Delete,
                 "Delete",
@@ -64,11 +77,44 @@ impl App {
         column![
             style::heading(draft.profile().page_name(page.id).unwrap_or_default()),
             style::field("Name of the page", name, palette),
-            moves
+            column![moves, changes]
         ]
         .push(full)
+        .push(self.status.knows_front.then(|| self.followed_view(page)))
         .spacing(space::M)
         .into()
+    }
+
+    /// The apps that phones turn to this page for.
+    fn followed_view<'a>(&'a self, page: &'a Page) -> Element<'a, Message> {
+        let palette = self.palette;
+        let app = |id: &String| {
+            let others = page.apps.iter().filter(|other| *other != id);
+            let without = edit(Edit::FollowApps(others.cloned().collect()));
+            let name = self.pictures.app_name(id).unwrap_or_else(|| id.clone());
+            row![
+                self.pictures
+                    .show(&IconSource::App(id.clone()), 20.0, palette.text),
+                text(name)
+                    .size(style::TEXT)
+                    .wrapping(text::Wrapping::None)
+                    .width(Length::Fill),
+                small_icon_button(Icon::Remove, "Remove", palette, Some(without)),
+            ]
+            .spacing(space::S)
+            .align_y(Alignment::Center)
+            .into()
+        };
+        let apps = Column::with_children(page.apps.iter().map(app)).spacing(space::XS);
+        let add = (page.apps.len() < MAX_APPS)
+            .then(|| secondary_button("Add an app…", palette, Message::ChooseApp(AppFor::Page)));
+        let hint = "Phones turn here while one of these apps is in front, and back afterwards.";
+        let too_old = (!page.apps.is_empty()).then(|| self.too_old_view("turn"));
+        style::field("Follows apps", apps, palette)
+            .push(add)
+            .push(style::note(hint, palette))
+            .push(too_old.flatten())
+            .into()
     }
 
     fn profile_settings<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
@@ -154,13 +200,7 @@ impl App {
                 palette
             ),
             file_field(palette),
-            style::action(
-                Icon::Delete,
-                "Delete this profile",
-                palette.danger,
-                palette,
-                can_delete.then(|| edit(Edit::DeleteProfile))
-            ),
+            profile_actions(can_delete, palette),
         ]
         .spacing(space::M)
         .into()
@@ -190,6 +230,26 @@ impl App {
         .align_y(Alignment::Center)
         .into()
     }
+}
+
+fn profile_actions<'a>(can_delete: bool, palette: Palette) -> Element<'a, Message> {
+    column![
+        style::action(
+            Icon::Duplicate,
+            "Duplicate this profile",
+            palette.text,
+            palette,
+            Some(edit(Edit::DuplicateProfile))
+        ),
+        style::action(
+            Icon::Delete,
+            "Delete this profile",
+            palette.danger,
+            palette,
+            can_delete.then(|| edit(Edit::DeleteProfile))
+        ),
+    ]
+    .into()
 }
 
 fn file_field<'a>(palette: Palette) -> Element<'a, Message> {

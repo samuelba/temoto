@@ -1,6 +1,7 @@
 //! Draws the window without a desktop. With `TEMOTO_PREVIEW` set to a folder, the pictures are
 //! kept there to look at.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
@@ -8,22 +9,28 @@ use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
-    Area, Component, Grid, Heat, Kind, Metric, MetricView, Orientation, Rgb, Shell, Style,
-    TemperatureUnit, Theme,
+    Area, Component, Grid, Heat, Kind, Metric, MetricOptions, MetricView, Modifier, Orientation,
+    OutputDevice, Rgb, Shell, Shortcut, SpaceShown, SpeedUnit, StatusCommand, StatusShown, Step,
+    Style, TemperatureUnit, Theme,
 };
 use temoto_link::hub::UsbPhone;
+use temoto_system::audio::Output;
+use temoto_system::metrics::{Choice, Choices};
 use temoto_ui::hsv::Hsv;
 use temoto_ui::{Palette, Scheme};
 
 use super::app::{App, Carried, Dialog, Link, Message, Tab};
-use super::board;
 use super::devices::{self, Devices};
 use super::draft::{Draft, Edit, Field};
 use super::source;
-use super::updates::Step;
-use crate::service::request::{Comparing, PhoneStatus, Status, Way};
+use super::updates::Step as UpdateStep;
+use super::{backups, board};
+use crate::service::request::{Comparing, KeyAccess, PhoneStatus, Status, Way};
 use crate::starter;
-use crate::storage::UsbDevice;
+use crate::storage::{Backups, Storage, UsbDevice};
+use crate::templates::Template;
+
+mod shots;
 
 /// The headless renderer is not safe to use from several tests at once.
 static RENDERER: Mutex<()> = Mutex::new(());
@@ -43,6 +50,7 @@ fn app() -> App {
             width: 393,
             height: 873,
             connected: Some(Way::Usb),
+            knows: BTreeSet::new(),
         }],
         ..Status::default()
     };
@@ -85,6 +93,39 @@ fn the_window_draws_in_both_schemes() {
     assert_eq!(app.palette, Palette::LIGHT);
     select(&mut app, 4);
     render(&app, "countdown-light");
+}
+
+#[test]
+fn several_selected_components_draw_while_they_are_dragged() {
+    let mut app = app();
+    for index in [0, 1, 4] {
+        let id = app.draft.as_ref().unwrap().page().placements[index].component;
+        let _ = app.update(Message::Board(board::Touch::Toggled(id)));
+    }
+    let picked = Message::PickColor(Field::Backgrounds, Hsv::new(260.0, 0.6, 0.5));
+    let _ = app.update(picked);
+    render(&app, "several");
+    let dragged = board::Dragged::All((0, 1));
+    let _ = app.update(Message::Board(board::Touch::Dragged(dragged)));
+    render(&app, "several-dragged");
+}
+
+#[test]
+fn templates_and_their_choice_draw() {
+    let mut app = app();
+    let _ = app.update(Message::NewPage);
+    render(&app, "new-page");
+    let _ = app.update(Message::CloseDialog);
+    for turned in [false, true] {
+        for template in [Template::Meeting, Template::Media, Template::Coding] {
+            let _ = app.update(Message::PageChosen(Some(template)));
+            let held = if turned { "sideways" } else { "upright" };
+            render(&app, &format!("template-{}-{held}", template.icon()));
+        }
+        if !turned {
+            edit(&mut app, Edit::Turn(Orientation::Landscape));
+        }
+    }
 }
 
 #[test]
@@ -239,10 +280,7 @@ fn a_temperature_draws_as_warm_as_the_background_that_is_set() {
         ],
         ..Style::default()
     };
-    let kind = Kind::System {
-        metric: Metric::GpuTemperature,
-        view: MetricView::Bar,
-    };
+    let kind = Kind::gauge(Metric::GpuTemperature, MetricView::Bar);
     let component = Component {
         kind,
         style,
@@ -261,11 +299,11 @@ fn dragging_shows_where_things_go() {
     let mut app = app();
     let id = app.draft.as_ref().unwrap().page().placements[4].component;
     select(&mut app, 4);
-    let blocked = board::Touch::Dragged(id, Area::new(0, 2, 2, 2));
+    let blocked = board::Touch::Dragged(board::Dragged::One(id, Area::new(0, 2, 2, 2)));
     let _ = app.update(Message::Board(blocked));
     render(&app, "blocked");
     let _ = app.update(Message::Board(board::Touch::Canceled));
-    edit(&mut app, Edit::TakeOff(id));
+    edit(&mut app, Edit::TakeOff(vec![id]));
     let new = Carried::New(Kind::Microphone);
     let at = Point::new(620.0, 640.0);
     let _ = app.update(Message::Carry(new.clone(), source::Touch::PickedUp(at)));
@@ -300,9 +338,9 @@ fn colors_and_dialogs_draw() {
     app.updates.is_by_script = true;
     app.status.updates.found = Some(temoto_update::Version::new(9, 1, 0));
     render(&app, "update");
-    app.updates.step = Step::Installed(temoto_update::Version::new(9, 1, 0));
+    app.updates.step = UpdateStep::Installed(temoto_update::Version::new(9, 1, 0));
     render(&app, "updated");
-    app.updates.step = Step::Idle;
+    app.updates.step = UpdateStep::Idle;
     app.status.updates.found = None;
     app.link = Link::Gone("Temoto's service is not running".to_owned());
     let _ = app.warn("That does not work: another component is already there.".to_owned());
@@ -314,7 +352,7 @@ fn a_fine_grid_draws() {
     let mut app = app();
     let _ = app.update(Message::OpenTab(Tab::Yours));
     for placement in app.draft.as_ref().unwrap().page().placements.clone() {
-        edit(&mut app, Edit::TakeOff(placement.component));
+        edit(&mut app, Edit::TakeOff(vec![placement.component]));
     }
     edit(&mut app, Edit::SetGrid(Grid::new(36, 64).unwrap()));
     let parts = [
@@ -332,17 +370,110 @@ fn a_fine_grid_draws() {
 }
 
 #[test]
+fn speeds_and_disks_draw() {
+    let mut app = app();
+    let placed = app.draft.as_ref().unwrap().page().placements.clone();
+    for placement in placed {
+        edit(&mut app, Edit::TakeOff(vec![placement.component]));
+    }
+    let parts = [
+        (Metric::Network, MetricView::Graph, Area::new(0, 0, 4, 1)),
+        (Metric::Network, MetricView::Bar, Area::new(0, 1, 1, 1)),
+        (Metric::Network, MetricView::Value, Area::new(1, 1, 1, 1)),
+        (Metric::Network, MetricView::Value, Area::new(2, 1, 2, 1)),
+        (Metric::Download, MetricView::Bar, Area::new(0, 2, 2, 1)),
+        (Metric::Upload, MetricView::Value, Area::new(2, 2, 1, 1)),
+        (Metric::Fan, MetricView::Value, Area::new(3, 2, 1, 1)),
+        (Metric::DiskSpace, MetricView::Bar, Area::new(0, 3, 2, 1)),
+        (Metric::DiskActivity, MetricView::Bar, Area::new(2, 3, 2, 1)),
+    ];
+    for (metric, view, area) in parts {
+        edit(
+            &mut app,
+            Edit::Create(Kind::gauge(metric, view), Some(area)),
+        );
+    }
+    render(&app, "speeds");
+}
+
+#[test]
+fn disks_and_fans_can_be_chosen() {
+    let mut app = app();
+    let placed = app.draft.as_ref().unwrap().page().placements.clone();
+    for placement in placed {
+        edit(&mut app, Edit::TakeOff(vec![placement.component]));
+    }
+    let choice = |id: &str, name: &str| Choice {
+        id: id.into(),
+        name: name.into(),
+    };
+    let sensors = Choices {
+        disks: vec![
+            choice("/", "/, /home (1.9 TB)"),
+            choice("/data", "/data (4.0 TB)"),
+        ],
+        drives: vec![choice("Fast 1", "Fast 1 (nvme0n1)")],
+        fans: Vec::new(),
+    };
+    let _ = app.update(Message::SensorsFound(sensors));
+    let of = |device: Option<&str>, space, unit| MetricOptions {
+        device: device.map(str::to_owned),
+        space,
+        unit,
+    };
+    let (bytes, bits) = (SpeedUnit::Bytes, SpeedUnit::Bits);
+    let used = SpaceShown::Used;
+    let parts = [
+        (Metric::Network, of(None, used, bits), [0, 0, 2, 1]),
+        (Metric::Download, of(None, used, bits), [2, 0, 2, 1]),
+        (
+            Metric::DiskActivity,
+            of(Some("Gone"), used, bytes),
+            [0, 1, 2, 1],
+        ),
+        (
+            Metric::DiskSpace,
+            of(None, SpaceShown::Free, bytes),
+            [2, 1, 2, 1],
+        ),
+        (
+            Metric::DiskSpace,
+            of(None, SpaceShown::Both, bytes),
+            [0, 2, 1, 1],
+        ),
+        (Metric::Fan, of(Some("gpu"), used, bytes), [1, 2, 1, 1]),
+        (
+            Metric::DiskSpace,
+            of(Some("/data"), SpaceShown::Both, bytes),
+            [0, 3, 2, 1],
+        ),
+    ];
+    for (metric, options, [column, row, width, height]) in parts {
+        let name = format!("choose-{metric:?}");
+        let is_looked_at = matches!(metric, Metric::Network | Metric::Fan);
+        let kind = Kind::System {
+            metric,
+            view: MetricView::Bar,
+            options,
+        };
+        let area = Area::new(column, row, width, height);
+        edit(&mut app, Edit::Create(kind, Some(area)));
+        if is_looked_at {
+            render(&app, &name);
+        }
+    }
+    render(&app, "choose-disk");
+}
+
+#[test]
 fn single_rows_and_two_memories_draw() {
     let mut app = app();
     let page = |app: &App| app.draft.as_ref().unwrap().page().placements.clone();
     let _ = app.update(Message::OpenTab(Tab::Yours));
     for placement in page(&app) {
-        edit(&mut app, Edit::TakeOff(placement.component));
+        edit(&mut app, Edit::TakeOff(vec![placement.component]));
     }
-    let both = |view| Kind::System {
-        metric: Metric::MemoryAndSwap,
-        view,
-    };
+    let both = |view| Kind::gauge(Metric::MemoryAndSwap, view);
     let media = || Kind::Media { player: None };
     let parts = [
         (media(), Area::new(0, 0, 4, 1)),
@@ -361,6 +492,7 @@ fn single_rows_and_two_memories_draw() {
                 script: "ll ~".to_owned(),
                 confirm: false,
                 shell: Shell::Own,
+                status: None,
             },
             Area::new(3, 6, 1, 1),
         ),
@@ -388,8 +520,171 @@ fn single_rows_and_two_memories_draw() {
     });
     let _ = app.update(Message::AppsFound(apps.collect()));
     let id = app.draft.as_ref().unwrap().selected().unwrap().id;
-    let _ = app.update(Message::ChooseApp(id));
+    let _ = app.update(Message::ChooseApp(id.into()));
     let down = Key::Named(Named::ArrowDown);
     let _ = app.update(Message::Key(down, Modifiers::empty()));
     render(&app, "apps");
+}
+
+#[test]
+fn a_page_shows_the_apps_it_follows() {
+    let mut app = app();
+    app.status.knows_front = true;
+    render(&app, "unfollowed");
+    let found = ["Firefox", "VLC media player"].map(|name| temoto_system::apps::App {
+        id: name.to_owned(),
+        name: name.to_owned(),
+        icon: None,
+    });
+    let _ = app.update(Message::AppsFound(found.to_vec()));
+    let apps = found.map(|app| app.id).to_vec();
+    edit(&mut app, Edit::FollowApps(apps));
+    render(&app, "followed");
+}
+
+#[test]
+fn a_lost_deck_offers_an_earlier_version() {
+    let folder = tempfile::tempdir().unwrap();
+    let storage = Storage::at(folder.path());
+    let earlier = starter::deck().unwrap();
+    storage.save_deck(&earlier).unwrap();
+    storage.save_deck(&earlier).unwrap();
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    app.status.deck_lost = Some("~/.config/temoto/backups/unreadable-1.ron".to_owned());
+    render(&app, "no-backup");
+    let _ = app.update(Message::Backups(backups::Message::Found(
+        storage.backups().all(),
+    )));
+    render(&app, "lost-deck");
+    let deck = Backups::read(&app.backups[0]).map(Box::new);
+    let read = backups::Message::Read(deck.map_err(|error| error.to_string()));
+    let _ = app.update(Message::Backups(read));
+    assert_eq!(*app.draft.as_ref().unwrap().deck(), earlier);
+    assert!(app.toast.as_ref().unwrap().can_undo);
+}
+
+#[test]
+fn a_command_that_failed_says_why() {
+    let mut app = app();
+    let script = "curl -fsS http://lamp.local/toggle".to_owned();
+    let command = Kind::Command {
+        script,
+        confirm: false,
+        shell: Shell::Plain,
+        status: None,
+    };
+    edit(&mut app, Edit::AddPage);
+    edit(&mut app, Edit::Create(command, None));
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    let error = "it ended with exit status: 6\ncurl: (6) Could not resolve host: lamp.local";
+    app.status.failures.insert(id, error.to_owned());
+    render(&app, "failed");
+    let _ = app.update(Message::Try(id));
+    assert!(app.toast.as_ref().unwrap().is_error, "nobody is there");
+    app.trying = Some(id);
+    let _ = app.update(Message::Tried(Err(error.to_owned())));
+    assert_eq!(app.trying, None);
+    let told = &app.toast.as_ref().unwrap().text;
+    assert_eq!(told, "It ended with exit status: 6.");
+}
+
+#[test]
+fn keys_draw_with_and_without_permission() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let shortcut = Shortcut::default().toggled(Modifier::Super);
+    edit(&mut app, Edit::Create(Kind::Shortcut(shortcut), None));
+    app.status.keys = KeyAccess::NotAllowed;
+    render(&app, "shortcut");
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    app.status.keys = KeyAccess::Allowed;
+    let _ = app.update(Message::Record(Some(id.into())));
+    render(&app, "recording");
+    let text = Kind::Text {
+        text: "Kind regards".to_owned(),
+        enter: true,
+    };
+    edit(&mut app, Edit::Create(text, None));
+    render(&app, "typing");
+}
+
+#[test]
+fn a_status_command_draws() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let status = StatusCommand {
+        script: "systemctl is-active -q bluetooth".to_owned(),
+        shows: StatusShown::OnOff,
+        every: 5,
+    };
+    let command = Kind::Command {
+        script: "bluetoothctl power on".to_owned(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: Some(status),
+    };
+    edit(&mut app, Edit::Create(command, None));
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    render(&app, "status");
+    let typed = "rfkill list bluetooth".to_owned();
+    let _ = app.update(Message::Typed(Field::StatusScript(id), typed));
+    app.status.phones[0].knows = ["on".to_owned()].into();
+    render(&app, "newstatus");
+}
+
+#[test]
+fn apps_and_outputs_are_listed() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let volume = Kind::AppVolume {
+        app: "Firefox".to_owned(),
+    };
+    edit(&mut app, Edit::Create(volume, None));
+    render(&app, "appvolume");
+    let output = |id: &str, name: &str, description: &str| Output {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        description: description.to_owned(),
+    };
+    app.status.outputs = vec![
+        output(
+            "hdmi",
+            "DELL U2719DC",
+            "Digital Stereo (HDMI) [DELL U2719DC]",
+        ),
+        output("line", "Headphones", "Analog Stereo"),
+    ];
+    let device = Some(OutputDevice {
+        id: "hdmi".to_owned(),
+        name: "DELL U2719DC".to_owned(),
+    });
+    edit(&mut app, Edit::Create(Kind::Output { device }, None));
+    render(&app, "output");
+}
+
+#[test]
+fn steps_draw() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let steps = vec![
+        Step::App { id: String::new() },
+        Step::Wait { tenths: 10 },
+        Step::Shortcut(Shortcut::default().toggled(Modifier::Super)),
+        Step::Command {
+            script: "notify-send Hello".to_owned(),
+            shell: Shell::Plain,
+        },
+    ];
+    edit(&mut app, Edit::Create(Kind::Sequence { steps }, None));
+    app.status.keys = KeyAccess::NotAllowed;
+    render(&app, "steps");
+    let command = Kind::Website {
+        url: "example.com".to_owned(),
+    };
+    edit(&mut app, Edit::Create(command, None));
+    let website = app.draft.as_ref().unwrap().selected().unwrap().clone();
+    let hold = vec![Step::Page { page: None }, Step::Mute];
+    edit(&mut app, Edit::Change(Component { hold, ..website }, None));
+    render(&app, "hold");
 }

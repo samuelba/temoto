@@ -67,6 +67,10 @@ pub enum FromPhone {
         /// The screen in density-independent pixels, for the editor's preview.
         width: u16,
         height: u16,
+        /// What the app can do beyond the first version of the protocol, by name. Older apps say
+        /// nothing.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        knows: BTreeSet<String>,
     },
     /// Pairs with what the QR code said. Answers [`FromDesktop::PairFirst`].
     PairWithSecret {
@@ -104,6 +108,9 @@ pub enum FromPhone {
     /// Said every few seconds, unasked. A side that hears nothing for a while, not even part of a
     /// message, takes the connection for broken.
     Alive,
+    /// Something only a newer app says.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,10 +131,16 @@ pub enum Gesture {
     Set {
         value: Fraction,
     },
-    /// The buttons of a media component.
+    /// The buttons of a media component. It also takes [`Gesture::Set`], to go to a share of the
+    /// track's length.
     Previous,
     PlayPause,
     Next,
+    /// A long press. Only for buttons that take it.
+    Hold,
+    /// Something only a newer app does.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// What the desktop says.
@@ -158,6 +171,9 @@ pub enum FromDesktop {
         /// an unlocked computer works: buttons and the microphone.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         locked: Option<bool>,
+        /// A page to turn to, once. The phone answers with [`FromPhone::PageShown`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page: Option<u32>,
     },
     /// As [`FromPhone::Alive`].
     Alive,
@@ -268,6 +284,9 @@ pub enum Control {
     /// Starts an app or a command.
     Button {
         confirm: bool,
+        /// Whether a long press does something else.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hold: bool,
     },
     Gauge {
         view: View,
@@ -306,10 +325,7 @@ pub struct ComponentState {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum State {
     /// Volume and microphone. A level amplified beyond 100 % shows as full.
-    Audio {
-        level: Fraction,
-        muted: bool,
-    },
+    Audio { level: Fraction, muted: bool },
     Media {
         playing: bool,
         title: String,
@@ -318,6 +334,9 @@ pub enum State {
         cover: Option<BlobId>,
         can_previous: bool,
         can_next: bool,
+        /// Left out for streams, and for players that do not tell.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        progress: Option<Progress>,
     },
     Gauge {
         fill: Fraction,
@@ -326,15 +345,48 @@ pub enum State {
         /// For a gauge that shows two things at once.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second: Option<Fraction>,
+        /// What a full gauge is, if that changes with the recent peak. Always in the same unit, so
+        /// that a graph can show earlier points on the same scale.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full: Option<f32>,
+        /// What `text` consists of if it tells two values, to show them in two colors.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pair: Option<Pair>,
         /// `#rrggbb`, in place of the face's while the gauge measures this much.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         background: Option<String>,
     },
     Action {
         status: ActionStatus,
+        /// Whether what it switches is on, if the computer looks at that.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+        /// What the computer has to say about it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
     },
     /// There is nothing to show or control, such as no player or no such sensor.
     Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pair {
+    pub first: String,
+    pub second: String,
+    /// Of both.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+}
+
+/// How far a track has got. The phone counts on by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    /// In milliseconds, as the length.
+    pub position: u32,
+    pub length: u32,
+    /// 1 is normal, and 0 while it does not play.
+    pub speed: f32,
+    pub can_seek: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -257,9 +257,36 @@ async fn another_version_is_refused() {
         device: String::new(),
         width: 1,
         height: 1,
+        knows: BTreeSet::new(),
     };
     phone.say(&hello).await.unwrap();
     assert_eq!(refusal(phone.welcomed().await), Refusal::Version);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_newer_phone_is_understood_as_far_as_possible() {
+    let known = identity();
+    let mut desktop = Desktop::new(&[&known]);
+    let (stream, task) = desktop.plug();
+    let (stream, _) = tls::connect(stream, &known, None).await.unwrap();
+    let mut wire = Wire::new(stream, Codec::default());
+    let say = |json: &'static str| [Frame::Message(Bytes::from_static(json.as_bytes()))];
+    let hello = r#"{"type":"hello","version":2,"app":"9.0.0","device":"New","width":1,"height":1,
+        "knows":["later"],"later":1}"#;
+    wire.send(say(hello)).await.unwrap();
+    let Some(Event::Connected { phone, .. }) = desktop.events.recv().await else {
+        panic!("it was not let in");
+    };
+    assert_eq!(phone.knows, BTreeSet::from(["later".to_owned()]));
+    wire.send(say(r#"{"type":"later","some":[1]}"#))
+        .await
+        .unwrap();
+    wire.say(&FromPhone::PageShown { page: 3 }).await.unwrap();
+    let Some(Event::Said { message, .. }) = desktop.events.recv().await else {
+        panic!("it was cut off");
+    };
+    assert_eq!(message, FromPhone::PageShown { page: 3 });
+    assert!(!task.is_finished());
 }
 
 #[tokio::test(start_paused = true)]
@@ -368,6 +395,7 @@ async fn a_slow_phone_that_is_alive_stays() {
         device: String::new(),
         width: 1,
         height: 1,
+        knows: BTreeSet::new(),
     };
     wire.say(&hello).await.unwrap();
     let link = desktop.link().await;

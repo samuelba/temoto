@@ -43,9 +43,9 @@ internal class SystemAlarm @Inject constructor(@ApplicationContext private val c
         vibrator?.cancel()
     }
 
-    private companion object {
+    companion object {
         val PATTERN = longArrayOf(0, 400, 600)
-        val LIKE_AN_ALARM: AudioAttributes = AudioAttributes.Builder()
+        private val LIKE_AN_ALARM: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()

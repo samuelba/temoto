@@ -1,5 +1,6 @@
 //! What Temoto keeps between runs: the deck, the devices, and the certificate phones know it by.
 
+mod backups;
 mod geometry;
 pub(crate) mod store;
 
@@ -17,6 +18,7 @@ use temoto_link::identity::{Fingerprint, Identity, IdentityPem};
 use temoto_protocol::Hex;
 use temoto_update::Version;
 
+pub use backups::{Backup, Backups};
 pub use geometry::Geometry;
 
 use crate::website_icons::WebsiteIcons;
@@ -27,6 +29,14 @@ pub struct Storage {
     data: PathBuf,
     /// For what can be fetched again.
     cache: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum StoredDeck {
+    Missing,
+    Read(Deck),
+    /// It makes no sense, and is kept in this file.
+    Unreadable(PathBuf),
 }
 
 /// The phones that may connect, and those to use over USB.
@@ -129,13 +139,29 @@ impl Storage {
         }
     }
 
-    pub fn deck(&self) -> io::Result<Option<Deck>> {
-        store::read(&self.deck_file(), |deck: &Deck| {
-            deck.validate().map_err(|error| error.to_string())
-        })
+    /// A deck that cannot be read at all is an error, as saving over it could destroy it.
+    pub fn deck(&self) -> io::Result<StoredDeck> {
+        let Some(bytes) = store::bytes(&self.deck_file())? else {
+            return Ok(StoredDeck::Missing);
+        };
+        match backups::parse(&bytes) {
+            Ok(deck) => Ok(StoredDeck::Read(deck)),
+            Err(error) => {
+                let kept = self.backups().keep_unreadable(&bytes, SystemTime::now())?;
+                tracing::warn!(error, ?kept, "the deck makes no sense");
+                Ok(StoredDeck::Unreadable(kept))
+            }
+        }
+    }
+
+    pub fn backups(&self) -> Backups {
+        Backups::at(self.settings.join("backups"))
     }
 
     pub fn save_deck(&self, deck: &Deck) -> io::Result<()> {
+        if let Err(error) = self.backups().keep(&self.deck_file(), SystemTime::now()) {
+            tracing::warn!(%error, "the deck is saved without a backup");
+        }
         store::save(&self.deck_file(), deck)
     }
 
@@ -178,6 +204,15 @@ impl Storage {
         store::save(&self.updates_file(), updates)
     }
 
+    /// What opens the keyboard without asking the user again.
+    pub fn key_token(&self) -> Option<String> {
+        or_default(&self.key_token_file())
+    }
+
+    pub fn save_key_token(&self, token: Option<&str>) -> io::Result<()> {
+        store::save(&self.key_token_file(), &token)
+    }
+
     /// The certificate phones know this desktop by. A new one means that all must pair again.
     pub fn identity(&self) -> anyhow::Result<Identity> {
         let path = self.data.join("identity.pem");
@@ -203,6 +238,10 @@ impl Storage {
 
     fn window_file(&self) -> PathBuf {
         self.data.join("window.ron")
+    }
+
+    fn key_token_file(&self) -> PathBuf {
+        self.data.join("keyboard.ron")
     }
 
     fn updates_file(&self) -> PathBuf {
@@ -250,18 +289,36 @@ mod tests {
     }
 
     #[test]
+    fn the_permission_for_keys_is_kept_until_it_is_taken_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let storage = Storage::at(folder.path());
+        assert_eq!(storage.key_token(), None);
+        storage.save_key_token(Some("a token")).unwrap();
+        assert_eq!(storage.key_token().as_deref(), Some("a token"));
+        storage.save_key_token(None).unwrap();
+        assert_eq!(storage.key_token(), None);
+    }
+
+    #[test]
     fn the_deck_comes_back_unless_it_breaks_the_rules() {
         let folder = tempfile::tempdir().unwrap();
         let storage = Storage::at(folder.path());
-        assert_eq!(storage.deck().unwrap(), None);
+        assert_eq!(storage.deck().unwrap(), StoredDeck::Missing);
         let grid = Grid::new(4, 6).unwrap();
         let (deck, _) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
         storage.save_deck(&deck).unwrap();
-        assert_eq!(storage.deck().unwrap(), Some(deck.clone()));
+        assert_eq!(storage.deck().unwrap(), StoredDeck::Read(deck.clone()));
         let mut broken = deck;
         broken.profiles.clear();
         storage.save_deck(&broken).unwrap();
-        assert_eq!(storage.deck().unwrap(), None);
+        let StoredDeck::Unreadable(kept) = storage.deck().unwrap() else {
+            panic!("it breaks the rules");
+        };
+        let file = folder.path().join("config/deck.ron");
+        assert_eq!(std::fs::read(kept).unwrap(), std::fs::read(file).unwrap());
+        let backups = storage.backups().all();
+        assert_eq!(backups.len(), 1, "from before it was broken");
+        assert!(Backups::read(&backups[0]).is_ok());
     }
 
     #[test]

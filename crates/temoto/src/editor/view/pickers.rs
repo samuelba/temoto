@@ -11,6 +11,7 @@ use temoto_ui::widget::ghost;
 use crate::editor::app::{App, Chooser, Dialog, Message};
 use crate::editor::dialogs::{DIALOG_LIST, DIALOG_SEARCH};
 use crate::editor::style;
+use crate::templates::Template;
 
 /// More are found by searching.
 const MOST_ICONS: usize = 180;
@@ -20,12 +21,18 @@ pub const COLUMNS: usize = 11;
 /// The height of an app in the list.
 pub const ROW: f32 = 40.0;
 
+/// What a new page can start with: nothing, or one of the templates.
+fn page_starts() -> impl Iterator<Item = Option<Template>> {
+    std::iter::once(None).chain(Template::ALL.map(Some))
+}
+
 impl App {
     /// How many entries an open list has.
     pub fn choices(&self) -> usize {
         match &self.dialog {
-            Some(Dialog::Apps(chooser)) => self.pictures.apps(&chooser.search).len(),
-            Some(Dialog::Icons(chooser)) => icons::search(&chooser.search).len().min(MOST_ICONS),
+            Some(Dialog::Apps(_, chooser)) => self.pictures.apps(&chooser.search).len(),
+            Some(Dialog::Icons(_, chooser)) => icons::search(&chooser.search).len().min(MOST_ICONS),
+            Some(Dialog::Pages(_)) => page_starts().count(),
             _ => 0,
         }
     }
@@ -33,17 +40,53 @@ impl App {
     /// Chooses the entry that the keys are at.
     pub fn highlighted(&self) -> Option<Message> {
         match self.dialog.as_ref()? {
-            Dialog::Apps(chooser) => {
+            Dialog::Apps(_, chooser) => {
                 let apps = self.pictures.apps(&chooser.search);
                 Some(Message::AppChosen(apps.get(chooser.at)?.id.clone()))
             }
-            Dialog::Icons(chooser) => {
+            Dialog::Icons(_, chooser) => {
                 let found = icons::search(&chooser.search);
                 let name = found.get(chooser.at)?.name.to_owned();
                 Some(Message::IconChosen(IconSource::Library(name)))
             }
+            Dialog::Pages(chooser) => page_starts().nth(chooser.at).map(Message::PageChosen),
             Dialog::Devices(_) => None,
         }
+    }
+
+    pub(super) fn pages_view<'a>(&'a self, chooser: &Chooser) -> Element<'a, Message> {
+        let palette = self.palette;
+        let starts = page_starts().enumerate().map(|(index, template)| {
+            let (name, about, icon) = match template {
+                Some(template) => (template.name(), template.about(), template.icon()),
+                None => ("Empty", "To fill it yourself", "square-dashed"),
+            };
+            let icon = IconSource::Library(icon.to_owned());
+            let mark = (index == chooser.at).then_some(palette.surface[2]);
+            button(
+                row![
+                    self.pictures.show(&icon, 24.0, palette.accent),
+                    column![
+                        text(name).size(style::TEXT).font(style::BOLD),
+                        style::note(about, palette)
+                    ]
+                    .spacing(2),
+                ]
+                .spacing(space::L)
+                .align_y(Alignment::Center),
+            )
+            .padding([space::S, space::M])
+            .width(Length::Fill)
+            .on_press(Message::PageChosen(template))
+            .style(ghost(palette, mark))
+            .into()
+        });
+        column![
+            Column::from_iter(starts).spacing(space::XS),
+            style::note("↑ ↓ to move, Enter to choose", palette),
+        ]
+        .spacing(space::M)
+        .into()
     }
 
     fn dialog_search<'a>(&self, placeholder: &str, search: &str) -> Element<'a, Message> {

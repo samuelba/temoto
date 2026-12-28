@@ -1,6 +1,7 @@
 //! A phone without the phone, to test the desktop with. The Android app does the same in
 //! `android/core/link`.
 
+use std::collections::BTreeSet;
 use std::io;
 
 use temoto_protocol::{BlobId, Codec, FromDesktop, FromPhone, Hex, Refusal, Secret, VERSION};
@@ -40,6 +41,8 @@ pub struct TestPhone<S> {
     wire: Wire<TlsStream<S>>,
     phone: Fingerprint,
     desktop: Fingerprint,
+    /// What it says that it can do.
+    pub knows: BTreeSet<String>,
 }
 
 impl<S: ByteStream> TestPhone<S> {
@@ -54,6 +57,7 @@ impl<S: ByteStream> TestPhone<S> {
             wire: Wire::new(stream, Codec::default()),
             phone: identity.fingerprint(),
             desktop,
+            knows: BTreeSet::new(),
         })
     }
 
@@ -68,6 +72,7 @@ impl<S: ByteStream> TestPhone<S> {
             device: "Test phone".to_owned(),
             width: 411,
             height: 914,
+            knows: self.knows.clone(),
         })
         .await?;
         match self.hear().await? {

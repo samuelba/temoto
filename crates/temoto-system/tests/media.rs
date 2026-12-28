@@ -8,7 +8,7 @@ use std::time::Duration;
 use temoto_system::media::{Button, Media, Players};
 use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
-use zbus::{Connection, Variant, interface};
+use zbus::{Connection, ObjectPath, Variant, interface};
 
 struct Bus {
     daemon: Child,
@@ -59,6 +59,8 @@ impl Drop for Bus {
 struct FakePlayer {
     title: String,
     playing: bool,
+    /// In microseconds.
+    position: i64,
     pressed: mpsc::UnboundedSender<&'static str>,
 }
 
@@ -75,6 +77,22 @@ impl FakePlayer {
 
     fn play_pause(&self) {
         self.pressed.send("play_pause").unwrap();
+    }
+
+    #[expect(clippy::needless_pass_by_value, reason = "the interface asks for it")]
+    fn set_position(&mut self, track: ObjectPath<'_>, position: i64) {
+        assert_eq!(track.as_str(), "/track/1");
+        self.position = position;
+    }
+
+    #[zbus(property)]
+    fn position(&self) -> i64 {
+        self.position
+    }
+
+    #[zbus(property)]
+    fn can_seek(&self) -> bool {
+        true
     }
 
     #[zbus(property)]
@@ -98,6 +116,11 @@ impl FakePlayer {
             ("xesam:title", self.title.clone().into()),
             ("xesam:artist", vec!["One", "Two"].into()),
             ("mpris:artUrl", "file:///cover.png".into()),
+            ("mpris:length", 200_000_000_i64.into()),
+            (
+                "mpris:trackid",
+                ObjectPath::from_static_str_unchecked("/track/1").into(),
+            ),
         ])
     }
 }
@@ -114,6 +137,7 @@ async fn play(
     let player = FakePlayer {
         title: title.into(),
         playing,
+        position: 0,
         pressed,
     };
     let connection = bus.connect().await;
@@ -174,6 +198,25 @@ async fn players_are_followed_and_controlled() {
 }
 
 #[tokio::test]
+async fn a_track_is_sought_through() {
+    let bus = Bus::start();
+    let _playing = play(&bus, "first", "A", false).await;
+    let media = Media::at(bus.address.clone());
+    let mut players = media.players();
+    until(&mut players, |now| title(now, None).is_some()).await;
+    let progress = |now: &Players| now.pick(None).and_then(|player| player.track.progress);
+    let start = progress(&players.borrow()).unwrap();
+    assert!(start.can_seek);
+    assert_eq!(start.length, Duration::from_secs(200));
+
+    media.press(None, Button::Seek(0.5));
+    until(&mut players, |now| {
+        progress(now).is_some_and(|now| now.position == Duration::from_secs(100))
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_storm_of_changes_ends_with_the_last() {
     let bus = Bus::start();
     let media = Media::at(bus.address.clone());
@@ -212,6 +255,7 @@ async fn a_player_that_is_not_ready_yet_is_asked_again() {
     let player = FakePlayer {
         title: "ready".into(),
         playing: false,
+        position: 0,
         pressed: mpsc::unbounded_channel().0,
     };
     connection.object_server().at(PATH, player).await.unwrap();

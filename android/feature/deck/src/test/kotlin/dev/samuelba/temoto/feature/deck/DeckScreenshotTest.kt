@@ -12,11 +12,18 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.SemanticsMatcher.Companion.keyNotDefined
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -35,19 +42,28 @@ import dev.samuelba.temoto.core.model.Battery
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
+import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.PictureId
+import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
+import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.core.model.Run
+import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.feature.deck.tile.LocalNow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,6 +75,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import kotlin.math.sin
 import dev.samuelba.temoto.core.designsystem.R as Design
 
@@ -127,13 +147,27 @@ class DeckScreenshotTest {
         placed(26, Control.Media, Area(0, 2, 3, 1), icon = "volume"),
         placed(27, Control.Page(PageId(2)), Area(3, 1, 1, 1), "More", "monitor"),
         placed(28, Control.Page(null), Area(3, 2, 1, 1), "Gone", "monitor"),
-        placed(31, Control.Gauge(GaugeView.BAR), Area(0, 3, 4, 1), "RAM + swap", "monitor"),
-        placed(32, Control.Gauge(GaugeView.BAR), Area(0, 4, 2, 1), "RAM + swap", "monitor"),
-        placed(33, Control.Gauge(GaugeView.VALUE), Area(2, 4, 2, 1), "RAM + swap", "monitor"),
-        placed(34, Control.Gauge(GaugeView.GRAPH), Area(0, 5, 4, 1), "RAM + swap", "monitor"),
-        placed(35, Control.Gauge(GaugeView.VALUE), Area(0, 6, 1, 1), "RAM + swap", "monitor"),
-        placed(36, Control.Gauge(GaugeView.BAR), Area(1, 6, 1, 1), "RAM + swap", "monitor"),
+        placed(31, Control.Gauge(GaugeView.BAR), Area(0, 3, 4, 1), "RAM / swap", "monitor"),
+        placed(32, Control.Gauge(GaugeView.BAR), Area(0, 4, 2, 1), "RAM / swap", "monitor"),
+        placed(33, Control.Gauge(GaugeView.VALUE), Area(2, 4, 2, 1), "RAM / swap", "monitor"),
+        placed(34, Control.Gauge(GaugeView.GRAPH), Area(0, 5, 4, 1), "RAM / swap", "monitor"),
+        placed(35, Control.Gauge(GaugeView.VALUE), Area(0, 6, 1, 1), "RAM / swap", "monitor"),
+        placed(36, Control.Gauge(GaugeView.BAR), Area(1, 6, 1, 1), "RAM / swap", "monitor"),
         placed(6, Control.Stopwatch(withMillis = true), Area(2, 6, 2, 1), icon = "timer"),
+    )
+
+    private val memory = ValuePair("12.4", "1.2", "GB")
+    private val network = ValuePair("↓ 12.4", "↑ 0.8", "MB/s")
+    private val pairs = arrayOf(
+        placed(51, Control.Gauge(GaugeView.GRAPH), Area(0, 0, 4, 2), "Network", "monitor"),
+        placed(52, Control.Gauge(GaugeView.BAR), Area(0, 2, 2, 1), "Network", "monitor"),
+        placed(53, Control.Gauge(GaugeView.VALUE), Area(2, 2, 2, 1), "Network", "monitor"),
+        placed(54, Control.Gauge(GaugeView.BAR), Area(0, 3, 1, 1), "Network", "monitor"),
+        placed(55, Control.Gauge(GaugeView.VALUE), Area(1, 3, 1, 1), "Network", "monitor"),
+        placed(56, Control.Gauge(GaugeView.BAR), Area(2, 3, 2, 1), "Disk", "monitor"),
+        placed(57, Control.Gauge(GaugeView.BAR), Area(0, 4, 1, 1), "Disk", "monitor"),
+        placed(58, Control.Gauge(GaugeView.BAR), Area(1, 4, 1, 1), "GPU fan", "monitor"),
+        placed(59, Control.Gauge(GaugeView.BAR), Area(2, 4, 2, 1), "Down", "monitor"),
     )
 
     private val sideways = arrayOf(
@@ -150,7 +184,9 @@ class DeckScreenshotTest {
         layout = layout,
         pictures = pictures,
         states = buildMap {
-            val media = ComponentState.Media(true, "Clair de lune", "Claude Debussy", PictureId("cover"), true, true)
+            val progress = Progress(position = 60_000, length = 300_000, speed = 1f, canSeek = true, since = now - 15_000)
+            val media =
+                ComponentState.Media(true, "Clair de lune", "Claude Debussy", PictureId("cover"), true, true, progress)
             put(2, media)
             put(3, ComponentState.Audio(0.42f, isMuted = false))
             put(4, ComponentState.Audio(1f, isMuted = false))
@@ -167,7 +203,12 @@ class DeckScreenshotTest {
             put(23, ComponentState.Audio(0.42f, isMuted = false))
             put(24, media.copy(canNext = false, isPlaying = false))
             put(25, ComponentState.Audio(1f, isMuted = true))
-            (31..36).forEach { put(it, ComponentState.Gauge(0.39f, "12.4 + 1.2 GB", second = 0.15f)) }
+            (31..36).forEach { put(it, ComponentState.Gauge(0.39f, "12.4 | 1.2 GB", 0.15f, pair = memory)) }
+            (51..55).forEach { put(it, ComponentState.Gauge(0.7f, "↓ 12.4 | ↑ 0.8 MB/s", 0.05f, pair = network)) }
+            put(56, ComponentState.Gauge(0.88f, "1.6 TB used | 239 GB free", pair = ValuePair("1.6 TB used", "239 GB free", "")))
+            put(58, ComponentState.Gauge(0.3f, "1200 rpm"))
+            put(59, ComponentState.Gauge(0.3f, "99.2 Mbit/s"))
+            put(57, ComponentState.Gauge(0.88f, "1.6 TB used | 239 GB free", pair = ValuePair("1.6 TB used", "239 GB free", "")))
         }.mapKeys { (id, _) -> ComponentId(id.toLong()) },
         runs = mapOf(
             ComponentId(5) to Run(startedAt = now - 95_000),
@@ -175,22 +216,33 @@ class DeckScreenshotTest {
         ),
         history = mapOf(
             ComponentId(11) to List(48) { GraphPoint(0.4f + 0.25f * sin(it / 4f)) },
+            ComponentId(51) to List(48) { GraphPoint(0.5f + 0.2f * sin(it / 4f), second = 0.2f + 0.1f * sin(it / 3f)) },
             ComponentId(34) to List(48) { GraphPoint(0.5f + 0.1f * sin(it / 4f), second = 0.15f) },
         ),
         battery = Battery(charge = 0.8f, isCharging = false),
     )
 
     /** The clock never stands still, so the test moves it by hand. */
-    private fun show(state: DeckUiState) {
+    private fun show(state: DeckUiState, turns: Flow<PageId> = emptyFlow(), onDimmed: (Boolean) -> Unit = {}) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, events::add, {}, { gets++ }, {}) }
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, events::add, {}, { gets++ }, {}, turns, onDimmed) }
         }
         compose.mainClock.advanceTimeBy(1_000)
     }
 
+    private fun shootAfter(name: String, minutes: Int, onDimmed: (Boolean) -> Unit) {
+        show(state(layout(*home)), onDimmed = onDimmed)
+        compose.mainClock.advanceTimeBy(minutes * 60_000L + 2_000)
+        save(name)
+    }
+
     private fun shoot(name: String, state: DeckUiState) {
         show(state)
+        save(name)
+    }
+
+    private fun save(name: String) {
         val directory = File("build/screenshots").apply { mkdirs() }
         val picture = compose.onRoot().captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -280,6 +332,12 @@ class DeckScreenshotTest {
     fun refused() = shoot("phone_refused", DeckUiState(status = LinkStatus.Refused(Refusal.NOT_PAIRED)))
 
     @Test
+    fun `two values`() = shoot("phone_pairs", state(layout(*pairs)))
+
+    @Test
+    fun `two values in light`() = shoot("phone_pairs_light", state(layout(*pairs).copy(isLight = true)))
+
+    @Test
     @Config(qualifiers = PHONE_TURNED)
     fun `phone turned`() = shoot("phone_turned", state(layout(*home)))
 
@@ -298,9 +356,9 @@ class DeckScreenshotTest {
             placed(1, Control.Clock(withSeconds = false, withDate = true), Area(0, 0, 2, 1)),
             placed(2, Control.Media, Area(0, 3, 3, 1)),
             placed(3, Control.Volume(VolumeControl.SLIDER), Area(7, 0, 1, 4), icon = "volume"),
-            placed(36, Control.Gauge(GaugeView.BAR), Area(3, 3, 1, 1), "RAM + swap", "monitor"),
-            placed(33, Control.Gauge(GaugeView.VALUE), Area(4, 3, 1, 1), "RAM + swap", "monitor"),
-            placed(32, Control.Gauge(GaugeView.BAR), Area(5, 3, 2, 1), "RAM + swap", "monitor"),
+            placed(36, Control.Gauge(GaugeView.BAR), Area(3, 3, 1, 1), "RAM / swap", "monitor"),
+            placed(33, Control.Gauge(GaugeView.VALUE), Area(4, 3, 1, 1), "RAM / swap", "monitor"),
+            placed(32, Control.Gauge(GaugeView.BAR), Area(5, 3, 2, 1), "RAM / swap", "monitor"),
             placed(6, Control.Stopwatch(withMillis = true), Area(6, 0, 1, 1), icon = "timer"),
             placed(27, Control.Page(PageId(2)), Area(5, 0, 1, 1), "More", "monitor"),
         )
@@ -337,6 +395,17 @@ class DeckScreenshotTest {
     }
 
     @Test
+    fun `only a button that takes it can be held`() {
+        val lamp = placed(61, Control.Button(false, canHold = true), Area(0, 0, 1, 1), "Lamp")
+        val heater = placed(62, Control.Button(false), Area(1, 0, 1, 1), "Heater")
+        show(state(layout(lamp, heater)))
+        compose.onNodeWithContentDescription("Lamp").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithContentDescription("Heater").assert(keyNotDefined(SemanticsActions.OnLongClick))
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(DeckEvent.Touched(lamp, Gesture.Hold), events.last())
+    }
+
+    @Test
     fun `holding a countdown that was started puts it back`() {
         show(state(layout(*home)))
         compose.onNodeWithContentDescription("Countdown").performSemanticsAction(SemanticsActions.OnLongClick)
@@ -355,9 +424,50 @@ class DeckScreenshotTest {
     }
 
     @Test
+    fun `the computer turns the pages that there are`() {
+        val turns = MutableSharedFlow<PageId>(extraBufferCapacity = 2)
+        show(state(layout(*rows)), turns)
+        turns.tryEmit(PageId(99))
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(listOf(DeckEvent.PageShown(PageId(1))), events)
+        turns.tryEmit(PageId(2))
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(DeckEvent.PageShown(PageId(2)), events.last())
+    }
+
+    @Test
+    fun `buttons show what they switch`() {
+        val buttons = arrayOf(
+            placed(51, Control.Button(false), Area(0, 0, 1, 1), "Lamp", "monitor"),
+            placed(52, Control.Button(false), Area(1, 0, 1, 1), "Heater", "monitor"),
+            placed(53, Control.Button(false), Area(2, 0, 2, 1), "Outside", "monitor"),
+            placed(54, Control.Button(false), Area(0, 1, 1, 1), "Week", "monitor"),
+        )
+        val states = mapOf(
+            51L to ComponentState.Action(ActionStatus.DONE, isOn = true),
+            52L to ComponentState.Action(ActionStatus.IDLE, isOn = false),
+            53L to ComponentState.Action(ActionStatus.IDLE, text = "21 °C"),
+            54L to ComponentState.Action(ActionStatus.IDLE, text = "a line that is too long for its tile"),
+        ).mapKeys { (id, _) -> ComponentId(id) }
+        shoot("phone_status", state(layout(*buttons)).copy(states = states))
+        fun says(name: String, state: String) = compose.onNodeWithContentDescription(name)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
+        says("Lamp", "Done, On")
+        says("Heater", "Off")
+        says("Outside", "21 °C")
+    }
+
+    @Test
+    fun `what the app cannot draw asks for an update`() {
+        show(state(layout(placed(41, Control.Unknown, Area(0, 0, 2, 2), "New thing", "monitor"))))
+        compose.onNodeWithText("New thing").assertExists()
+        compose.onNodeWithText("Update the app").assertExists()
+    }
+
+    @Test
     fun `a gauge says what it measures even where its name has no room`() {
         show(state(layout(*rows)))
-        compose.onAllNodesWithContentDescription("RAM + swap, 12.4 + 1.2 GB").assertCountEquals(6)
+        compose.onAllNodesWithContentDescription("RAM / swap, 12.4, 1.2 GB").assertCountEquals(6)
     }
 
     @Test
@@ -386,6 +496,146 @@ class DeckScreenshotTest {
         feel.press()
         val attributes = motor.vibrationAttributesFromLastVibration as VibrationAttributes
         assertEquals("not as touch feedback, which the phone may ignore", VibrationAttributes.USAGE_MEDIA, attributes.usage)
+    }
+
+    @Test
+    fun `switches between computers`() {
+        val desktops = listOf(PairedDesktop("ab", "Workshop", emptyList()), PairedDesktop("cd", "Attic", emptyList()))
+        val several = state(layout(*home)).copy(desktops = desktops, desktop = "ab")
+        shoot("phone_computers", several.copy(isChoosingDesktop = true))
+        compose.onNodeWithText("Attic").performClick()
+        assertEquals(DeckEvent.DesktopChosen("cd"), events.last())
+        compose.onNodeWithContentDescription("Connected over USB").performClick()
+        assertEquals(DeckEvent.DesktopsAsked, events.last())
+    }
+
+    @Test
+    fun `asks to ring`() {
+        shoot("phone_ring", state(layout(*home)).copy(isAskingToRing = true))
+        compose.onNodeWithText("Not now").performClick()
+        assertEquals(DeckEvent.AskedToRing, events.last())
+    }
+
+    @Test
+    fun `the touch that wakes up the deck does nothing else`() {
+        var isDim = false
+        shootAfter("phone_dim", minutes = 5) { isDim = it }
+        assertTrue(isDim)
+        events.clear()
+        compose.onRoot().performTouchInput { click(center) }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertFalse(isDim)
+        assertEquals(emptyList<DeckEvent>(), events)
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(DeckEvent.Touched(home[1], Gesture.Next), events.last())
+        compose.mainClock.advanceTimeBy(4 * 60_000)
+        assertFalse("it was touched", isDim)
+        compose.mainClock.advanceTimeBy(60_000)
+        assertTrue(isDim)
+    }
+
+    @Test
+    fun `a deck that is needed stays bright`() {
+        var isDim = false
+        val usual = state(layout(*home))
+        var state by mutableStateOf(usual.copy(isRinging = true))
+        fun become(next: DeckUiState, forMillis: Long) {
+            compose.runOnUiThread { state = next }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(forMillis)
+        }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, {}, {}, {}, {}) { isDim = it } }
+        }
+        compose.mainClock.advanceTimeBy(6 * 60_000L)
+        assertFalse("it rings", isDim)
+        become(usual.copy(settings = Settings(dimAfter = DimAfter.NEVER)), 20 * 60_000L)
+        assertFalse("the user does not want it", isDim)
+        become(usual.copy(settings = Settings(keepScreenOn = false)), 20 * 60_000L)
+        assertFalse("the phone turns it off", isDim)
+        become(usual, 6 * 60_000L)
+        assertTrue(isDim)
+        become(usual.copy(isRinging = true), 1_000)
+        assertFalse("it rings again", isDim)
+    }
+
+    @Test
+    fun `only a clock is left after a long time`() {
+        var isDim = false
+        shootAfter("phone_clock", minutes = 30) { isDim = it }
+        assertTrue(isDim)
+        val time = DateTimeFormatter.ofPattern("h:mm").format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
+        compose.onAllNodesWithText(time, substring = true).assertCountEquals(2)
+        events.clear()
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertFalse(isDim)
+        assertEquals("the touch only wakes it up", emptyList<DeckEvent>(), events)
+        save("phone_awake")
+    }
+
+    @Test
+    fun `the clock is somewhere else every minute`() {
+        val places = (0L..200L).map(::clockPlace)
+        assertTrue(places.all { (x, y) -> x in 0f..1f && y in 0f..1f })
+        assertTrue(places.zipWithNext().all { (a, b) -> abs(a.first - b.first) + abs(a.second - b.second) > 0.3f })
+        val quarters = places.groupingBy { (x, y) -> (x * 2).toInt() to (y * 2).toInt() }.eachCount()
+        assertTrue("$quarters", quarters.size == 4 && quarters.values.all { it > 40 })
+    }
+
+    @Test
+    fun `a page that the computer turns wakes up the deck, unless that is turned off`() {
+        var isDim = false
+        val turns = MutableSharedFlow<PageId>(extraBufferCapacity = 1)
+        val usual = state(layout(*rows))
+        var state by mutableStateOf(usual)
+        fun turnTo(page: Long, afterMinutes: Int) {
+            compose.mainClock.advanceTimeBy(afterMinutes * 60_000L + 2_000)
+            assertTrue(isDim)
+            turns.tryEmit(PageId(page))
+            compose.mainClock.advanceTimeBy(2_000)
+        }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides { now }) { DeckScreen(state, {}, {}, {}, {}, turns) { isDim = it } }
+        }
+        turnTo(99, afterMinutes = 5)
+        assertTrue("there is no such page", isDim)
+        turnTo(2, afterMinutes = 30)
+        assertFalse(isDim)
+        compose.runOnUiThread { state = usual.copy(settings = Settings(wakeOnTurn = false)) }
+        compose.waitForIdle()
+        turnTo(1, afterMinutes = 5)
+        assertTrue("the user does not want it", isDim)
+    }
+
+    @Test
+    fun `the deck wanders within its margin`() {
+        val places = (0..500).map(::wanderedAfter)
+        assertEquals(0 to 0, places.first())
+        assertTrue(places.all { (x, y) -> abs(x) <= 4 && abs(y) <= 3 })
+        assertTrue(places.zipWithNext().all { (a, b) -> abs(a.first - b.first) <= 1 && abs(a.second - b.second) <= 1 })
+        assertTrue(places.toSet().size > 20)
+    }
+
+    @Test
+    fun `a track goes on where the finger is lifted`() {
+        show(state(layout(*home)))
+        val bar = compose.onNodeWithContentDescription("Position")
+        bar.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1:15 of 5:00"))
+        bar.performTouchInput { swipe(centerLeft, center, durationMillis = 300) }
+        compose.mainClock.advanceTimeBy(100)
+        bar.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2:30 of 5:00"))
+        bar.performTouchInput { click(center.copy(x = width * 0.75f)) }
+        compose.mainClock.advanceTimeBy(100)
+        val said = events.mapNotNull { ((it as? DeckEvent.Touched)?.gesture as? Gesture.Set)?.value }
+        assertEquals(2, said.size)
+        assertEquals(0.5f, said.first(), 0.01f)
+        assertEquals(0.75f, said.last(), 0.01f)
+        compose.mainClock.advanceTimeBy(2_000)
+        bar.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1:15 of 5:00"))
     }
 
     @Test

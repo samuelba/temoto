@@ -236,8 +236,9 @@
               "width": 1
             },
             "control": {
-              "type": "gauge",
-              "view": "value"
+              "confirm": false,
+              "hold": true,
+              "type": "button"
             },
             "face": {},
             "id": 14
@@ -251,7 +252,7 @@
             },
             "control": {
               "type": "gauge",
-              "view": "bar"
+              "view": "value"
             },
             "face": {},
             "id": 15
@@ -265,7 +266,7 @@
             },
             "control": {
               "type": "gauge",
-              "view": "graph"
+              "view": "bar"
             },
             "face": {},
             "id": 16
@@ -278,11 +279,25 @@
               "width": 1
             },
             "control": {
+              "type": "gauge",
+              "view": "graph"
+            },
+            "face": {},
+            "id": 17
+          },
+          {
+            "area": {
+              "column": 1,
+              "height": 1,
+              "row": 4,
+              "width": 1
+            },
+            "control": {
               "type": "phone_battery",
               "view": "bar"
             },
             "face": {},
-            "id": 17
+            "id": 18
           }
         ],
         "id": 100,
@@ -315,6 +330,12 @@
           "can_previous": false,
           "cover": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
           "playing": true,
+          "progress": {
+            "can_seek": true,
+            "length": 245000,
+            "position": 61500,
+            "speed": 1.5
+          },
           "title": "Song",
           "type": "media"
         }
@@ -342,8 +363,14 @@
         "component": 5,
         "state": {
           "fill": 0.5,
+          "full": 1500000000.0,
+          "pair": {
+            "first": "15.5",
+            "second": "1.0",
+            "unit": "GB"
+          },
           "second": 0.25,
-          "text": "15.5 + 1.0 GB",
+          "text": "15.5 | 1.0 GB",
           "type": "gauge"
         }
       },
@@ -387,6 +414,22 @@
       {
         "component": 11,
         "state": {
+          "on": true,
+          "status": "idle",
+          "type": "action"
+        }
+      },
+      {
+        "component": 12,
+        "state": {
+          "status": "idle",
+          "text": "21 °C",
+          "type": "action"
+        }
+      },
+      {
+        "component": 13,
+        "state": {
           "type": "unavailable"
         }
       }
@@ -395,6 +438,11 @@
   },
   {
     "locked": true,
+    "states": [],
+    "type": "states"
+  },
+  {
+    "page": 2,
     "states": [],
     "type": "states"
   },

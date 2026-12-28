@@ -68,6 +68,19 @@ impl Pictures {
         self.apps.get(id).map(|app| app.name.clone())
     }
 
+    /// The ID of the app that calls itself this towards the sound server.
+    pub fn app_called(&self, name: &str) -> Option<String> {
+        let is_it = |text: &str| text.eq_ignore_ascii_case(name);
+        let by_name = self.apps.values().find(|app| is_it(&app.name));
+        let by_id = || {
+            let last = |id: &str| id.rsplit('.').next().is_some_and(is_it);
+            self.apps
+                .values()
+                .find(|app| is_it(&app.id) || last(&app.id))
+        };
+        by_name.or_else(by_id).map(|app| app.id.clone())
+    }
+
     /// The apps whose name has these words, by name.
     pub fn apps(&self, search: &str) -> Vec<&App> {
         let mut found: Vec<&App> = self
@@ -92,7 +105,9 @@ impl Pictures {
                 .into_iter()
                 .chain(component.style.icon.clone())
         });
-        self.draw(sources.collect())
+        let pages = deck.profiles.iter().flat_map(|profile| &profile.pages);
+        let followed = pages.flat_map(|page| &page.apps).cloned();
+        self.draw(sources.chain(followed.map(IconSource::App)).collect())
     }
 
     pub fn draw_apps(&mut self) -> Task<Drawn> {
@@ -220,6 +235,19 @@ mod tests {
         assert_eq!(names("fi"), ["Files", "firefox"]);
         assert_eq!(names(""), ["Files", "firefox", "Maps"]);
         assert_eq!(pictures.app_name("m").as_deref(), Some("Maps"));
+    }
+
+    #[test]
+    fn an_app_is_known_by_what_it_calls_itself() {
+        let found = vec![
+            app("org.mozilla.firefox", "Firefox Web Browser"),
+            app("com.spotify.Client", "Spotify"),
+        ];
+        let pictures = Pictures::default().with_apps(found);
+        let called = |name| pictures.app_called(name);
+        assert_eq!(called("Firefox").as_deref(), Some("org.mozilla.firefox"));
+        assert_eq!(called("spotify").as_deref(), Some("com.spotify.Client"));
+        assert_eq!(called("Radio"), None);
     }
 
     #[test]

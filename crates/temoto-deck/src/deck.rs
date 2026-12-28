@@ -1,13 +1,18 @@
 //! The whole deck, and every change the editor can make to it.
 
-use std::cmp::Reverse;
+mod copies;
+mod pages;
+
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::component::{Component, ComponentId, Kind, Rgb, Style};
-use crate::grid::{Area, Grid, GridError, Size};
+use crate::grid::{Area, Grid, GridError};
+use crate::keys::{MAX_TYPED, Shortcut};
+use crate::steps::{MAX_STEPS, MAX_WAIT, Step};
 use crate::temperature::TemperatureUnit;
+use pages::check_apps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -22,6 +27,8 @@ pub struct PageId(pub u32);
 pub const MAX_PAGES: usize = 20;
 /// The most components a page shows, however fine its grid is.
 pub const MAX_SHOWN: usize = 256;
+/// The most apps that a page follows.
+pub const MAX_APPS: usize = 20;
 /// The longest name or label, in characters.
 pub const MAX_TEXT: usize = 64;
 
@@ -69,6 +76,9 @@ pub struct Page {
     pub id: PageId,
     pub name: String,
     pub placements: Vec<Placement>,
+    /// The IDs of the apps that phones turn to this page for, while one of them is in front.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,10 +105,18 @@ pub enum DeckError {
     LastProfile,
     #[error("a profile has at most {MAX_PAGES} pages")]
     TooManyPages,
+    #[error("a page follows at most {MAX_APPS} apps, each of them once")]
+    BadApps,
     #[error("a page shows at most {MAX_SHOWN} components")]
     PageFull,
     #[error("names and labels have at most {MAX_TEXT} characters, on one line")]
     BadText,
+    #[error("a component types at most {MAX_TYPED} characters")]
+    LongText,
+    #[error("a press does at most {MAX_STEPS} things")]
+    TooManySteps,
+    #[error("a step waits for at most {} seconds", MAX_WAIT / 10)]
+    LongWait,
     #[error("the parts of the deck are numbered wrongly")]
     BadId,
 }
@@ -120,125 +138,44 @@ fn without_number(name: &str) -> &str {
         .map_or(name, |(base, _)| base)
 }
 
-fn check_style(style: &Style) -> Result<(), DeckError> {
-    style.label.as_deref().map_or(Ok(()), check_text)
+/// The name, with a number such as in `Phone (1)` if it is taken already.
+fn free_name(name: &str, taken: &[&str]) -> String {
+    if name.is_empty() || !taken.contains(&name) {
+        return name.to_owned();
+    }
+    let base = without_number(name);
+    (1..=taken.len())
+        .map(|number| {
+            let ending = format!(" ({number})");
+            let room = MAX_TEXT - ending.len();
+            base.chars().take(room).collect::<String>() + &ending
+        })
+        .find(|name| !taken.contains(&name.as_str()))
+        .unwrap_or_else(|| name.to_owned())
 }
 
-impl Page {
-    fn empty(id: PageId, name: impl Into<String>) -> Self {
-        Self {
-            id,
-            name: name.into(),
-            placements: Vec::new(),
-        }
-    }
+fn check(component: &Component) -> Result<(), DeckError> {
+    let label = component.style.label.as_deref();
+    label.map_or(Ok(()), check_text)?;
+    [component.kind.steps(), &component.hold]
+        .into_iter()
+        .try_for_each(check_steps)?;
+    component.deeds().try_for_each(|kind| match kind {
+        Kind::Shortcut(Shortcut { key: Some(key), .. }) => check_text(&key.name),
+        Kind::Text { text, .. } if text.chars().count() > MAX_TYPED => Err(DeckError::LongText),
+        _ => Ok(()),
+    })
+}
 
-    fn area_is_free(&self, area: Area, except: Option<ComponentId>) -> bool {
-        self.placements
-            .iter()
-            .filter(|placement| Some(placement.component) != except)
-            .all(|placement| !placement.area.overlaps(area))
+fn check_steps(steps: &[Step]) -> Result<(), DeckError> {
+    if steps.len() > MAX_STEPS {
+        return Err(DeckError::TooManySteps);
     }
-
-    fn shows(&self, id: ComponentId) -> bool {
-        self.placements
-            .iter()
-            .any(|placement| placement.component == id)
+    let is_long = |step: &Step| matches!(step, Step::Wait { tenths } if *tenths > MAX_WAIT);
+    if steps.iter().any(is_long) {
+        return Err(DeckError::LongWait);
     }
-
-    /// Whether it shows as many components as a page can.
-    pub fn is_full(&self) -> bool {
-        self.placements.len() >= MAX_SHOWN
-    }
-
-    /// The first free spot of this size, row by row. A full page has none.
-    pub fn free_spot(&self, grid: Grid, size: Size) -> Option<Area> {
-        if self.is_full() {
-            return None;
-        }
-        (0..grid.rows())
-            .flat_map(|row| (0..grid.columns()).map(move |column| (column, row)))
-            .map(|(column, row)| Area::new(column, row, size.width, size.height))
-            .find(|&area| grid.holds(area) && self.area_is_free(area, None))
-    }
-
-    /// Whether a component could be put, moved or resized to `area`.
-    pub fn accepts(&self, grid: Grid, id: ComponentId, area: Area) -> Result<(), GridError> {
-        if !grid.holds(area) {
-            return Err(GridError::Outside);
-        }
-        if !self.area_is_free(area, Some(id)) {
-            return Err(GridError::Occupied);
-        }
-        Ok(())
-    }
-
-    /// The largest free area of at most this size that covers a cell, for a new component. A full
-    /// page has none.
-    pub fn spot_around(&self, grid: Grid, column: u8, row: u8, size: Size) -> Option<Area> {
-        if self.is_full() {
-            return None;
-        }
-        let starts = |cell: u8, length: u8| cell.saturating_sub(length - 1)..=cell;
-        let sizes = (1..=size.height)
-            .rev()
-            .flat_map(|height| (1..=size.width).rev().map(move |width| (width, height)));
-        let areas = sizes.flat_map(|(width, height)| {
-            starts(row, height).rev().flat_map(move |top| {
-                starts(column, width)
-                    .rev()
-                    .map(move |left| Area::new(left, top, width, height))
-            })
-        });
-        areas
-            .filter(|&area| grid.holds(area) && self.area_is_free(area, None))
-            .min_by_key(|area| Reverse(u16::from(area.width) * u16::from(area.height)))
-    }
-
-    /// Moves or resizes a component. What is in the way changes places with it when it moves
-    /// without a change in size and all of that fits where it was.
-    fn arranged(&self, grid: Grid, id: ComponentId, area: Area) -> Result<Self, DeckError> {
-        let from = self
-            .placements
-            .iter()
-            .find(|placement| placement.component == id)
-            .ok_or(DeckError::NoComponent)?
-            .area;
-        let accepted = self.accepts(grid, id, area);
-        let can_swap = accepted == Err(GridError::Occupied)
-            && (from.width, from.height) == (area.width, area.height)
-            && !from.overlaps(area)
-            && self
-                .placements
-                .iter()
-                .filter(|placement| placement.area.overlaps(area))
-                .all(|placement| area.contains(placement.area));
-        if !can_swap {
-            accepted?;
-        }
-        let place = |placement: &Placement| {
-            let old = placement.area;
-            let new = if placement.component == id {
-                area
-            } else if can_swap && old.overlaps(area) {
-                Area {
-                    column: old.column - area.column + from.column,
-                    row: old.row - area.row + from.row,
-                    ..old
-                }
-            } else {
-                old
-            };
-            Placement {
-                area: new,
-                ..*placement
-            }
-        };
-        Ok(Self {
-            placements: self.placements.iter().map(place).collect(),
-            ..self.clone()
-        })
-    }
+    Ok(())
 }
 
 impl Profile {
@@ -286,15 +223,21 @@ impl Deck {
         kind: Kind,
         style: Style,
     ) -> Result<(Self, ComponentId), DeckError> {
-        check_style(&style)?;
         let mut deck = self.clone();
         let id = ComponentId(deck.take_id()?);
-        deck.library.push(Component { id, kind, style });
+        let component = Component {
+            id,
+            kind,
+            style,
+            hold: Vec::new(),
+        };
+        check(&component)?;
+        deck.library.push(component);
         Ok((deck, id))
     }
 
     pub fn update_component(&self, component: Component) -> Result<Self, DeckError> {
-        check_style(&component.style)?;
+        check(&component)?;
         let mut deck = self.clone();
         let slot = deck
             .library
@@ -386,23 +329,18 @@ impl Deck {
             .map(|id| Ok((id, deck.take_id()?)))
             .collect::<Result<_, DeckError>>()?;
         let new = |id: u32| ids.get(&id).copied().ok_or(DeckError::BadId);
+        let new_page = |page: PageId| new(page.0).ok().map(PageId);
         for component in &other.library {
-            let kind = match &component.kind {
-                Kind::Page { page } => Kind::Page {
-                    page: page.and_then(|page| new(page.0).ok()).map(PageId),
-                },
-                kind => kind.clone(),
-            };
             deck.library.push(Component {
                 id: ComponentId(new(component.id.0)?),
-                kind,
-                style: component.style.clone(),
+                ..component.with_pages(new_page)
             });
         }
         for profile in &other.profiles {
             let mut profile = profile.clone();
             profile.id = ProfileId(new(profile.id.0)?);
-            profile.name = deck.free_name(&profile.name);
+            let taken = deck.profiles.iter().map(|profile| profile.name.as_str());
+            profile.name = free_name(&profile.name, &taken.collect::<Vec<_>>());
             for page in &mut profile.pages {
                 page.id = PageId(new(page.id.0)?);
                 for placement in &mut page.placements {
@@ -498,64 +436,6 @@ impl Deck {
             .collect()
     }
 
-    pub fn add_page(
-        &self,
-        id: ProfileId,
-        name: impl Into<String>,
-    ) -> Result<(Self, PageId), DeckError> {
-        let name = name.into();
-        check_text(&name)?;
-        let mut deck = self.clone();
-        let page = PageId(deck.take_id()?);
-        let deck = deck.edit_profile(id, |profile| {
-            if profile.pages.len() == MAX_PAGES {
-                return Err(DeckError::TooManyPages);
-            }
-            profile.pages.push(Page::empty(page, name));
-            Ok(())
-        })?;
-        Ok((deck, page))
-    }
-
-    pub fn rename_page(
-        &self,
-        id: ProfileId,
-        page: PageId,
-        name: impl Into<String>,
-    ) -> Result<Self, DeckError> {
-        let name = name.into();
-        check_text(&name)?;
-        self.edit_page(id, page, |_, page| {
-            page.name = name;
-            Ok(())
-        })
-    }
-
-    pub fn delete_page(&self, id: ProfileId, page: PageId) -> Result<Self, DeckError> {
-        self.edit_profile(id, |profile| {
-            profile.page(page).ok_or(DeckError::NoPage)?;
-            if profile.pages.len() == 1 {
-                return Err(DeckError::LastPage);
-            }
-            profile.pages.retain(|existing| existing.id != page);
-            Ok(())
-        })
-    }
-
-    /// Moves a page to position `to`, or to the end when there are fewer pages.
-    pub fn move_page(&self, id: ProfileId, page: PageId, to: usize) -> Result<Self, DeckError> {
-        self.edit_profile(id, |profile| {
-            let from = profile
-                .pages
-                .iter()
-                .position(|existing| existing.id == page)
-                .ok_or(DeckError::NoPage)?;
-            let page = profile.pages.remove(from);
-            profile.pages.insert(to.min(profile.pages.len()), page);
-            Ok(())
-        })
-    }
-
     /// Puts a component of the library on a page.
     pub fn place(
         &self,
@@ -621,9 +501,7 @@ impl Deck {
         if self.profiles.is_empty() {
             return Err(DeckError::LastProfile);
         }
-        self.library
-            .iter()
-            .try_for_each(|component| check_style(&component.style))?;
+        self.library.iter().try_for_each(check)?;
         self.profiles
             .iter()
             .try_for_each(|profile| self.validate_profile(profile))
@@ -639,6 +517,7 @@ impl Deck {
         }
         for page in &profile.pages {
             check_text(&page.name)?;
+            check_apps(&page.apps)?;
             if page.placements.len() > MAX_SHOWN {
                 return Err(DeckError::PageFull);
             }
@@ -654,23 +533,6 @@ impl Deck {
             }
         }
         Ok(())
-    }
-
-    /// The name, with a number such as in `Phone (1)` if a profile has it already.
-    fn free_name(&self, name: &str) -> String {
-        let is_taken = |name: &str| self.profiles.iter().any(|profile| profile.name == name);
-        if name.is_empty() || !is_taken(name) {
-            return name.to_owned();
-        }
-        let base = without_number(name);
-        (1..=self.profiles.len())
-            .map(|number| {
-                let ending = format!(" ({number})");
-                let room = MAX_TEXT - ending.len();
-                base.chars().take(room).collect::<String>() + &ending
-            })
-            .find(|name| !is_taken(name))
-            .unwrap_or_else(|| name.to_owned())
     }
 
     fn ids(&self) -> impl Iterator<Item = u32> {

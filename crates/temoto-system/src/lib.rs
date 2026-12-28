@@ -6,12 +6,15 @@ pub mod art;
 pub mod audio;
 pub mod battery;
 pub mod favicon;
+pub mod focused;
 pub mod icons;
+pub mod keys;
 pub mod launch;
 pub mod media;
 pub mod metrics;
 pub mod notify;
 mod picture;
+pub mod portal;
 pub mod screen_lock;
 
 pub use picture::{MAX_FILE, read_file};

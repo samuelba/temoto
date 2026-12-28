@@ -5,19 +5,20 @@ use temoto_link::hub::{Config, Hub};
 use temoto_link::network::DEFAULT_PORT;
 use temoto_system::audio::Audio;
 use temoto_system::media::Media;
-use temoto_system::{favicon, screen_lock};
+use temoto_system::{favicon, focused, screen_lock};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 use zbus::Connection;
 
 use super::countdowns;
+use super::keyboard::Keyboard;
 use super::request::Status;
 use super::running::{Parts, run};
 use super::updates::Updates;
 use super::websites::Websites;
 use crate::desktop::{ipc, tray};
 use crate::starter;
-use crate::storage::Storage;
+use crate::storage::{Storage, StoredDeck};
 
 pub async fn serve() -> anyhow::Result<()> {
     let bus = Connection::session()
@@ -29,9 +30,10 @@ pub async fn serve() -> anyhow::Result<()> {
         return Ok(());
     }
     let storage = Storage::of_user()?;
-    let deck = match storage.deck()? {
-        Some(deck) => deck,
-        None => starter::deck()?,
+    let (deck, deck_lost) = match storage.deck()? {
+        StoredDeck::Read(deck) => (deck, None),
+        StoredDeck::Missing => (starter::deck()?, None),
+        StoredDeck::Unreadable(kept) => (starter::deck()?, Some(kept.display().to_string())),
     };
     let devices = storage.devices()?;
     let (hub, events) = Hub::start(Config {
@@ -46,7 +48,7 @@ pub async fn serve() -> anyhow::Result<()> {
     .await?;
     tracing::info!(port = hub.port(), "ready for phones");
     let (changes, changed) = watch::channel(Status::default());
-    let alerting = bus.clone();
+    let (alerting, keys) = (bus.clone(), bus.clone());
     tokio::spawn({
         let shown = tray::show(bus.clone(), changed.clone(), requests);
         async move {
@@ -67,21 +69,25 @@ pub async fn serve() -> anyhow::Result<()> {
         signal(SignalKind::interrupt())?,
     );
     let updates = Updates::start(storage.clone(), alerts.clone(), temoto_update::look);
+    let keyboard = Keyboard::start(async move { Ok(keys) }, storage.clone());
     let websites = Websites::start(storage.website_icons(), favicon::load);
     let parts = Parts {
         storage,
         deck,
+        deck_lost,
         devices,
         hub,
         events,
         audio: Audio::start(),
         media: Media::start(),
         locked: screen_lock::follow(),
+        focused: focused::follow(),
         requests: asked,
         changes,
         alerts,
         updates,
         websites,
+        keyboard,
     };
     run(parts, async move {
         tokio::select! {

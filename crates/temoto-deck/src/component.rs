@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::deck::PageId;
 use crate::grid::Size;
+use crate::keys::Shortcut;
+use crate::metric::{Measure, Metric, MetricOptions, MetricView};
+use crate::steps::Step;
 use crate::temperature::TemperatureUnit;
 
 /// Names a component for as long as it exists; never used again after it is deleted.
@@ -21,6 +24,9 @@ pub struct Component {
     pub kind: Kind,
     #[serde(default)]
     pub style: Style,
+    /// What a long press does. Only for buttons.
+    #[serde(default)]
+    pub hold: Vec<Step>,
 }
 
 /// What a component does. Only the desktop knows these; a phone learns how to draw a component,
@@ -29,6 +35,15 @@ pub struct Component {
 pub enum Kind {
     Volume(VolumeControl),
     Microphone,
+    MicrophoneLevel,
+    /// The volume of all that an app plays, by the name it tells the sound server.
+    AppVolume {
+        app: String,
+    },
+    /// Lets the sound go to this output, or to the next one on every press.
+    Output {
+        device: Option<OutputDevice>,
+    },
     /// Controls the player with this MPRIS name, or the one used last.
     Media {
         player: Option<String>,
@@ -63,19 +78,44 @@ pub enum Kind {
         confirm: bool,
         #[serde(default)]
         shell: Shell,
+        /// What tells how things are, such as whether the light is on.
+        #[serde(default)]
+        status: Option<StatusCommand>,
     },
     /// Opens a website in the browser, by the address as it was typed.
     Website {
         url: String,
     },
+    /// Presses keys on the computer.
+    Shortcut(Shortcut),
+    /// Types on the computer.
+    Text {
+        text: String,
+        /// Whether to press Enter after it.
+        #[serde(default)]
+        enter: bool,
+    },
+    /// Does several things one after the other, until one fails.
+    Sequence {
+        steps: Vec<Step>,
+    },
     System {
         metric: Metric,
         view: MetricView,
+        #[serde(default, skip_serializing_if = "MetricOptions::is_usual")]
+        options: MetricOptions,
     },
 }
 
 fn yes() -> bool {
     true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputDevice {
+    /// What the sound server calls it.
+    pub id: String,
+    pub name: String,
 }
 
 /// What runs a command.
@@ -90,6 +130,25 @@ pub enum Shell {
     Terminal,
 }
 
+/// Runs by itself while a phone shows the component.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusCommand {
+    pub script: String,
+    #[serde(default)]
+    pub shows: StatusShown,
+    /// In seconds.
+    pub every: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum StatusShown {
+    /// On if the command ends with 0.
+    #[default]
+    OnOff,
+    /// The first line that it prints.
+    Text,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum VolumeControl {
     /// Drag to set, tap to mute.
@@ -100,34 +159,28 @@ pub enum VolumeControl {
     Mute,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Metric {
-    Cpu,
-    CpuTemperature,
-    Memory,
-    Swap,
-    MemoryAndSwap,
-    Gpu,
-    GpuMemory,
-    GpuTemperature,
-    /// The computer's own battery.
-    Battery,
-    /// The battery of a device connected to the computer, by its serial number, or by
-    /// its `UPower` path when it has none.
-    DeviceBattery(String),
-    /// The battery of the phone that shows the deck.
-    PhoneBattery,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum MetricView {
-    Value,
-    #[default]
-    Bar,
-    Graph,
-}
-
 impl Kind {
+    pub fn gauge(metric: Metric, view: MetricView) -> Self {
+        Self::System {
+            metric,
+            view,
+            options: MetricOptions::default(),
+        }
+    }
+
+    /// What must be measured for it.
+    pub fn measure(&self) -> Option<Measure> {
+        match self {
+            Self::System {
+                metric, options, ..
+            } if *metric != Metric::PhoneBattery => Some(Measure {
+                metric: metric.clone(),
+                options: options.clone(),
+            }),
+            _ => None,
+        }
+    }
+
     /// One that says on the computer when it ends.
     pub const fn countdown(seconds: u32) -> Self {
         Self::Countdown {
@@ -140,7 +193,9 @@ impl Kind {
     /// The size a component gets when it is first put on a page.
     pub fn default_size(&self) -> Size {
         let (width, height) = match self {
-            Self::Volume(VolumeControl::Slider) => (1, 2),
+            Self::Volume(VolumeControl::Slider)
+            | Self::MicrophoneLevel
+            | Self::AppVolume { .. } => (1, 2),
             Self::Media { .. }
             | Self::Clock { .. }
             | Self::System {
@@ -312,6 +367,7 @@ mod tests {
             (size.width, size.height)
         };
         assert_eq!(size(Kind::Volume(VolumeControl::Slider)), (1, 2));
+        assert_eq!(size(Kind::MicrophoneLevel), (1, 2));
         assert_eq!(size(Kind::Media { player: None }), (2, 1));
         assert_eq!(size(Kind::Microphone), (1, 1));
     }

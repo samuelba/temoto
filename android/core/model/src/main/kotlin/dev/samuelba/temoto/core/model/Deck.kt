@@ -30,6 +30,8 @@ data class Layout(
     val isLight: Boolean,
     val accent: Rgb?,
     val pages: List<Page>,
+    /** The fingerprint of the desktop that says so. Components of two desktops can have the same ID. */
+    val desktop: String? = null,
 ) {
     val components get() = pages.flatMap { it.components }
 
@@ -77,9 +79,14 @@ sealed interface Control {
 
     /** Turns to a page of the deck, unless that page is gone. */
     data class Page(val page: PageId?) : Control
-    data class Button(val mustConfirm: Boolean) : Control
+
+    /** [canHold] says whether a long press does something else than a tap, which only a tap must confirm. */
+    data class Button(val mustConfirm: Boolean, val canHold: Boolean = false) : Control
     data class Gauge(val view: GaugeView) : Control
     data class PhoneBattery(val view: GaugeView) : Control
+
+    /** Something that only a newer app can draw. */
+    data object Unknown : Control
 }
 
 enum class VolumeControl { SLIDER, UP, DOWN, MUTE }
@@ -95,4 +102,7 @@ sealed interface Gesture {
     data object Previous : Gesture
     data object PlayPause : Gesture
     data object Next : Gesture
+
+    /** A long press, for a button that takes it. */
+    data object Hold : Gesture
 }

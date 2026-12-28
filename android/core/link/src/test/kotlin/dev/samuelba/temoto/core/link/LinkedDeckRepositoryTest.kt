@@ -34,9 +34,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -51,6 +53,7 @@ class LinkedDeckRepositoryTest {
     val folder = TemporaryFolder()
 
     private val phone by lazy { folder.identity("phone") }
+    private val kept by lazy { folder.newFolder() }
     private val icon = "ab".repeat(16)
 
     private class TestCable(@Volatile var open: (() -> StreamSocket)? = null) : Cable {
@@ -68,7 +71,9 @@ class LinkedDeckRepositoryTest {
     )
 
     private fun PairedDesktop.repository(cable: Cable = TestCable(), discovery: Discovery = Discovery { flowOf(emptyList()) }) =
-        FakeDesktopRepository(this).let { it to LinkedDeckRepository(it, Connector(cable, discovery, TestCard(phone))) { NOW } }
+        FakeDesktopRepository(this).let {
+            it to LinkedDeckRepository(it, Connector(cable, discovery, TestCard(phone)), DeckCache(kept)) { NOW }
+        }
 
     private fun FakeDesktop.paired(vararg addresses: dev.samuelba.temoto.core.model.Address = arrayOf(address)) =
         PairedDesktop(fingerprint, "old name", addresses.toList())
@@ -116,6 +121,69 @@ class LinkedDeckRepositoryTest {
     }
 
     @Test
+    fun `shows the last deck while the computer is away`() {
+        val cover = "cd".repeat(16)
+        val desktop = FakeDesktop(folder.identity("desktop")) {
+            hear()
+            welcome()
+            say(layout())
+            val media = WireState.Media(true, "Song", "Artist", cover, canPrevious = true, canNext = true)
+            say(FromDesktop.States(listOf(WireComponentState(1, media))))
+            show(icon, byteArrayOf(1, 2, 3))
+            show(cover, byteArrayOf(4))
+            while (true) hear()
+        }
+        val (_, before) = desktop.paired().repository()
+        before.connected { before.pictures.first { it.size == 2 } }
+        desktop.close()
+
+        val (desktops, deck) = desktop.paired().repository()
+        deck.connected {
+            assertEquals("Home", deck.layout.first { it != null }?.pages?.single()?.name)
+            assertArrayEquals(byteArrayOf(1, 2, 3), deck.pictures.first { it.isNotEmpty() }.getValue(PictureId(icon)).png)
+            assertEquals("the cover is not kept", 1, deck.pictures.value.size)
+            assertTrue(deck.states.value.isEmpty())
+            assertEquals(LinkStatus.Connecting, deck.status.value)
+            desktops.forget(desktop.fingerprint)
+            deck.status.first { it == LinkStatus.NotPaired }
+            assertEquals(null, deck.layout.value)
+        }
+        assertTrue("nothing is left of it", kept.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `shows the deck of the computer that is chosen`() {
+        fun desktop(name: String, page: String) = FakeDesktop(folder.identity(name)) {
+            hear()
+            welcome()
+            val shown = layout()
+            say(shown.copy(pages = shown.pages.map { it.copy(name = page) }))
+            show(icon, byteArrayOf(1))
+            while (true) hear()
+        }
+        val workshop = desktop("workshop", "Tools")
+        val attic = desktop("attic", "Boxes")
+        val (desktops, deck) = workshop.paired().repository()
+        runBlocking {
+            desktops.save(attic.paired())
+            desktops.choose(workshop.fingerprint)
+        }
+        suspend fun shows(page: String, of: FakeDesktop) =
+            deck.layout.first { it?.pages?.single()?.name == page && it.desktop == of.fingerprint }
+        deck.connected {
+            shows("Tools", workshop)
+            deck.pictures.first { it.isNotEmpty() }
+            desktops.choose(attic.fingerprint)
+            shows("Boxes", attic)
+            workshop.close()
+            desktops.choose(workshop.fingerprint)
+            shows("Tools", workshop)
+            assertEquals("it is gone, but its deck was kept", LinkStatus.Connecting, deck.status.value)
+        }
+        attic.close()
+    }
+
+    @Test
     fun `takes nothing that the deck does not show`() {
         val desktop = FakeDesktop(folder.identity("desktop")) {
             hear()
@@ -130,6 +198,24 @@ class LinkedDeckRepositoryTest {
         deck.connected {
             assertEquals(setOf(ComponentId(1)), deck.states.first { it.isNotEmpty() }.keys)
             assertTrue(deck.pictures.value.isEmpty())
+        }
+        desktop.close()
+    }
+
+    @Test
+    fun `turns to a page that the computer asks for once`() {
+        val desktop = FakeDesktop(folder.identity("desktop")) {
+            hear()
+            welcome()
+            say(FromDesktop.States(emptyList(), page = 7))
+            say(FromDesktop.States(emptyList(), locked = true))
+            while (true) hear()
+        }
+        val (_, deck) = desktop.paired().repository()
+        deck.connected {
+            assertEquals(PageId(7), deck.turns.first())
+            deck.isLocked.first { it }
+            assertNull(withTimeoutOrNull(100) { deck.turns.first() })
         }
         desktop.close()
     }

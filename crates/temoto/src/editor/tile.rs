@@ -121,7 +121,9 @@ pub fn tile<'a, Message: 'a>(
 impl Face<'_> {
     fn draw<'a, Message: 'a>(&self, kind: &Kind) -> Element<'a, Message> {
         match kind {
-            Kind::Volume(VolumeControl::Slider) => self.slider(),
+            Kind::Volume(VolumeControl::Slider)
+            | Kind::MicrophoneLevel
+            | Kind::AppVolume { .. } => self.slider(),
             Kind::Microphone => {
                 let text = self.label.clone().or_else(|| Some("Live".to_owned()));
                 self.tile(self.picture_and_text(text, None))
@@ -130,13 +132,21 @@ impl Face<'_> {
             | Kind::App { .. }
             | Kind::Command { .. }
             | Kind::Website { .. }
+            | Kind::Shortcut(_)
+            | Kind::Text { .. }
+            | Kind::Sequence { .. }
+            | Kind::Output { .. }
             | Kind::Page { .. } => self.tile(self.picture_and_text(self.label.clone(), None)),
             Kind::Media { .. } => media::media(self),
             Kind::Clock { seconds, date } => self.clock(*seconds, *date),
             Kind::Countdown { seconds, .. } => self.timer(&duration(*seconds)),
             Kind::Stopwatch => self.timer("0:00"),
             Kind::PreciseStopwatch => self.timer("0:00.000"),
-            Kind::System { metric, view } => gauge::gauge(self, metric, *view),
+            Kind::System {
+                metric,
+                view,
+                options,
+            } => gauge::gauge(self, metric, options, *view),
         }
     }
 
@@ -230,13 +240,17 @@ impl Face<'_> {
         margins: Size,
         tint: Color,
     ) -> Element<'a, Message> {
+        let size = self.fitting_size(content, largest, margins);
+        self.line(content, size, tint, BOLD)
+    }
+
+    fn fitting_size(&self, content: &str, largest: f32, margins: Size) -> f32 {
         let letters = content.chars().fold(0.0, |sum, letter| {
             sum + if letter.is_alphanumeric() { DIGIT } else { 0.3 }
         });
-        let size = ((self.size.width - margins.width) / letters)
+        ((self.size.width - margins.width) / letters)
             .min((self.size.height - margins.height) / 1.3)
-            .clamp(10.0, largest);
-        self.line(content, size, tint, BOLD)
+            .clamp(10.0, largest)
     }
 
     /// The picture above the text, or before it when there is more width than height.

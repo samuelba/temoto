@@ -124,6 +124,16 @@ impl Area {
             && other.bottom() <= self.bottom()
     }
 
+    /// The same area some columns and rows on, unless it starts before the page.
+    pub fn shifted(self, (columns, rows): (i16, i16)) -> Option<Self> {
+        let moved = |start: u8, by: i16| u8::try_from(i16::from(start).checked_add(by)?).ok();
+        Some(Self {
+            column: moved(self.column, columns)?,
+            row: moved(self.row, rows)?,
+            ..self
+        })
+    }
+
     pub fn overlaps(self, other: Self) -> bool {
         u16::from(self.column) < other.right()
             && u16::from(other.column) < self.right()

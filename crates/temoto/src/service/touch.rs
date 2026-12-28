@@ -1,9 +1,14 @@
 //! What a touch on the phone means. The phone only says which component was touched and how.
 
-use temoto_deck::{Component, ComponentId, Deck, Kind, Profile, Shell, VolumeControl};
+use temoto_deck::{
+    Component, ComponentId, Deck, Kind, PageId, Profile, Shell, Step, VolumeControl,
+};
 use temoto_protocol::Gesture;
-use temoto_system::audio::Change;
+use temoto_system::audio::{Change, Source};
 use temoto_system::media::Button;
+
+use super::keyboard::Strokes;
+use super::steps::{Stage, stages};
 
 const STEP: f32 = 0.05;
 
@@ -14,7 +19,11 @@ pub enum Action {
         player: Option<String>,
         button: Button,
     },
+    /// Turns the phone that was pressed to a page.
+    Turn(PageId),
     Start(Program),
+    /// One after the other.
+    Steps(Vec<Stage>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +31,7 @@ pub enum Program {
     App(String),
     Command(String, Shell),
     Website(String),
+    Keys(Strokes),
 }
 
 /// What to do, if the component is on a page of this profile and takes the gesture.
@@ -40,26 +50,40 @@ pub fn action(
     meaning(component, gesture)
 }
 
-fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
+/// What a press on the computer means. Nothing for what only the phone can do.
+pub fn press(deck: &Deck, pressed: ComponentId) -> Option<Action> {
+    meaning(deck.component(pressed)?, Gesture::Tap)
+}
+
+pub fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
     let action = match (&component.kind, gesture) {
-        (Kind::Volume(VolumeControl::Slider), Gesture::Set { value }) => {
-            Action::Sound(Change::SetVolume(value.get()))
+        (kind, Gesture::Hold) if kind.is_button() => return all_of(&component.hold),
+        (Kind::Sequence { steps }, Gesture::Tap) => return all_of(steps),
+        (Kind::Volume(control), gesture) => {
+            let change = match (control, gesture) {
+                (VolumeControl::Slider, gesture) => return slide(Source::Output, gesture),
+                (VolumeControl::Mute, Gesture::Tap) => Change::Toggle(Source::Output),
+                (VolumeControl::Up, Gesture::Tap) => Change::StepVolume(Source::Output, STEP),
+                (VolumeControl::Down, Gesture::Tap) => Change::StepVolume(Source::Output, -STEP),
+                _ => return None,
+            };
+            Action::Sound(change)
         }
-        (Kind::Volume(VolumeControl::Slider | VolumeControl::Mute), Gesture::Tap) => {
-            Action::Sound(Change::ToggleOutput)
+        (Kind::Microphone, Gesture::Tap) => Action::Sound(Change::Toggle(Source::Microphone)),
+        (Kind::MicrophoneLevel, gesture) => return slide(Source::Microphone, gesture),
+        (Kind::AppVolume { app }, gesture) => return slide(Source::App(app.clone()), gesture),
+        (Kind::Output { device }, Gesture::Tap) => {
+            let id = device.as_ref().map(|device| device.id.clone());
+            Action::Sound(Change::UseOutput(id))
         }
-        (Kind::Volume(VolumeControl::Up), Gesture::Tap) => Action::Sound(Change::StepVolume(STEP)),
-        (Kind::Volume(VolumeControl::Down), Gesture::Tap) => {
-            Action::Sound(Change::StepVolume(-STEP))
-        }
-        (Kind::Microphone, Gesture::Tap) => Action::Sound(Change::ToggleMicrophone),
         (Kind::Media { player }, gesture) => Action::Media {
             player: player.clone(),
             button: match gesture {
                 Gesture::Tap | Gesture::PlayPause => Button::PlayPause,
                 Gesture::Previous => Button::Previous,
                 Gesture::Next => Button::Next,
-                Gesture::Set { .. } => return None,
+                Gesture::Set { value } => Button::Seek(value.get()),
+                Gesture::Hold | Gesture::Unknown => return None,
             },
         },
         (Kind::App { id }, Gesture::Tap) => Action::Start(Program::App(id.clone())),
@@ -67,22 +91,62 @@ fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
             Action::Start(Program::Command(script.clone(), *shell))
         }
         (Kind::Website { url }, Gesture::Tap) => Action::Start(Program::Website(url.clone())),
+        (Kind::Shortcut(shortcut), Gesture::Tap) if !shortcut.is_empty() => {
+            Action::Start(Program::Keys(Strokes::Shortcut(shortcut.clone())))
+        }
+        (Kind::Text { text, enter }, Gesture::Tap) if *enter || !text.is_empty() => {
+            Action::Start(Program::Keys(Strokes::Text {
+                text: text.clone(),
+                enter: *enter,
+            }))
+        }
         _ => return None,
     };
     Some(action)
 }
 
+fn all_of(steps: &[Step]) -> Option<Action> {
+    let stages = stages(steps);
+    (!stages.is_empty()).then_some(Action::Steps(stages))
+}
+
+fn slide(source: Source, gesture: Gesture) -> Option<Action> {
+    match gesture {
+        Gesture::Set { value } => Some(Action::Sound(Change::SetVolume(source, value.get()))),
+        Gesture::Tap => Some(Action::Sound(Change::Toggle(source))),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use temoto_deck::{Area, Grid, Orientation, Style};
+    use temoto_deck::{Area, Grid, Modifier, Orientation, OutputDevice, Shortcut, Style};
     use temoto_protocol::Fraction;
 
     use super::*;
 
     fn touch(kind: Kind, gesture: Gesture) -> Option<Action> {
-        let id = ComponentId(1);
-        let style = Style::default();
-        meaning(&Component { id, kind, style }, gesture)
+        let component = Component {
+            id: ComponentId(1),
+            kind,
+            style: Style::default(),
+            hold: vec![Step::Mute],
+        };
+        meaning(&component, gesture)
+    }
+
+    #[test]
+    fn only_buttons_can_be_held() {
+        let mute = Some(Action::Steps(stages(&[Step::Mute])));
+        let sequence = |steps| Kind::Sequence { steps };
+        for kind in [Kind::Output { device: None }, sequence(vec![])] {
+            assert_eq!(touch(kind, Gesture::Hold), mute);
+        }
+        for kind in [Kind::Microphone, Kind::Media { player: None }] {
+            assert_eq!(touch(kind, Gesture::Hold), None);
+        }
+        assert_eq!(touch(sequence(vec![Step::Mute]), Gesture::Tap), mute);
+        assert_eq!(touch(sequence(vec![]), Gesture::Tap), None);
     }
 
     #[test]
@@ -94,21 +158,48 @@ mod tests {
         };
         assert_eq!(
             volume(VolumeControl::Slider, half),
-            sound(Change::SetVolume(0.5))
+            sound(Change::SetVolume(Source::Output, 0.5))
         );
         assert_eq!(
             volume(VolumeControl::Slider, Gesture::Tap),
-            sound(Change::ToggleOutput)
+            sound(Change::Toggle(Source::Output))
         );
         assert_eq!(
             volume(VolumeControl::Down, Gesture::Tap),
-            sound(Change::StepVolume(-STEP))
+            sound(Change::StepVolume(Source::Output, -STEP))
         );
         assert_eq!(volume(VolumeControl::Up, half), None);
         assert_eq!(
             touch(Kind::Microphone, Gesture::Tap),
-            sound(Change::ToggleMicrophone)
+            sound(Change::Toggle(Source::Microphone))
         );
+    }
+
+    #[test]
+    fn touches_control_single_apps_outputs_and_the_microphone_level() {
+        let sound = |change| Some(Action::Sound(change));
+        let half = Gesture::Set {
+            value: Fraction::from(0.5),
+        };
+        let radio = || Kind::AppVolume {
+            app: "Radio".into(),
+        };
+        let app = || Source::App("Radio".into());
+        assert_eq!(touch(radio(), half), sound(Change::SetVolume(app(), 0.5)));
+        assert_eq!(touch(radio(), Gesture::Tap), sound(Change::Toggle(app())));
+        assert_eq!(
+            touch(Kind::MicrophoneLevel, half),
+            sound(Change::SetVolume(Source::Microphone, 0.5))
+        );
+        let output = |device| touch(Kind::Output { device }, Gesture::Tap);
+        assert_eq!(output(None), sound(Change::UseOutput(None)));
+        let desk = OutputDevice {
+            id: "desk".into(),
+            name: "Desk".into(),
+        };
+        let use_desk = Change::UseOutput(Some("desk".into()));
+        assert_eq!(output(Some(desk)), sound(use_desk));
+        assert_eq!(touch(Kind::Output { device: None }, half), None);
     }
 
     #[test]
@@ -117,6 +208,7 @@ mod tests {
             script: "true".into(),
             confirm: false,
             shell: Shell::Own,
+            status: None,
         };
         assert_eq!(touch(command(), Gesture::Next), None);
         for kind in [Kind::Stopwatch, Kind::Page { page: None }] {
@@ -137,7 +229,27 @@ mod tests {
             player: Some("vlc".into()),
             button: Button::Next,
         };
-        assert_eq!(touch(media, Gesture::Next), Some(next));
+        assert_eq!(touch(media.clone(), Gesture::Next), Some(next));
+        let half = Gesture::Set { value: 0.5.into() };
+        let Some(Action::Media { button, .. }) = touch(media, half) else {
+            panic!("it goes elsewhere in the track");
+        };
+        assert_eq!(button, Button::Seek(0.5));
+    }
+
+    #[test]
+    fn keys_are_pressed_once_there_are_some() {
+        let text = |text: &str, enter| Kind::Text {
+            text: text.into(),
+            enter,
+        };
+        let pressed = |kind| touch(kind, Gesture::Tap);
+        assert_eq!(pressed(Kind::Shortcut(Shortcut::default())), None);
+        assert_eq!(pressed(text("", false)), None);
+        assert!(pressed(text("", true)).is_some());
+        let shortcut = Shortcut::default().toggled(Modifier::Super);
+        let keys = Program::Keys(Strokes::Shortcut(shortcut.clone()));
+        assert_eq!(pressed(Kind::Shortcut(shortcut)), Some(Action::Start(keys)));
     }
 
     #[test]
@@ -148,6 +260,7 @@ mod tests {
             script: "true".into(),
             confirm: false,
             shell: Shell::Plain,
+            status: None,
         };
         let (deck, id) = deck.add_component(command, Style::default()).unwrap();
         let touched = |deck: &Deck, id| action(deck, &deck.profiles[0], id, Gesture::Tap);

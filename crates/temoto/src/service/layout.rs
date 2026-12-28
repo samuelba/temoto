@@ -1,11 +1,12 @@
 //! Turns a profile of the deck into what a phone draws. What a component runs stays here.
 
 use temoto_deck::{
-    Component, Deck, IconSource, Kind, MAX_TEXT, Metric, MetricView, Orientation, PageId, Profile,
-    Rgb, VolumeControl, Website,
+    Component, Deck, IconSource, Kind, MAX_TEXT, Metric, MetricOptions, MetricView, Orientation,
+    PageId, Profile, Rgb, SpaceShown, VolumeControl, Website,
 };
 use temoto_protocol as protocol;
 use temoto_system::icons::GLOBE;
+use temoto_system::metrics::is_graphics;
 
 const ACCENT: Rgb = Rgb([0xe4, 0x57, 0x2e]);
 
@@ -34,7 +35,7 @@ pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::L
                         width: area.width,
                         height: area.height,
                     },
-                    control: control(&component.kind, profile),
+                    control: control(component, profile),
                     face: face(component, profile, looks),
                 })
             })
@@ -53,8 +54,15 @@ pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::L
     }
 }
 
-fn control(kind: &Kind, profile: &Profile) -> protocol::Control {
-    match kind {
+fn control(component: &Component, profile: &Profile) -> protocol::Control {
+    let button = |confirm| protocol::Control::Button {
+        confirm,
+        hold: !component.hold.is_empty(),
+    };
+    match &component.kind {
+        Kind::MicrophoneLevel | Kind::AppVolume { .. } => protocol::Control::Volume {
+            control: protocol::VolumeControl::Slider,
+        },
         Kind::Volume(control) => protocol::Control::Volume {
             control: match control {
                 VolumeControl::Slider => protocol::VolumeControl::Slider,
@@ -77,9 +85,14 @@ fn control(kind: &Kind, profile: &Profile) -> protocol::Control {
                 .filter(|page| profile.page(*page).is_some())
                 .map(|page| page.0),
         },
-        Kind::App { .. } | Kind::Website { .. } => protocol::Control::Button { confirm: false },
-        Kind::Command { confirm, .. } => protocol::Control::Button { confirm: *confirm },
-        Kind::System { metric, view } => {
+        Kind::App { .. }
+        | Kind::Website { .. }
+        | Kind::Shortcut(_)
+        | Kind::Text { .. }
+        | Kind::Output { .. }
+        | Kind::Sequence { .. } => button(false),
+        Kind::Command { confirm, .. } => button(*confirm),
+        Kind::System { metric, view, .. } => {
             let view = match view {
                 MetricView::Value => protocol::View::Value,
                 MetricView::Bar => protocol::View::Bar,
@@ -133,13 +146,32 @@ pub fn usual_label(
             let host = Website::read(url)?.host;
             return Some(host.chars().take(MAX_TEXT).collect());
         }
-        Kind::System { metric, .. } => match metric {
+        Kind::Shortcut(shortcut) => {
+            return Some(shortcut.to_string().chars().take(MAX_TEXT).collect());
+        }
+        // A slider shows no label, but the phone reads it out.
+        Kind::MicrophoneLevel => "Microphone",
+        Kind::AppVolume { app } => return Some(app.chars().take(MAX_TEXT).collect()),
+        Kind::Output { device } => {
+            let name = &device.as_ref()?.name;
+            return Some(name.chars().take(MAX_TEXT).collect());
+        }
+        Kind::System {
+            metric, options, ..
+        } => match metric {
             Metric::Cpu | Metric::CpuTemperature => "CPU",
             Metric::Memory => "RAM",
             Metric::Swap => "Swap",
-            Metric::MemoryAndSwap => "RAM + swap",
+            Metric::MemoryAndSwap => "RAM / swap",
             Metric::Gpu | Metric::GpuTemperature => "GPU",
             Metric::GpuMemory => "VRAM",
+            Metric::Network => "Network",
+            Metric::Download => "Down",
+            Metric::Upload => "Up",
+            Metric::DiskSpace => return Some(space_label(options)),
+            Metric::DiskActivity => "Disk",
+            Metric::Fan if options.device.as_deref().is_some_and(is_graphics) => "GPU fan",
+            Metric::Fan => "Fan",
             Metric::Battery => "Battery",
             Metric::DeviceBattery(_) => "Device",
             Metric::PhoneBattery => "Phone",
@@ -149,6 +181,22 @@ pub fn usual_label(
     Some(label.to_owned())
 }
 
+/// Tells used from free space, as the number alone does not.
+fn space_label(options: &MetricOptions) -> String {
+    let folder = options.device.as_deref().unwrap_or_default();
+    let name = match folder.rsplit('/').next() {
+        None | Some("") => "Disk",
+        Some(name) => name,
+    };
+    let shown = match options.space {
+        SpaceShown::Used => " used",
+        SpaceShown::Free => " free",
+        SpaceShown::Both => "",
+    };
+    let room = MAX_TEXT - shown.len();
+    name.chars().take(room).chain(shown.chars()).collect()
+}
+
 pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
     let name = match kind {
         Kind::App { id } if id.is_empty() => "app-window",
@@ -156,12 +204,17 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
         Kind::Volume(VolumeControl::Slider | VolumeControl::Up) => "volume-2",
         Kind::Volume(VolumeControl::Down) => "volume-1",
         Kind::Volume(VolumeControl::Mute) => "volume-x",
-        Kind::Microphone => "mic",
+        Kind::Microphone | Kind::MicrophoneLevel => "mic",
+        Kind::AppVolume { .. } => "audio-lines",
+        Kind::Output { .. } => "speaker",
         Kind::Media { .. } => "eighth-notes",
         Kind::Countdown { .. } => "hourglass",
         Kind::Stopwatch | Kind::PreciseStopwatch => "timer",
         Kind::Page { .. } => "layers",
         Kind::Command { .. } => "terminal",
+        Kind::Shortcut(_) => "keyboard",
+        Kind::Text { .. } => "text-cursor-input",
+        Kind::Sequence { .. } => "list-checks",
         Kind::Website { url } => match Website::read(url) {
             Some(website) => return Some(IconSource::Website(website.origin)),
             None => GLOBE,
@@ -171,7 +224,11 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
             Metric::Cpu => "cpu",
             Metric::CpuTemperature | Metric::GpuTemperature => "thermometer",
             Metric::Memory | Metric::MemoryAndSwap | Metric::GpuMemory => "memory-stick",
-            Metric::Swap => "hard-drive",
+            Metric::Swap | Metric::DiskSpace | Metric::DiskActivity => "hard-drive",
+            Metric::Network => "arrow-down-up",
+            Metric::Download => "arrow-down",
+            Metric::Upload => "arrow-up",
+            Metric::Fan => "fan",
             Metric::Gpu => "gpu",
             Metric::Battery => "battery",
             Metric::DeviceBattery(_) => "bluetooth",
@@ -226,6 +283,11 @@ mod tests {
         layout.pages[0].components[0].clone()
     }
 
+    fn button(confirm: bool) -> Control {
+        let hold = false;
+        Control::Button { confirm, hold }
+    }
+
     #[test]
     fn an_app_that_is_not_installed_has_a_short_label() {
         let id = "x".repeat(10_000);
@@ -234,14 +296,47 @@ mod tests {
     }
 
     #[test]
+    fn a_disk_and_a_fan_say_which_they_are() {
+        let label = |metric, device: Option<&str>, space| {
+            let options = MetricOptions {
+                device: device.map(str::to_owned),
+                space,
+                ..MetricOptions::default()
+            };
+            let view = MetricView::Bar;
+            let kind = Kind::System {
+                metric,
+                view,
+                options,
+            };
+            shown(kind, Style::default()).face.label.unwrap()
+        };
+        let space = |device, shown| label(Metric::DiskSpace, device, shown);
+        assert_eq!(space(None, SpaceShown::Used), "Disk used");
+        assert_eq!(space(Some("/"), SpaceShown::Free), "Disk free");
+        assert_eq!(space(Some("/mnt/data"), SpaceShown::Free), "data free");
+        assert_eq!(space(Some("/boot"), SpaceShown::Both), "boot");
+        let long = format!("/mnt/{}", "é".repeat(100));
+        assert_eq!(
+            space(Some(&long), SpaceShown::Used).chars().count(),
+            MAX_TEXT
+        );
+        let fan = |device| label(Metric::Fan, device, SpaceShown::Used);
+        assert_eq!(fan(None), "Fan");
+        assert_eq!(fan(Some("nct6775/fan2")), "Fan");
+        assert_eq!(fan(Some("gpu/amdgpu/fan1")), "GPU fan");
+    }
+
+    #[test]
     fn a_command_never_leaves_the_desktop() {
         let kind = Kind::Command {
             script: "reboot now".into(),
             confirm: true,
             shell: Shell::Plain,
+            status: None,
         };
         let placed = shown(kind, Style::default());
-        assert_eq!(placed.control, Control::Button { confirm: true });
+        assert_eq!(placed.control, button(true));
         assert_eq!(placed.face.label, None);
         assert!(!format!("{placed:?}").contains("reboot"));
         let area = placed.area;
@@ -281,7 +376,7 @@ mod tests {
     fn a_website_is_called_by_where_it_is() {
         let to = |url: &str| shown(Kind::Website { url: url.into() }, Style::default());
         let placed = to("https://www.example.com/private?token=1");
-        assert_eq!(placed.control, Control::Button { confirm: false });
+        assert_eq!(placed.control, button(false));
         assert_eq!(placed.face.label.as_deref(), Some("example.com"));
         assert!(!format!("{placed:?}").contains("private"));
         assert!(
@@ -325,14 +420,17 @@ mod tests {
             Metric::Gpu,
             Metric::GpuMemory,
             Metric::GpuTemperature,
+            Metric::Network,
+            Metric::Download,
+            Metric::Upload,
+            Metric::DiskSpace,
+            Metric::DiskActivity,
+            Metric::Fan,
             Metric::Battery,
             Metric::DeviceBattery("/a".into()),
             Metric::PhoneBattery,
         ];
-        let system = metrics.map(|metric| Kind::System {
-            metric,
-            view: MetricView::Bar,
-        });
+        let system = metrics.map(|metric| Kind::gauge(metric, MetricView::Bar));
         let volume = [
             VolumeControl::Slider,
             VolumeControl::Up,
@@ -342,6 +440,9 @@ mod tests {
         .map(Kind::Volume);
         let others = [
             Kind::Microphone,
+            Kind::MicrophoneLevel,
+            Kind::AppVolume { app: String::new() },
+            Kind::Output { device: None },
             Kind::Media { player: None },
             Kind::countdown(60),
             Kind::Stopwatch,
@@ -349,6 +450,7 @@ mod tests {
             Kind::Page { page: None },
             Kind::App { id: String::new() },
             Kind::Website { url: String::new() },
+            Kind::Sequence { steps: vec![] },
         ];
         for kind in system.into_iter().chain(volume).chain(others) {
             let placed = shown(kind.clone(), Style::default());

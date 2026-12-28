@@ -51,19 +51,20 @@ import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import dev.samuelba.temoto.core.designsystem.R as Design
 
 /** The wall clock in milliseconds, which tests stop. */
 internal val LocalNow = staticCompositionLocalOf<() -> Long> { System::currentTimeMillis }
 
-/** The time, looked at again just after every full second counted from [phase]. */
+/** The time, looked at again just after every full second counted from [phase], or after [every] so many milliseconds. */
 @Composable
-private fun secondsFrom(phase: Long, isRunning: Boolean = true): Long {
+internal fun secondsFrom(phase: Long, isRunning: Boolean = true, every: Long = 1_000): Long {
     val clock = LocalNow.current
-    val now by key(phase, isRunning, clock) {
+    val now by key(phase, isRunning, every, clock) {
         produceState(clock()) {
             while (isRunning) {
-                delay(1_000 - Math.floorMod(value - phase, 1_000L))
+                delay(every - Math.floorMod(value - phase, every))
                 value = clock()
             }
         }
@@ -83,18 +84,27 @@ private fun framesOf(isRunning: Boolean): Long {
     return now
 }
 
+/** The time of day as the phone shows it, with 12 or 24 hours. */
+@Composable
+internal fun rememberTimeFormat(withSeconds: Boolean): DateTimeFormatter {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale, withSeconds) {
+        val hour = if (DateFormat.is24HourFormat(context)) "Hm" else "hm"
+        formatOf(locale, if (withSeconds) "${hour}s" else hour)
+    }
+}
+
+private fun formatOf(locale: Locale, skeleton: String) =
+    DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+
 @Composable
 internal fun ClockTile(face: TileFace, clock: Control.Clock, modifier: Modifier) {
     val now = secondsFrom(phase = 0)
-    val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val isLong = face.size.width >= 200.dp
-    val (time, date) = remember(locale, clock.withSeconds, isLong) {
-        val hour = if (DateFormat.is24HourFormat(context)) "Hm" else "hm"
-        fun format(skeleton: String) =
-            DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-        format(if (clock.withSeconds) "${hour}s" else hour) to format(if (isLong) "EEEEdMMMM" else "EEEdMMM")
-    }
+    val time = rememberTimeFormat(clock.withSeconds)
+    val date = remember(locale, isLong) { formatOf(locale, if (isLong) "EEEEdMMMM" else "EEEdMMM") }
     val moment = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
     Tile(face, action = null, modifier) {
         Column(

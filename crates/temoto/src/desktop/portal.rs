@@ -4,23 +4,14 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 
-use futures_util::StreamExt as _;
-use zbus::{Connection, OwnedVariant, Proxy, Variant};
+use temoto_system::portal::{self, Options};
+use zbus::{Connection, Variant};
 
 use crate::profile_file::ENDING;
 
-const DESTINATION: &str = "org.freedesktop.portal.Desktop";
-const PATH: &str = "/org/freedesktop/portal/desktop";
-const CHOSEN: u32 = 0;
-const CANCELED: u32 = 1;
 const BY_GLOB: u32 = 0;
 const PICTURES: [&str; 6] = ["*.svg", "*.svgz", "*.png", "*.jpg", "*.jpeg", "*.webp"];
-
-static REQUESTS: AtomicU32 = AtomicU32::new(0);
-
-type Options<'a> = HashMap<&'a str, Variant<'a>>;
 
 /// Asks for a picture; `None` when the dialog was canceled.
 pub async fn open_picture() -> Result<Option<PathBuf>, String> {
@@ -70,44 +61,14 @@ async fn choose(
 
 async fn ask(method: &str, title: &str, mut options: Options<'_>) -> zbus::Result<Option<PathBuf>> {
     let bus = Connection::session().await?;
-    let sender = bus
-        .unique_name()
-        .map(|name| name.trim_start_matches(':').replace('.', "_"))
-        .ok_or_else(|| zbus::Error::Failure("the bus gave no name".to_owned()))?;
-    let number = REQUESTS.fetch_add(1, Ordering::Relaxed);
-    let token = format!("temoto_{}_{number}", std::process::id());
-    let request = Proxy::new(
-        &bus,
-        DESTINATION,
-        format!("{PATH}/request/{sender}/{token}"),
-        "org.freedesktop.portal.Request",
-    )
-    .await?;
-    let mut responses = request.receive_signal("Response").await?;
-    options.insert("handle_token", Variant::from(token));
     options.insert("modal", Variant::from(true));
-    Proxy::new(
-        &bus,
-        DESTINATION,
-        PATH,
-        "org.freedesktop.portal.FileChooser",
-    )
-    .await?
-    .call_method(method, &("", title, options))
-    .await?;
-    let answer = responses
-        .next()
-        .await
-        .ok_or_else(|| zbus::Error::Failure("the desktop did not answer".to_owned()))?;
-    let (response, results): (u32, HashMap<String, OwnedVariant>) = answer.body().deserialize()?;
-    match response {
-        CHOSEN => {}
-        CANCELED => return Ok(None),
-        _ => return Err(zbus::Error::Failure("the desktop has none".to_owned())),
-    }
-    let uris = results
-        .get("uris")
-        .and_then(|uris| Vec::<String>::try_from(uris.clone()).ok());
+    let answer = portal::ask(&bus, "FileChooser", method, options, |options| {
+        ("", title, options)
+    });
+    let uris = answer.await?.and_then(|results| {
+        let uris = results.get("uris")?;
+        Vec::<String>::try_from(uris.clone()).ok()
+    });
     Ok(uris.and_then(|uris| file_path(uris.first()?)))
 }
 

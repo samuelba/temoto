@@ -7,8 +7,8 @@ import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import dev.samuelba.temoto.core.model.Orientation
 import dev.samuelba.temoto.feature.deck.DeckRoute
+import dev.samuelba.temoto.feature.deck.DeckWindow
 import dev.samuelba.temoto.feature.pairing.PairingRoute
 import dev.samuelba.temoto.feature.settings.SettingsRoute
 import kotlinx.serialization.Serializable
@@ -24,7 +24,7 @@ private data object Settings
 
 /** [onDeckShown] and [onDeckLeft] let the window fit what is on it. */
 @Composable
-internal fun Navigation(onDeckShown: (Orientation?, keepScreenOn: Boolean) -> Unit, onDeckLeft: () -> Unit) {
+internal fun Navigation(onDeckShown: (DeckWindow) -> Unit, onDeckLeft: () -> Unit) {
     val controller = rememberNavController()
     val context = LocalContext.current
     val getApp = { context.openAppPage() }

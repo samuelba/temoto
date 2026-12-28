@@ -18,6 +18,7 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
     api(libs.javax.inject)
 
+    testImplementation(project(":core:testing"))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

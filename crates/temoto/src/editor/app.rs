@@ -7,24 +7,29 @@ use iced::advanced::widget::operation::focusable::count;
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::widget::operation;
 use iced::{Point, Size, Subscription, Task, Theme, window};
-use temoto_deck::{Area, ComponentId, Deck, IconSource, Kind, PageId, ProfileId};
+use temoto_deck::{ComponentId, Deck, IconSource, Kind, PageId, ProfileId};
 use temoto_system::apps::App as DesktopApp;
 use temoto_system::battery::Battery;
+use temoto_system::metrics::{Choices, Meter};
 use temoto_system::{battery, media};
 use temoto_ui::hsv::Hsv;
 use temoto_ui::{Palette, Scheme};
 use zbus::Connection;
 
 use super::devices::{self, Devices};
-use super::draft::{Draft, Edit, Field};
+use super::dialogs::AppFor;
+use super::draft::{Clip, Draft, Edit, Field};
+use super::keys::{self, Recorded};
 use super::pictures::{self, Drawn, Pictures};
+use super::steps::Slot;
 use super::updates::{self, Updates};
-use super::{board, service, source, style, transfer};
+use super::{backups, board, service, source, style, transfer};
 use crate::desktop::ipc::{Client, ClientError};
 use crate::desktop::window::Present;
 use crate::desktop::{activation, appearance, launch, portal};
 use crate::service::request::Status;
-use crate::storage::{Geometry, Storage};
+use crate::storage::{Backup, Geometry, Storage};
+use crate::templates::Template;
 
 pub const SEARCH: &str = "search";
 const TOAST_STAYS: Duration = Duration::from_secs(6);
@@ -60,14 +65,15 @@ pub struct Carry {
 #[derive(Debug, Clone)]
 pub enum Dialog {
     Devices(Devices),
-    Apps(Chooser),
-    Icons(Chooser),
+    Apps(AppFor, Chooser),
+    Icons(ComponentId, Chooser),
+    /// What a new page starts with.
+    Pages(Chooser),
 }
 
-/// A list to choose from, for one component.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A list to choose from.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Chooser {
-    pub of: ComponentId,
     pub search: String,
     /// The entry that the keys are at.
     pub at: usize,
@@ -103,8 +109,11 @@ pub enum Message {
     OpenColor(Option<(Field, Hsv)>),
     PickColor(Field, Hsv),
     ClearColor(Field),
-    ChooseApp(ComponentId),
+    ChooseApp(AppFor),
     ChooseIcon(ComponentId),
+    NewPage,
+    /// Nothing for an empty page.
+    PageChosen(Option<Template>),
     SearchDialog(String),
     AppChosen(String),
     IconChosen(IconSource),
@@ -115,12 +124,20 @@ pub enum Message {
     },
     Update(updates::Message),
     Transfer(transfer::Message),
+    Backups(backups::Message),
+    Try(ComponentId),
+    Tried(Result<(), String>),
+    /// Whether the next keys are for the shortcut there.
+    Record(Option<Slot>),
+    Recorded(Recorded),
+    AllowKeys,
     Devices(devices::Message),
     CloseDialog,
     AppsFound(Vec<DesktopApp>),
     Drawn(Drawn),
     PlayersFound(Vec<String>),
     BatteriesFound(Vec<Battery>),
+    SensorsFound(Choices),
     Scheme(Scheme),
     Key(Key, Modifiers),
     Nudge((i16, i16), bool),
@@ -147,14 +164,24 @@ pub struct App {
     pub pictures: Pictures,
     pub players: Vec<String>,
     pub batteries: Vec<Battery>,
+    /// The disks and fans to choose from.
+    pub sensors: Choices,
     pub tab: Tab,
     pub search: String,
     pub typed: Option<(Field, String)>,
     pub color: Option<(Field, Hsv)>,
-    pub drag: Option<(ComponentId, Area)>,
+    pub drag: Option<board::Dragged>,
     pub carry: Option<Carry>,
+    /// What was copied. It stays in here, as commands and texts may be private.
+    pub clip: Option<Clip>,
     pub dialog: Option<Dialog>,
     pub updates: Updates,
+    /// Earlier versions of the deck, the latest first.
+    pub backups: Vec<Backup>,
+    /// What runs because the user wants to see whether it works.
+    pub trying: Option<ComponentId>,
+    /// The shortcut that waits for its keys.
+    pub recording: Option<Slot>,
     pub toast: Option<Toast>,
     toasts: u32,
     /// Whether to get ready to pair as soon as the service answers.
@@ -181,14 +208,19 @@ impl App {
             pictures,
             players: Vec::new(),
             batteries: Vec::new(),
+            sensors: Choices::default(),
             tab: Tab::New,
             search: String::new(),
             typed: None,
             color: None,
             drag: None,
             carry: None,
+            clip: None,
             dialog: None,
             updates: Updates::new(),
+            backups: Vec::new(),
+            trying: None,
+            recording: None,
             toast: None,
             toasts: 0,
             wants_pairing,
@@ -200,12 +232,23 @@ impl App {
             pictures::find_apps().map(Message::AppsFound),
             Task::perform(players(), Message::PlayersFound),
             Task::perform(batteries(), Message::BatteriesFound),
+            Task::perform(sensors(), Message::SensorsFound),
         ]);
         (app, look)
     }
 
     pub fn theme(&self) -> Theme {
         self.theme.clone()
+    }
+
+    fn look_for_sensors(&self) -> Task<Message> {
+        let selected = self.draft.as_ref().and_then(Draft::selected);
+        match selected.map(|component| &component.kind) {
+            Some(Kind::System { metric, .. }) if metric.has_devices() => {
+                Task::perform(sensors(), Message::SensorsFound)
+            }
+            _ => Task::none(),
+        }
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -215,12 +258,16 @@ impl App {
             Subscription::run(appearance::changes).map(Message::Scheme),
             window::resize_events().map(|(id, size)| Message::Resized(id, size)),
             window::close_requests().map(Message::CloseRequested),
-            keyboard::listen().filter_map(|event| match event {
-                keyboard::Event::KeyPressed { key, modifiers, .. } => {
-                    Some(Message::Key(key, modifiers))
-                }
-                _ => None,
-            }),
+            if self.is_recording() {
+                keyboard::listen().filter_map(|event| keys::record(event).map(Message::Recorded))
+            } else {
+                keyboard::listen().filter_map(|event| match event {
+                    keyboard::Event::KeyPressed { key, modifiers, .. } => {
+                        Some(Message::Key(key, modifiers))
+                    }
+                    _ => None,
+                })
+            },
         ];
         if matches!(self.dialog, Some(Dialog::Devices(_))) {
             all.push(devices::plugged().map(Message::Devices));
@@ -238,13 +285,18 @@ impl App {
             Message::Done(result) => self.report(result),
             Message::Edit(edit) => {
                 self.typed = None;
+                self.recording = None;
                 self.edit(*edit)
             }
             Message::Undo => self.change_draft(Draft::undo),
             Message::Redo => self.change_draft(Draft::redo),
             Message::OpenProfile(id) => self.change_draft(|draft| draft.open_profile(id)),
             Message::OpenPage(id) => self.change_draft(|draft| draft.open_page(id)),
-            Message::Select(id) => self.change_draft(|draft| draft.select(id)),
+            Message::Select(id) => {
+                self.recording = None;
+                let shown = self.change_draft(|draft| draft.select(id));
+                Task::batch([shown, self.look_for_sensors()])
+            }
             Message::Board(touch) => self.touch_board(touch),
             Message::Carry(what, touch) => self.carry(what, touch),
             Message::OpenTab(tab) => {
@@ -279,6 +331,10 @@ impl App {
                 self.batteries = batteries;
                 Task::none()
             }
+            Message::SensorsFound(sensors) => {
+                self.sensors = sensors;
+                Task::none()
+            }
             Message::ToastExpired(number) => {
                 self.toast.take_if(|toast| toast.number == number);
                 Task::none()
@@ -289,8 +345,19 @@ impl App {
             }
             Message::Update(message) => self.update_itself(message),
             Message::Transfer(message) => self.transfer(message),
+            Message::Backups(message) => self.go_back(message),
+            Message::Try(id) => self.try_out(id),
+            Message::Tried(result) => self.tried(result),
+            Message::Record(slot) => {
+                self.recording = slot;
+                Task::none()
+            }
+            Message::Recorded(recorded) => self.recorded(recorded),
+            Message::AllowKeys => self.ask(|client| async move { client.allow_keys().await }),
             Message::ChooseApp(_)
             | Message::ChooseIcon(_)
+            | Message::NewPage
+            | Message::PageChosen(_)
             | Message::SearchDialog(_)
             | Message::AppChosen(_)
             | Message::IconChosen(_)
@@ -414,9 +481,15 @@ impl App {
                 } else {
                     Task::none()
                 };
-                Task::batch([new_status, self.draw_deck(), self.save(), open])
+                Task::batch([
+                    new_status,
+                    self.draw_deck(),
+                    self.save(),
+                    self.find_backups(),
+                    open,
+                ])
             }
-            service::Event::Status(status) => self.with_status(status),
+            service::Event::Status(status) => self.with_status(*status),
             service::Event::Gone(reason) => {
                 self.link = Link::Gone(reason);
                 self.status = Status::default();
@@ -429,7 +502,7 @@ impl App {
     }
 
     /// The deck, if the service does not have it yet.
-    fn unsaved(&self) -> Option<&Deck> {
+    pub fn unsaved(&self) -> Option<&Deck> {
         let deck = self.draft.as_ref()?.deck();
         (self.saved.as_ref() != Some(deck)).then_some(deck)
     }
@@ -461,7 +534,7 @@ impl App {
                 if std::mem::take(&mut self.may_discard) {
                     self.toast = None;
                 }
-                self.save()
+                Task::batch([self.save(), self.find_backups()])
             }
             Err(error) => self.warn(format!("Not saved: {error}")),
         }
@@ -527,6 +600,16 @@ impl App {
             Key::Character("y") if modifiers.command() => self.update(Message::Redo),
             Key::Character("f") if modifiers.command() => operation::focus(SEARCH),
             Key::Character("d") if modifiers.command() => self.with_selected(Edit::Duplicate),
+            Key::Character("c") if modifiers.command() => {
+                self.copy();
+                Task::none()
+            }
+            Key::Character("x") if modifiers.command() && !self.placed().is_empty() => {
+                self.copy();
+                self.with_placed(Edit::Cut)
+            }
+            Key::Character("v") if modifiers.command() => self.paste(),
+            Key::Character("a") if modifiers.command() => self.change_draft(Draft::select_page),
             Key::Named(Named::Delete | Named::Backspace) => self.with_placed(Edit::TakeOff),
             Key::Named(Named::Escape) => self.update(Message::Select(None)),
             Key::Named(Named::ArrowLeft) => nudge_unless_typing((-1, 0), modifiers.shift()),
@@ -582,6 +665,14 @@ async fn batteries() -> Vec<Battery> {
     found
         .await
         .inspect_err(|error: &zbus::Error| tracing::debug!(%error, "no batteries"))
+        .unwrap_or_default()
+}
+
+/// A disk may have been plugged in meanwhile.
+async fn sensors() -> Choices {
+    let found = tokio::task::spawn_blocking(|| Meter::default().choices()).await;
+    found
+        .inspect_err(|error| tracing::error!(%error, "cannot look for disks and fans"))
         .unwrap_or_default()
 }
 

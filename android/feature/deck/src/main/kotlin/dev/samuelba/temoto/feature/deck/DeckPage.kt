@@ -39,6 +39,7 @@ import dev.samuelba.temoto.feature.deck.tile.SliderTile
 import dev.samuelba.temoto.feature.deck.tile.StepTile
 import dev.samuelba.temoto.feature.deck.tile.StopwatchTile
 import dev.samuelba.temoto.feature.deck.tile.TileFace
+import dev.samuelba.temoto.feature.deck.tile.UnknownTile
 import dev.samuelba.temoto.feature.deck.tile.tileFace
 
 private val EDGE = 12.dp
@@ -125,7 +126,10 @@ private fun Component(
             MediaTile(face, media, media?.cover?.let(state.pictures::get), onGesture, online)
         }
         is Control.Page -> PageTile(face, control.page?.let { page -> { onGoTo(page) } }, modifier)
-        is Control.Button -> ActionTile(face, now as? ComponentState.Action, onTap, online)
+        is Control.Button -> {
+            val onHold = { onGesture(Gesture.Hold) }.takeIf { control.canHold }
+            ActionTile(face, now as? ComponentState.Action, onTap, onHold, online)
+        }
         is Control.Gauge ->
             GaugeTile(face, now as? ComponentState.Gauge, control.view, state.history[placed.id].orEmpty(), online)
         is Control.PhoneBattery -> {
@@ -134,6 +138,7 @@ private fun Component(
             }
             GaugeTile(face, battery, control.view, state.history[placed.id].orEmpty(), modifier)
         }
+        Control.Unknown -> UnknownTile(face, modifier)
         is Control.Clock -> ClockTile(face, control, modifier)
         is Control.Countdown -> CountdownTile(
             face,

@@ -1,11 +1,20 @@
 //! The window: the library on the left, the phone in the middle, and what is selected on the
 //! right.
 
+mod colors;
+mod command;
+mod goals;
+mod group;
 mod inspector;
+mod keys;
 mod library;
+mod measures;
 mod phone;
 pub mod pickers;
 mod settings;
+mod sound;
+mod steps;
+mod trying;
 
 use iced::widget::{Space, button, center, column, container, mouse_area, opaque, pin, row, text};
 use iced::widget::{Stack, stack};
@@ -65,7 +74,8 @@ impl App {
     fn editor<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
         let inspector = match draft.selected() {
             Some(component) => self.component_view(component),
-            None => self.settings_view(draft),
+            None if draft.selected_ids().is_empty() => self.settings_view(draft),
+            None => self.group_view(draft),
         };
         let panels = row![
             container(self.library_view(draft)).width(LIBRARY),
@@ -86,6 +96,7 @@ impl App {
         column![self.header(draft)]
             .push(self.news_view())
             .push(lost)
+            .push(self.lost_deck_view())
             .push(panels)
             .spacing(space::M)
             .into()
@@ -115,7 +126,7 @@ impl App {
                 "Page and profile",
                 palette,
                 false,
-                when(draft.selected().is_some(), Message::Select(None))
+                when(!draft.selected_ids().is_empty(), Message::Select(None))
             ),
             Space::new().width(Length::Fill),
             icon_button(
@@ -245,8 +256,9 @@ impl App {
                 let view = devices.view(&self.status, &self.updates, profiles, palette);
                 ("Phones", 620.0, view.map(Message::Devices))
             }
-            Dialog::Apps(chooser) => ("Choose an app", 520.0, self.apps_view(chooser)),
-            Dialog::Icons(chooser) => ("Choose an icon", 560.0, self.icons_view(chooser)),
+            Dialog::Apps(_, chooser) => ("Choose an app", 520.0, self.apps_view(chooser)),
+            Dialog::Icons(_, chooser) => ("Choose an icon", 560.0, self.icons_view(chooser)),
+            Dialog::Pages(chooser) => ("New page", 440.0, self.pages_view(chooser)),
         };
         let head = row![
             text(title).size(18).font(style::BOLD).width(Length::Fill),

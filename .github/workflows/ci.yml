@@ -81,7 +81,7 @@ jobs:
       - uses: ./.github/actions/setup-android
       - name: Test and lint
         working-directory: android
-        run: ./gradlew --console=plain testDebugUnitTest :app:lintDebug --continue
+        run: ./gradlew --console=plain testDebugUnitTest :core:model:test :core:domain:test :app:lintDebug --continue
       - name: Upload the reports
         if: failure()
         uses: actions/upload-artifact@v7

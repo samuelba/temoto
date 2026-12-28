@@ -15,8 +15,10 @@ import dev.samuelba.temoto.core.model.Page
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Placed
+import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
+import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.core.model.VolumeControl
 
 internal fun FromDesktop.Layout.toModel() = Layout(
@@ -58,9 +60,10 @@ private fun WireControl.toModel(): Control = when (this) {
     is WireControl.Countdown -> Control.Countdown(seconds)
     is WireControl.Stopwatch -> Control.Stopwatch(withMillis = millis)
     is WireControl.Page -> Control.Page(page?.let(::PageId))
-    is WireControl.Button -> Control.Button(mustConfirm = confirm)
+    is WireControl.Button -> Control.Button(mustConfirm = confirm, canHold = hold == true)
     is WireControl.Gauge -> Control.Gauge(view.toModel())
     is WireControl.PhoneBattery -> Control.PhoneBattery(view.toModel())
+    WireControl.Unknown -> Control.Unknown
 }
 
 private fun WireView.toModel() = when (this) {
@@ -69,12 +72,28 @@ private fun WireView.toModel() = when (this) {
     WireView.GRAPH -> GaugeView.GRAPH
 }
 
-internal fun WireState.toModel(): ComponentState = when (this) {
+/** [now] is when it was heard, in milliseconds since 1970. */
+internal fun WireState.toModel(now: Long): ComponentState = when (this) {
     is WireState.Audio -> ComponentState.Audio(level.coerceIn(0f, 1f), muted)
     is WireState.Media ->
-        ComponentState.Media(playing, title, artist, cover?.let(::PictureId), canPrevious, canNext)
+        ComponentState.Media(
+            playing,
+            title,
+            artist,
+            cover?.let(::PictureId),
+            canPrevious,
+            canNext,
+            progress?.takeIf { it.length > 0 }?.run { Progress(position, length, speed, canSeek, since = now) },
+        )
     is WireState.Gauge ->
-        ComponentState.Gauge(fill.coerceIn(0f, 1f), text, second?.coerceIn(0f, 1f), background?.let(Rgb::parse))
+        ComponentState.Gauge(
+            fill.coerceIn(0f, 1f),
+            text,
+            second?.coerceIn(0f, 1f),
+            background?.let(Rgb::parse),
+            pair = pair?.run { ValuePair(first, second, unit) } ?: second?.let { pairIn(text) },
+            full = full?.takeIf { it.isFinite() && it > 0 },
+        )
     is WireState.Action -> ComponentState.Action(
         when (status) {
             WireActionStatus.IDLE -> ActionStatus.IDLE
@@ -82,8 +101,16 @@ internal fun WireState.toModel(): ComponentState = when (this) {
             WireActionStatus.DONE -> ActionStatus.DONE
             WireActionStatus.FAILED -> ActionStatus.FAILED
         },
+        isOn = on,
+        text = text,
     )
-    WireState.Unavailable -> ComponentState.Unavailable
+    WireState.Unavailable, WireState.Unknown -> ComponentState.Unavailable
+}
+
+/** Desktops up to 0.3.1 only say "12.4 + 1.2 GB". */
+private fun pairIn(text: String): ValuePair? {
+    val (first, rest) = text.split(" + ").takeIf { it.size == 2 } ?: return null
+    return ValuePair(first, rest.substringBefore(' '), rest.substringAfter(' ', missingDelimiterValue = ""))
 }
 
 internal fun Gesture.toWire(): WireGesture = when (this) {
@@ -92,6 +119,7 @@ internal fun Gesture.toWire(): WireGesture = when (this) {
     Gesture.Previous -> WireGesture.Previous
     Gesture.PlayPause -> WireGesture.PlayPause
     Gesture.Next -> WireGesture.Next
+    Gesture.Hold -> WireGesture.Hold
 }
 
 internal fun WireRefusal.toModel() = when (this) {

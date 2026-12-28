@@ -1,247 +1,30 @@
 //! The whole service with a phone made up here: everything but the sound, the players and a
 //! real phone.
 
-use std::path::Path;
+mod desktop;
+mod following;
+#[path = "../../../temoto-system/tests/portal/mod.rs"]
+mod portal;
+mod steps;
+
 use std::time::Duration;
 
-use temoto::service::countdowns::Alert;
-use temoto::service::request::{Request, Status, Way};
-use temoto::service::running::{Parts, run};
-use temoto::service::updates::Updates;
-use temoto::service::websites::Websites;
-use temoto::storage::Storage;
+use desktop::{
+    Desktop, ICON, add, command, connect, connect_with, done, empty, layout, locked, pair, state,
+    tap, turned,
+};
+use portal::{Bus, Known, Portal};
+use temoto::service::request::{KeyAccess, Request, Way};
+use temoto::storage::{Storage, StoredDeck};
 use temoto_deck::{
-    Area, Component, ComponentId, Deck, Grid, Kind, Metric, MetricView, Orientation, PageId, Shell,
-    Style,
+    Component, ComponentId, Deck, Kind, Metric, MetricView, Modifier, OutputDevice, PageId, Shell,
+    Shortcut, StatusCommand, StatusShown,
 };
-use temoto_link::hub::{Config, Event, Hub};
-use temoto_link::identity::{Fingerprint, Identity};
-use temoto_link::phone::{Greeting, TestPhone};
-use temoto_protocol::{
-    ActionStatus, ComponentState, Control, Countdown, FromDesktop, FromPhone, Gesture, Layout,
-    Secret, State,
-};
-use temoto_system::audio::Audio;
-use temoto_system::favicon::FaviconError;
-use temoto_system::media::Media;
-use tokio::net::TcpStream;
-use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::JoinHandle;
+use temoto_link::hub::Event;
+use temoto_link::identity::Identity;
+use temoto_link::phone::Greeting;
+use temoto_protocol::{ActionStatus, Control, Countdown, FromPhone, Layout, State};
 use tokio::time::timeout;
-
-/// What the website at example.com shows for itself.
-const ICON: &[u8] = b"a picture";
-
-struct Desktop {
-    requests: mpsc::Sender<Request>,
-    status: watch::Receiver<Status>,
-    port: u16,
-    fingerprint: Fingerprint,
-    served: JoinHandle<()>,
-    /// Holds back what phones do while it is closed.
-    gate: watch::Sender<bool>,
-    /// Tells the service what no hub without a cable would.
-    events: mpsc::Sender<Event>,
-    alerts: mpsc::Receiver<Alert>,
-    locked: watch::Sender<bool>,
-}
-
-impl Desktop {
-    async fn start(folder: &Path, deck: Deck) -> Self {
-        let storage = Storage::at(folder);
-        let identity = storage.identity().unwrap();
-        let devices = storage.devices().unwrap();
-        let fingerprint = identity.fingerprint();
-        let (hub, mut heard) = Hub::start(Config {
-            identity,
-            name: "Test".into(),
-            app: "0".into(),
-            port: 0,
-            announce: false,
-            paired: devices.paired(),
-            usb: [].into(),
-        })
-        .await
-        .unwrap();
-        let port = hub.port();
-        let (gate, mut open) = watch::channel(true);
-        let (pass, events) = mpsc::channel(8);
-        let tell = pass.clone();
-        tokio::spawn(async move {
-            while let Some(event) = heard.recv().await {
-                let is_open = open.wait_for(|open| *open).await.is_ok();
-                if !is_open || pass.send(event).await.is_err() {
-                    return;
-                }
-            }
-        });
-        let (requests, asked) = mpsc::channel(8);
-        let (changes, status) = watch::channel(Status::default());
-        let (alert, alerts) = mpsc::channel(8);
-        let (locked, is_locked) = watch::channel(false);
-        let updates = Updates::start(storage.clone(), alert.clone(), || async { Ok(None) });
-        let websites = Websites::start(storage.website_icons(), |origin| async move {
-            (origin == "https://example.com")
-                .then(|| ICON.to_vec())
-                .ok_or(FaviconError::Missing)
-        });
-        let parts = Parts {
-            storage,
-            deck,
-            devices,
-            hub,
-            events,
-            audio: Audio::at(folder.join("no-sound")),
-            media: Media::at(format!("unix:path={}/no-bus", folder.display())),
-            locked: is_locked,
-            requests: asked,
-            changes,
-            alerts: alert,
-            updates,
-            websites,
-        };
-        let served = tokio::spawn(run(parts, std::future::pending()));
-        Self {
-            requests,
-            status,
-            port,
-            fingerprint,
-            served,
-            gate,
-            events: tell,
-            alerts,
-            locked,
-        }
-    }
-
-    async fn ask<T>(
-        &self,
-        request: impl FnOnce(oneshot::Sender<Result<T, String>>) -> Request,
-    ) -> Result<T, String> {
-        let (answer, answered) = oneshot::channel();
-        self.requests.send(request(answer)).await.unwrap();
-        answered.await.unwrap()
-    }
-
-    async fn until(&mut self, right: impl Fn(&Status) -> bool) {
-        timeout(
-            Duration::from_secs(5),
-            self.status.wait_for(|now| right(now)),
-        )
-        .await
-        .expect("in time")
-        .unwrap();
-    }
-
-    async fn quit(self) {
-        self.requests.send(Request::Quit).await.unwrap();
-        timeout(Duration::from_secs(5), self.served)
-            .await
-            .expect("in time")
-            .unwrap();
-    }
-}
-
-async fn connect(desktop: &Desktop, identity: &Identity) -> (TestPhone<TcpStream>, Greeting) {
-    let stream = TcpStream::connect(("127.0.0.1", desktop.port))
-        .await
-        .unwrap();
-    let mut phone = TestPhone::connect(stream, identity, Some(desktop.fingerprint))
-        .await
-        .unwrap();
-    let greeting = phone.greet().await.unwrap();
-    (phone, greeting)
-}
-
-async fn pair(desktop: &Desktop, identity: &Identity) -> TestPhone<TcpStream> {
-    let uri = desktop.ask(Request::OpenPairing).await.unwrap();
-    let secret = uri
-        .split(['?', '&'])
-        .find_map(|part| part.strip_prefix("secret="))
-        .unwrap();
-    let (mut phone, greeting) = connect(desktop, identity).await;
-    assert_eq!(greeting, Greeting::PairFirst);
-    let secret = Secret(secret.parse().unwrap());
-    phone.pair_with_secret(secret).await.unwrap();
-    phone
-}
-
-async fn hear(phone: &mut TestPhone<TcpStream>) -> FromDesktop {
-    loop {
-        let heard = timeout(Duration::from_secs(5), phone.hear())
-            .await
-            .expect("in time")
-            .unwrap();
-        if heard != FromDesktop::Alive {
-            return heard;
-        }
-    }
-}
-
-async fn layout(phone: &mut TestPhone<TcpStream>) -> Layout {
-    loop {
-        if let FromDesktop::Layout(layout) = hear(phone).await {
-            return layout;
-        }
-    }
-}
-
-async fn state(phone: &mut TestPhone<TcpStream>, id: ComponentId) -> State {
-    loop {
-        if let FromDesktop::States { states, .. } = hear(phone).await
-            && let Some(ComponentState { state, .. }) =
-                states.into_iter().find(|state| state.component == id.0)
-        {
-            return state;
-        }
-    }
-}
-
-async fn locked(phone: &mut TestPhone<TcpStream>) -> bool {
-    loop {
-        if let FromDesktop::States {
-            locked: Some(locked),
-            ..
-        } = hear(phone).await
-        {
-            return locked;
-        }
-    }
-}
-
-fn tap(id: ComponentId) -> FromPhone {
-    FromPhone::Touched {
-        component: id.0,
-        gesture: Gesture::Tap,
-    }
-}
-
-fn empty() -> Deck {
-    let grid = Grid::new(4, 6).unwrap();
-    Deck::new("Phone", grid, Orientation::Portrait).unwrap().0
-}
-
-fn add(deck: &Deck, kind: Kind, column: u8) -> (Deck, ComponentId) {
-    let (deck, id) = deck.add_component(kind, Style::default()).unwrap();
-    let profile = &deck.profiles[0];
-    let area = Area::new(column, 0, 1, 1);
-    let deck = deck
-        .place(profile.id, profile.pages[0].id, id, area)
-        .unwrap();
-    (deck, id)
-}
-
-fn command(script: String) -> Kind {
-    Kind::Command {
-        script,
-        confirm: false,
-        shell: Shell::Plain,
-    }
-}
-
-fn done(status: ActionStatus) -> State {
-    State::Action { status }
-}
 
 #[tokio::test]
 async fn a_phone_pairs_and_runs_what_the_desktop_says() {
@@ -384,10 +167,7 @@ async fn an_edited_deck_shows_at_once_and_is_kept() {
     let mut phone = pair(&desktop, &identity).await;
     assert!(layout(&mut phone).await.pages[0].components.is_empty());
 
-    let gauge = Kind::System {
-        metric: Metric::Memory,
-        view: MetricView::Bar,
-    };
+    let gauge = Kind::gauge(Metric::Memory, MetricView::Bar);
     let (deck, id) = add(&empty(), gauge, 0);
     let set = |deck: Deck| |answer| Request::SetDeck(Box::new(deck), answer);
     desktop.ask(set(deck.clone())).await.unwrap();
@@ -407,7 +187,20 @@ async fn an_edited_deck_shows_at_once_and_is_kept() {
     });
     assert!(desktop.ask(set(broken)).await.is_err());
     assert_eq!(desktop.ask(Request::Deck).await.unwrap(), deck);
-    assert_eq!(Storage::at(folder.path()).deck().unwrap(), Some(deck));
+    let kept = Storage::at(folder.path()).deck().unwrap();
+    assert_eq!(kept, StoredDeck::Read(deck));
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn a_lost_deck_is_told_until_there_is_another() {
+    let folder = tempfile::tempdir().unwrap();
+    let lost = Some("backups/unreadable-1.ron");
+    let mut desktop = Desktop::start_without(folder.path(), empty(), lost).await;
+    desktop.until(|now| now.deck_lost.as_deref() == lost).await;
+    let set = |answer| Request::SetDeck(Box::new(empty()), answer);
+    desktop.ask(set).await.unwrap();
+    desktop.until(|now| now.deck_lost.is_none()).await;
     desktop.quit().await;
 }
 
@@ -538,5 +331,188 @@ async fn a_website_gets_its_own_icon_when_it_is_there() {
     phone.say(&want).await.unwrap();
     assert_eq!(phone.picture().await.unwrap(), (after[0].blob, ICON.len()));
     desktop.until(|now| now.website_icons == 1).await;
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn a_press_on_the_computer_tells_why_it_failed() {
+    let folder = tempfile::tempdir().unwrap();
+    let proof = folder.path().join("proof");
+    let (deck, works) = add(&empty(), command(format!("touch {}", proof.display())), 0);
+    let (deck, fails) = add(&deck, command("echo 'no such lamp' >&2; exit 3".into()), 1);
+    let (deck, clock) = add(&deck, Kind::Stopwatch, 2);
+    let mut desktop = Desktop::start(folder.path(), deck.clone()).await;
+    let press = |id| move |answer| Request::Press(id, answer);
+    desktop.ask(press(works)).await.unwrap();
+    assert!(proof.exists());
+    let error = desktop.ask(press(fails)).await.unwrap_err();
+    assert!(error.ends_with("no such lamp"), "{error}");
+    desktop
+        .until(|now| now.failures.get(&fails) == Some(&error))
+        .await;
+    assert!(desktop.ask(press(clock)).await.is_err());
+    assert!(desktop.ask(press(ComponentId(999))).await.is_err());
+
+    desktop.locked.send(true).unwrap();
+    let error = desktop.ask(press(works)).await.unwrap_err();
+    assert!(error.contains("locked"), "{error}");
+    let fixed = Component {
+        kind: command("true".into()),
+        ..deck.component(fails).unwrap().clone()
+    };
+    let fixed = Box::new(deck.update_component(fixed).unwrap());
+    let set = |answer| Request::SetDeck(fixed, answer);
+    desktop.ask(set).await.unwrap();
+    desktop.until(|now| now.failures.is_empty()).await;
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn the_computer_turns_the_pages_of_phones_that_can() {
+    let folder = tempfile::tempdir().unwrap();
+    let deck = empty();
+    let (deck, media) = deck.add_page(deck.profiles[0].id, "Media").unwrap();
+    let desktop = Desktop::start(folder.path(), deck).await;
+    let turn = |page: &str, phone: Option<&str>| {
+        let (page, phone) = (page.to_owned(), phone.map(str::to_owned));
+        desktop.ask(|answer| Request::Turn {
+            page,
+            phone,
+            answer,
+        })
+    };
+    let error = turn("Media", None).await.unwrap_err();
+    assert_eq!(error, "no phone is connected");
+
+    let (identity, _) = Identity::generate().unwrap();
+    let mut old = pair(&desktop, &identity).await;
+    layout(&mut old).await;
+    let error = turn("Media", None).await.unwrap_err();
+    assert!(error.contains("too old"), "{error}");
+    drop(old);
+
+    let mut phone = connect_with(&desktop, &identity, &["turn"]).await.0;
+    layout(&mut phone).await;
+    turn("media", Some("test phone")).await.unwrap();
+    assert_eq!(turned(&mut phone).await, media);
+    assert!(turn("Media", Some("Tablet")).await.is_err());
+    let error = turn("Video", None).await.unwrap_err();
+    assert!(error.ends_with("a page called Video"), "{error}");
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn sound_that_cannot_change_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let device = Some(OutputDevice {
+        id: "gone".into(),
+        name: "Headset".into(),
+    });
+    let (deck, output) = add(&empty(), Kind::Output { device }, 0);
+    let (deck, level) = add(&deck, Kind::MicrophoneLevel, 1);
+    let desktop = Desktop::start(folder.path(), deck).await;
+    let press = |id| move |answer| Request::Press(id, answer);
+    let error = desktop.ask(press(output)).await.unwrap_err();
+    assert!(error.contains("not connected"), "{error}");
+    desktop.ask(press(level)).await.unwrap();
+    desktop.locked.send(true).unwrap();
+    let error = desktop.ask(press(level)).await.unwrap_err();
+    assert!(error.contains("locked"), "{error}");
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn keys_are_pressed_once_the_user_allowed_it() {
+    let bus = Bus::start();
+    let portal = Portal::start(&bus).await;
+    let folder = tempfile::tempdir().unwrap();
+    let shortcut = Shortcut::default().toggled(Modifier::Super);
+    let (deck, menu) = add(&empty(), Kind::Shortcut(shortcut), 0);
+    let text = Kind::Text {
+        text: "a".into(),
+        enter: true,
+    };
+    let (deck, text) = add(&deck, text, 1);
+    let press = |id| move |answer| Request::Press(id, answer);
+
+    let mut desktop = Desktop::start_on(&bus, folder.path(), deck.clone()).await;
+    desktop.until(|now| now.keys == KeyAccess::NotAllowed).await;
+    let error = desktop.ask(press(menu)).await.unwrap_err();
+    assert!(error.contains("allow"), "{error}");
+    assert_eq!(portal.known.lock().unwrap().asked, 0, "a press never asks");
+
+    portal.known.lock().unwrap().refuses = true;
+    desktop.ask(Request::AllowKeys).await.unwrap();
+    desktop.until(|now| now.keys == KeyAccess::NotAllowed).await;
+    portal.known.lock().unwrap().refuses = false;
+    desktop.ask(Request::AllowKeys).await.unwrap();
+    desktop.until(|now| now.keys == KeyAccess::Allowed).await;
+    desktop.ask(press(menu)).await.unwrap();
+    desktop.ask(press(text)).await.unwrap();
+    let typed = "+125 -125 +0x61 -0x61 +0xff0d -0xff0d";
+    assert_eq!(portal.keys(), typed);
+
+    desktop.locked.send(true).unwrap();
+    assert!(desktop.ask(press(text)).await.is_err());
+    assert_eq!(portal.keys(), typed, "not while the screen is locked");
+    desktop.quit().await;
+
+    let mut desktop = Desktop::start_on(&bus, folder.path(), deck).await;
+    desktop.until(|now| now.keys == KeyAccess::Allowed).await;
+    assert_eq!(portal.known.lock().unwrap().asked, 2, "not asked again");
+
+    let known = portal.quit().await;
+    let portal = Portal::start_with(
+        &bus,
+        Known {
+            keys: vec![],
+            ..known
+        },
+    )
+    .await;
+    desktop.until(|now| now.keys == KeyAccess::Allowed).await;
+    // Its old session is gone with the portal, so it opens another, at the latest the second time.
+    let first = desktop.ask(press(menu)).await;
+    if first.is_err() {
+        desktop.ask(press(menu)).await.unwrap();
+    }
+    assert_eq!(portal.keys(), "+125 -125");
+    assert_eq!(portal.known.lock().unwrap().asked, 2, "not asked again");
+
+    portal.close_session().await;
+    desktop.until(|now| now.keys == KeyAccess::NotAllowed).await;
+    desktop.quit().await;
+}
+
+#[tokio::test]
+async fn a_button_shows_what_it_switches() {
+    let folder = tempfile::tempdir().unwrap();
+    let lamp = folder.path().join("lamp");
+    let lamp = lamp.display();
+    let toggle = Kind::Command {
+        script: format!("test -e {lamp} && rm {lamp} || touch {lamp}"),
+        confirm: false,
+        shell: Shell::Plain,
+        status: Some(StatusCommand {
+            script: format!("test -e {lamp}"),
+            shows: StatusShown::OnOff,
+            every: 600,
+        }),
+    };
+    let (deck, id) = add(&empty(), toggle, 0);
+    let page = deck.profiles[0].pages[0].id;
+    let desktop = Desktop::start(folder.path(), deck).await;
+    let (identity, _) = Identity::generate().unwrap();
+    let mut phone = pair(&desktop, &identity).await;
+    let is_on = |state| match state {
+        State::Action { on, .. } => on,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(is_on(state(&mut phone, id).await), None, "nobody looks yet");
+    let shown = FromPhone::PageShown { page: page.0 };
+    phone.say(&shown).await.unwrap();
+    assert_eq!(is_on(state(&mut phone, id).await), Some(false));
+    phone.say(&tap(id)).await.unwrap();
+    while is_on(state(&mut phone, id).await) != Some(true) {}
     desktop.quit().await;
 }

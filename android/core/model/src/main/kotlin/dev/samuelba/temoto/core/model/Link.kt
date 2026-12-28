@@ -2,7 +2,7 @@ package dev.samuelba.temoto.core.model
 
 data class Address(val host: String, val port: Int)
 
-/** The desktop this phone trusts, known by its certificate's [fingerprint]. [version] is that of its Temoto. */
+/** A desktop this phone trusts, known by its certificate's [fingerprint]. [version] is that of its Temoto. */
 data class PairedDesktop(
     val fingerprint: String,
     val name: String,

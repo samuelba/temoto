@@ -2,20 +2,27 @@ package dev.samuelba.temoto.feature.deck
 
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
+import dev.samuelba.temoto.core.domain.Bell
 import dev.samuelba.temoto.core.domain.Clock
+import dev.samuelba.temoto.core.domain.Countdowns
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.CountdownEnd
+import dev.samuelba.temoto.core.model.CountdownEnds
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
+import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.core.testing.FakeAlarm
 import dev.samuelba.temoto.core.testing.FakeBatteryRepository
+import dev.samuelba.temoto.core.testing.FakeBell
 import dev.samuelba.temoto.core.testing.FakeDeckRepository
+import dev.samuelba.temoto.core.testing.FakeDesktopRepository
+import dev.samuelba.temoto.core.testing.FakePresence
 import dev.samuelba.temoto.core.testing.FakeSettingsRepository
 import dev.samuelba.temoto.core.testing.FakeTimerRepository
 import dev.samuelba.temoto.core.testing.MainDispatcherRule
@@ -45,11 +52,16 @@ class DeckViewModelTest {
     private val countdown = placed(3, Control.Countdown(seconds = 10))
     private val graph = placed(4, Control.Gauge(GaugeView.GRAPH))
     private val deck = FakeDeckRepository(layout(command, app, countdown, graph))
-    private val timers = FakeTimerRepository()
+    private val timers = FakeTimerRepository("ab")
     private val alarm = FakeAlarm()
+    private val bell = FakeBell()
+    private val presence = FakePresence()
+    private val desktops = FakeDesktopRepository(PairedDesktop("ab", "Workshop", emptyList()))
+    private val settings = FakeSettingsRepository(Settings())
 
     private fun TestScope.viewModel() = DeckViewModel(
-        deck, timers, alarm, Clock { currentTime }, FakeSettingsRepository(Settings()), FakeBatteryRepository(),
+        deck, timers, alarm, Clock { currentTime }, Countdowns(deck, timers), bell, presence, settings,
+        desktops, FakeBatteryRepository(),
     )
 
     private fun test(check: suspend TestScope.(DeckViewModel) -> Unit) = runTest(main.dispatcher) {
@@ -72,6 +84,13 @@ class DeckViewModelTest {
         assertEquals("turning the phone takes a moment", 1, deck.connections.value)
         advanceTimeBy(1_500)
         assertEquals(0, deck.connections.value)
+    }
+
+    @Test
+    fun `a long press is not asked about`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.Touched(command, Gesture.Hold))
+        assertNull(viewModel.state.value.confirming)
+        assertEquals(listOf(command.id to Gesture.Hold), deck.touches)
     }
 
     @Test
@@ -140,10 +159,48 @@ class DeckViewModelTest {
         viewModel.onEvent(DeckEvent.TimerToggled(countdown))
         advanceTimeBy(10_100)
         assertTrue(alarm.isRinging)
+        assertTrue(viewModel.state.value.isRinging)
         advanceTimeBy(60_000)
         assertFalse(alarm.isRinging)
+        assertFalse(viewModel.state.value.isRinging)
         viewModel.onEvent(DeckEvent.TimerReset(countdown))
         assertTrue(timers.runs.value.isEmpty())
+    }
+
+    @Test
+    fun `the bell rings while the app is not in front`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        val ends = mapOf(countdown.id to CountdownEnd(10_000, seconds = 10))
+        assertEquals(CountdownEnds("ab", ends), bell.planned)
+        presence.isInFront.value = false
+        bell.hushed.clear()
+        advanceTimeBy(15_000)
+        assertFalse("the bell does", alarm.isRinging)
+        presence.isInFront.value = true
+        runCurrent()
+        assertTrue("somebody came to look", alarm.isRinging)
+        assertEquals(listOf("ab"), bell.hushed)
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertEquals(CountdownEnds("ab", emptyMap()), bell.planned)
+    }
+
+    @Test
+    fun `asks once whether countdowns may ring`() = test { viewModel ->
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertFalse("they may already", viewModel.state.value.isAskingToRing)
+        bell.readiness = Bell.Readiness.LATE
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertTrue(viewModel.state.value.isAskingToRing)
+        viewModel.onEvent(DeckEvent.AskedToRing)
+        runCurrent()
+        viewModel.onEvent(DeckEvent.TimerToggled(countdown))
+        runCurrent()
+        assertFalse(viewModel.state.value.isAskingToRing)
+        assertTrue(settings.settings.value.wasAskedToRing)
     }
 
     @Test
@@ -237,18 +294,39 @@ class DeckViewModelTest {
 
     @Test
     fun `graphs go on when nothing changes, but not while the desktop is gone`() = test { viewModel ->
-        deck.states.value = mapOf(graph.id to ComponentState.Gauge(0.5f, "50 %", second = 0.1f))
+        deck.states.value = mapOf(graph.id to ComponentState.Gauge(0.5f, "50 %", second = 0.1f, full = 8f))
         viewModel.onEvent(DeckEvent.PageShown(PageId(1)))
         assertEquals(listOf(PageId(1)), deck.shown)
         val looking = backgroundScope.launch { viewModel.state.collect { } }
         advanceTimeBy(6_100)
-        assertEquals(List(3) { GraphPoint(0.5f, 0.1f) }, viewModel.state.value.history[graph.id])
+        assertEquals(List(3) { GraphPoint(0.5f, 0.1f, 8f) }, viewModel.state.value.history[graph.id])
         deck.status.value = LinkStatus.Connecting
         advanceTimeBy(6_000)
         assertEquals(3, viewModel.state.value.history[graph.id]?.size)
         deck.status.value = LinkStatus.Connected(Way.USB)
         advanceTimeBy(400_000)
         assertEquals(60, viewModel.state.value.history[graph.id]?.size)
+        looking.cancel()
+    }
+
+    @Test
+    fun `nothing of one computer stays when another is shown`() = test { viewModel ->
+        desktops.desktops.value += PairedDesktop("cd", "Attic", emptyList())
+        deck.states.value = mapOf(graph.id to ComponentState.Gauge(0.5f, "50 %"))
+        viewModel.onEvent(DeckEvent.PageShown(PageId(1)))
+        val looking = backgroundScope.launch { viewModel.state.collect { } }
+        advanceTimeBy(4_100)
+        viewModel.onEvent(DeckEvent.Touched(command, Gesture.Tap))
+        assertEquals(command, viewModel.state.value.confirming)
+        viewModel.onEvent(DeckEvent.DesktopsAsked)
+        assertTrue(viewModel.state.value.isChoosingDesktop)
+        viewModel.onEvent(DeckEvent.DesktopChosen("cd"))
+        runCurrent()
+        val now = viewModel.state.value
+        assertEquals("cd", now.desktop)
+        assertFalse(now.isChoosingDesktop)
+        assertNull(now.confirming)
+        assertTrue(now.history.isEmpty())
         looking.cancel()
     }
 }

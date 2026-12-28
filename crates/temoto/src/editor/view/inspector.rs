@@ -1,20 +1,20 @@
 //! The properties of the selected component.
 
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
-use iced::{Alignment, Color, Element, Font, Length};
+use iced::{Alignment, Element, Font, Length};
 use temoto_deck::{
-    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, MetricView, PageId, Rgb, Shell, Style,
-    TemperatureUnit, VolumeControl, Website,
+    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, Rgb, Style, TemperatureUnit, VolumeControl,
 };
-use temoto_ui::color_picker::color_picker;
 use temoto_ui::hsv::Hsv;
 use temoto_ui::icon::Icon;
-use temoto_ui::widget::{ghost, pill, secondary_button, small_icon_button};
-use temoto_ui::{radius, readable_on, space};
+use temoto_ui::widget::{ghost, pill, small_icon_button};
+use temoto_ui::{readable_on, space};
 
+use super::keys::{NO_PASSWORDS, PUT_TOGETHER};
 use crate::editor::app::{App, Message};
-use crate::editor::draft::{Draft, Edit, Field};
+use crate::editor::draft::{Edit, Field};
 use crate::editor::editing::{color_in, degrees_in};
+use crate::editor::steps::Slot;
 use crate::editor::tile::{color, duration, phone_palette};
 use crate::editor::{catalog, style};
 
@@ -23,28 +23,6 @@ const VOLUME_CONTROLS: [(VolumeControl, &str); 4] = [
     (VolumeControl::Mute, "Mute"),
     (VolumeControl::Down, "Down"),
     (VolumeControl::Up, "Up"),
-];
-const VIEWS: [(MetricView, &str); 3] = [
-    (MetricView::Value, "Number"),
-    (MetricView::Bar, "Bar"),
-    (MetricView::Graph, "Graph"),
-];
-const SHELLS: [(Shell, &str, &str); 3] = [
-    (
-        Shell::Plain,
-        "Plain",
-        "Runs in sh, which does not read your .bashrc.",
-    ),
-    (
-        Shell::Own,
-        "Your shell",
-        "Runs in your own shell with its settings, such as aliases from .bashrc.",
-    ),
-    (
-        Shell::Terminal,
-        "Terminal",
-        "Opens a terminal with your own shell, which stays open until you press Enter.",
-    ),
 ];
 const TIMES: [(u32, &str); 5] = [
     (60, "1"),
@@ -63,29 +41,11 @@ const HOT: Rgb = Rgb([0xb9, 0x1c, 0x1c]);
 /// How much warmer the next background begins, in tenths of a degree Celsius.
 const WARMER: i16 = 150;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct MetricChoice(Metric, String);
-
-impl std::fmt::Display for MetricChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.1)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PageChoice(PageId, String);
-
-impl std::fmt::Display for PageChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.1)
-    }
-}
-
 pub fn change(component: Component, field: Option<Field>) -> Message {
     Message::Edit(Box::new(Edit::Change(component, field)))
 }
 
-fn with_kind(component: &Component, kind: Kind) -> Component {
+pub(super) fn with_kind(component: &Component, kind: Kind) -> Component {
     Component {
         kind,
         ..component.clone()
@@ -130,6 +90,8 @@ impl App {
         let content = Column::new()
             .push(head)
             .push(self.kind_view(component))
+            .push(self.trying_view(component))
+            .push(self.hold_view(component))
             .push(self.label_view(component))
             .push(catalog::has_icon(&component.kind).then(|| self.icon_view(component)))
             .push(self.colors_view(component))
@@ -141,6 +103,7 @@ impl App {
 
     fn kind_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {
         let palette = self.palette;
+        let slot = Slot::from(component.id);
         let set = move |kind| change(with_kind(component, kind), None);
         Some(match &component.kind {
             Kind::Volume(control) => {
@@ -149,7 +112,9 @@ impl App {
                 });
                 style::field("Control", Row::from_iter(pills), palette).into()
             }
-            Kind::Microphone => return None,
+            Kind::Microphone | Kind::MicrophoneLevel => return None,
+            Kind::AppVolume { app } => self.app_volume_view(component, app),
+            Kind::Output { device } => self.output_view(component, device.as_ref()),
             Kind::Stopwatch | Kind::PreciseStopwatch => {
                 let is_precise = component.kind == Kind::PreciseStopwatch;
                 style::switch("Show milliseconds", is_precise, palette, move |precise| {
@@ -160,7 +125,10 @@ impl App {
                     })
                 })
             }
-            Kind::Page { page } => self.page_view(component, *page),
+            Kind::Page { page } => {
+                let list = self.page_view(component, slot, *page);
+                style::field("Goes to", list, palette).into()
+            }
             Kind::Media { player } => self.player_view(component, player.as_ref()),
             Kind::Clock { seconds, date } => {
                 let (seconds, date) = (*seconds, *date);
@@ -180,112 +148,38 @@ impl App {
                 notify,
                 sound,
             } => self.countdown_view(component, *seconds, *notify, *sound),
-            Kind::App { id } => {
-                let name = match id.as_str() {
-                    "" => "Choose an app…".to_owned(),
-                    id => self.pictures.app_name(id).unwrap_or_else(|| id.to_owned()),
-                };
-                let choose = secondary_button(name, palette, Message::ChooseApp(component.id));
-                style::field("Starts", choose, palette).into()
+            Kind::App { id } => style::field("Starts", self.app_view(slot, id), palette).into(),
+            Kind::Command { .. } => self.command_view(component)?,
+            Kind::Website { url } => {
+                let hint = "Opens in this computer's browser, with https:// unless you type \
+                            http://.";
+                style::field("Address", self.website_view(component, slot, url), palette)
+                    .push(style::note(hint, palette))
+                    .into()
             }
-            Kind::Command {
-                script,
-                confirm,
-                shell,
-            } => self.command_view(component, script, *confirm, *shell),
-            Kind::Website { url } => self.website_view(component, url),
-            Kind::System { metric, view } => self.metric_view(component, metric, *view),
+            Kind::Shortcut(shortcut) => {
+                let keys = self.shortcut_view(component, slot, shortcut);
+                style::field("Presses", keys, palette)
+                    .push(style::note(PUT_TOGETHER, palette))
+                    .push(self.key_access_view())
+                    .spacing(space::S)
+                    .into()
+            }
+            Kind::Text { text, enter } => {
+                let typed = self.text_view(component, slot, text, *enter);
+                style::field("Types", typed, palette)
+                    .push(style::note(NO_PASSWORDS, palette))
+                    .push(self.key_access_view())
+                    .spacing(space::S)
+                    .into()
+            }
+            Kind::Sequence { .. } => self.sequence_view(component),
+            Kind::System {
+                metric,
+                view,
+                options,
+            } => self.metric_view(component, metric, *view, options),
         })
-    }
-
-    fn command_view<'a>(
-        &'a self,
-        component: &'a Component,
-        script: &'a str,
-        confirm: bool,
-        shell: Shell,
-    ) -> Element<'a, Message> {
-        let palette = self.palette;
-        let kind = move |script: String, confirm, shell| {
-            let kind = Kind::Command {
-                script,
-                confirm,
-                shell,
-            };
-            with_kind(component, kind)
-        };
-        let field = Field::Script(component.id);
-        let command = style::input("notify-send Hello", script, false, palette, move |script| {
-            change(kind(script, confirm, shell), Some(field))
-        })
-        .font(Font::MONOSPACE);
-        let pills = SHELLS.map(|(each, name, _)| {
-            let choose = change(kind(script.to_owned(), confirm, each), None);
-            pill(name, each == shell, palette, choose)
-        });
-        let hint = SHELLS.iter().find(|(each, ..)| *each == shell);
-        let ask = style::switch("Ask before running it", confirm, palette, move |confirm| {
-            change(kind(script.to_owned(), confirm, shell), None)
-        });
-        column![
-            style::field("Command", command, palette),
-            style::field("Runs in", Row::from_iter(pills), palette)
-                .push(hint.map(|(.., hint)| style::note(*hint, palette))),
-            ask,
-        ]
-        .spacing(space::M)
-        .into()
-    }
-
-    fn website_view<'a>(&'a self, component: &'a Component, url: &'a str) -> Element<'a, Message> {
-        let palette = self.palette;
-        let is_wrong = !url.is_empty() && Website::read(url).is_none();
-        let input = style::input("example.com", url, is_wrong, palette, |url| {
-            let kind = Kind::Website { url };
-            change(
-                with_kind(component, kind),
-                Some(Field::Website(component.id)),
-            )
-        });
-        let hint = "Opens in this computer's browser, with https:// unless you type http://.";
-        style::field("Address", input, palette)
-            .push(style::note(hint, palette))
-            .into()
-    }
-
-    fn page_view<'a>(
-        &'a self,
-        component: &'a Component,
-        chosen: Option<PageId>,
-    ) -> Element<'a, Message> {
-        let pages: Vec<PageChoice> = self
-            .draft
-            .iter()
-            .flat_map(|draft| {
-                let profile = draft.profile();
-                let pages = profile.pages.iter();
-                pages.filter_map(|page| Some(PageChoice(page.id, profile.page_name(page.id)?)))
-            })
-            .collect();
-        let is_elsewhere = chosen.is_some_and(|chosen| {
-            let deck = self.draft.as_ref().map(Draft::deck);
-            let mut profiles = deck.iter().flat_map(|deck| &deck.profiles);
-            pages.iter().all(|page| page.0 != chosen)
-                && profiles.any(|profile| profile.page(chosen).is_some())
-        });
-        let chosen = pages.iter().find(|page| Some(page.0) == chosen).cloned();
-        let list = style::choice(pages, chosen, "Choose a page", self.palette, |page| {
-            let page = Some(page.0);
-            change(with_kind(component, Kind::Page { page }), None)
-        });
-        let note = is_elsewhere.then(|| {
-            let text = "It goes to a page of another profile. Make a new button for this one.";
-            style::note(text, self.palette)
-        });
-        column![style::field("Goes to", list, self.palette)]
-            .push(note)
-            .spacing(space::S)
-            .into()
     }
 
     fn player_view<'a>(
@@ -372,75 +266,6 @@ impl App {
         ]
         .spacing(space::S)
         .into()
-    }
-
-    fn metric_view<'a>(
-        &'a self,
-        component: &'a Component,
-        metric: &Metric,
-        view: MetricView,
-    ) -> Element<'a, Message> {
-        let palette = self.palette;
-        let choices = self.metrics(metric);
-        let chosen = choices.iter().find(|choice| choice.0 == *metric).cloned();
-        let list = style::choice(choices, chosen, "", palette, move |choice| {
-            let kind = Kind::System {
-                metric: choice.0,
-                view,
-            };
-            change(with_kind(component, kind), None)
-        });
-        let pills = VIEWS.map(|(each, name)| {
-            let kind = Kind::System {
-                metric: metric.clone(),
-                view: each,
-            };
-            pill(
-                name,
-                each == view,
-                palette,
-                change(with_kind(component, kind), None),
-            )
-        });
-        column![
-            style::field("Measures", list, palette),
-            style::field("Shown as", Row::from_iter(pills), palette),
-        ]
-        .spacing(space::M)
-        .into()
-    }
-
-    /// Everything that can be measured, with the connected devices by name.
-    fn metrics(&self, chosen: &Metric) -> Vec<MetricChoice> {
-        let usual = [
-            Metric::Cpu,
-            Metric::CpuTemperature,
-            Metric::Memory,
-            Metric::Swap,
-            Metric::MemoryAndSwap,
-            Metric::Gpu,
-            Metric::GpuMemory,
-            Metric::GpuTemperature,
-            Metric::Battery,
-            Metric::PhoneBattery,
-        ];
-        let named = |metric: Metric| {
-            let name = catalog::metric_name(&metric).to_owned();
-            MetricChoice(metric, name)
-        };
-        let devices = self
-            .batteries
-            .iter()
-            .filter(|battery| !battery.is_own)
-            .map(|battery| {
-                let name = format!("{} battery", battery.name);
-                MetricChoice(Metric::DeviceBattery(battery.id.clone()), name)
-            });
-        let mut all: Vec<MetricChoice> = usual.into_iter().map(named).chain(devices).collect();
-        if !all.iter().any(|choice| choice.0 == *chosen) {
-            all.push(named(chosen.clone()));
-        }
-        all
     }
 
     fn label_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {
@@ -561,89 +386,6 @@ impl App {
         .into()
     }
 
-    /// A color that opens a picker below it.
-    pub(super) fn color_view<'a>(
-        &'a self,
-        name: &'a str,
-        field: Field,
-        chosen: Option<Rgb>,
-        usual: Color,
-    ) -> Element<'a, Message> {
-        let palette = self.palette;
-        let open = self
-            .color
-            .filter(|(open, _)| *open == field)
-            .map(|(_, hsv)| hsv);
-        let shown = chosen.map_or(usual, color);
-        let [red, green, blue, _] = shown.into_rgba8();
-        let start = Hsv::from_rgb([red, green, blue]);
-        let placeholder = Rgb([red, green, blue]).to_string();
-        let toggle = Message::OpenColor(open.is_none().then_some((field, start)));
-        let swatch = container("").width(22).height(22).style(style::boxed(
-            shown,
-            palette.muted.scale_alpha(0.6),
-            6.0,
-        ));
-        let state = chosen.map_or_else(|| "As the theme".to_owned(), |color| color.to_string());
-        let line = button(
-            row![
-                swatch,
-                text(name).size(style::TEXT).width(Length::Fill),
-                style::note(state, palette),
-            ]
-            .spacing(space::M)
-            .align_y(Alignment::Center),
-        )
-        .padding([space::XS + 2.0, space::XS])
-        .on_press(toggle)
-        .style(ghost(palette, None));
-        let picker = open.map(|hsv| {
-            let typed = self.typed_in(field).map(str::to_owned);
-            let shown = typed
-                .clone()
-                .or_else(|| chosen.map(|color| color.to_string()))
-                .unwrap_or_default();
-            let is_wrong = typed.is_some_and(|text| color_in(&text).is_none());
-            let hex = style::input(&placeholder, &shown, is_wrong, palette, move |text| {
-                Message::Typed(field, text)
-            })
-            .font(Font::MONOSPACE);
-            let reset = style::action(
-                Icon::Reset,
-                "As the theme",
-                palette.text,
-                palette,
-                chosen.map(|_| Message::ClearColor(field)),
-            );
-            self.picker_view(field, hsv, row![hex, reset])
-        });
-        column![line].push(picker).spacing(space::XS).into()
-    }
-
-    /// The picker of an open color, above the color as text.
-    fn picker_view<'a>(
-        &self,
-        field: Field,
-        hsv: Hsv,
-        typed: Row<'a, Message>,
-    ) -> Element<'a, Message> {
-        let palette = self.palette;
-        container(
-            column![
-                color_picker(hsv, palette, move |hsv| Message::PickColor(field, hsv)),
-                typed.spacing(space::S).align_y(Alignment::Center),
-            ]
-            .spacing(space::S),
-        )
-        .padding(space::S)
-        .style(style::boxed(
-            palette.surface[1],
-            palette.border,
-            radius::CONTROL,
-        ))
-        .into()
-    }
-
     /// The backgrounds of a component that measures a temperature.
     fn heat_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {
         let Kind::System {
@@ -663,7 +405,7 @@ impl App {
         let steps = heat
             .iter()
             .enumerate()
-            .map(|(index, heat)| self.step_view(component, index, *heat, unit));
+            .map(|(index, heat)| self.heat_step_view(component, index, *heat, unit));
         let add = (heat.len() < MAX_HEAT).then(|| {
             let style = Style {
                 heat: heat.iter().copied().chain([next_heat(heat)]).collect(),
@@ -685,7 +427,7 @@ impl App {
     }
 
     /// A background and the temperature it begins at, which opens a picker below it.
-    fn step_view<'a>(
+    fn heat_step_view<'a>(
         &'a self,
         component: &'a Component,
         index: usize,
@@ -771,7 +513,7 @@ impl App {
                 "Take off this page (Del)",
                 palette.text,
                 palette,
-                edit(Edit::TakeOff(id)),
+                edit(Edit::TakeOff(vec![id])),
             )
         } else {
             style::action(
@@ -789,14 +531,14 @@ impl App {
                 "Duplicate (Ctrl+D)",
                 palette.text,
                 palette,
-                edit(Edit::Duplicate(id))
+                edit(Edit::Duplicate(vec![id]))
             ),
             style::action(
                 Icon::Delete,
                 "Delete everywhere",
                 palette.danger,
                 palette,
-                edit(Edit::Delete(id))
+                edit(Edit::Delete(vec![id]))
             ),
         ]
         .into()

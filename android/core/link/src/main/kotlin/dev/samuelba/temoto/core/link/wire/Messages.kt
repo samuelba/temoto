@@ -1,8 +1,11 @@
 package dev.samuelba.temoto.core.link.wire
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.modules.SerializersModule
 
 /** The desktop's side of these is in `crates/temoto-protocol/src/message.rs`; both are tested against `protocol/fixtures`. */
 internal const val PROTOCOL_VERSION = 2
@@ -11,18 +14,28 @@ internal val WireJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
     explicitNulls = false
+    serializersModule = SerializersModule {
+        polymorphicDefaultDeserializer(FromDesktop::class) { FromDesktop.Unknown.serializer() }
+        polymorphicDefaultDeserializer(WireControl::class) { WireControl.Unknown.serializer() }
+        polymorphicDefaultDeserializer(WireState::class) { WireState.Unknown.serializer() }
+    }
 }
+
+/** What this app can do beyond the first version of the protocol. A newer desktop asks for no more than that. */
+internal val KNOWS = setOf("hold", "on", "text", "turn")
 
 @Serializable
 internal sealed interface FromPhone {
     @Serializable
     @SerialName("hello")
+    @OptIn(ExperimentalSerializationApi::class)
     data class Hello(
         val version: Int,
         val app: String,
         val device: String,
         val width: Int,
         val height: Int,
+        @EncodeDefault(EncodeDefault.Mode.NEVER) val knows: Set<String> = emptySet(),
     ) : FromPhone
 
     /** Answers [FromDesktop.PairFirst] with what the QR code said. */
@@ -91,6 +104,10 @@ internal sealed interface WireGesture {
     @Serializable
     @SerialName("next")
     data object Next : WireGesture
+
+    @Serializable
+    @SerialName("hold")
+    data object Hold : WireGesture
 }
 
 @Serializable
@@ -125,11 +142,20 @@ internal sealed interface FromDesktop {
     /** [locked] is whether the computer's screen is locked, if that is new. */
     @Serializable
     @SerialName("states")
-    data class States(val states: List<WireComponentState>, val locked: Boolean? = null) : FromDesktop
+    data class States(
+        val states: List<WireComponentState>,
+        val locked: Boolean? = null,
+        /** A page to turn to, once. */
+        val page: Long? = null,
+    ) : FromDesktop
 
     @Serializable
     @SerialName("alive")
     data object Alive : FromDesktop
+
+    /** Something only a newer desktop says. */
+    @Serializable
+    data object Unknown : FromDesktop
 }
 
 @Serializable
@@ -200,7 +226,7 @@ internal sealed interface WireControl {
 
     @Serializable
     @SerialName("button")
-    data class Button(val confirm: Boolean) : WireControl
+    data class Button(val confirm: Boolean, val hold: Boolean? = null) : WireControl
 
     @Serializable
     @SerialName("gauge")
@@ -209,6 +235,10 @@ internal sealed interface WireControl {
     @Serializable
     @SerialName("phone_battery")
     data class PhoneBattery(val view: WireView) : WireControl
+
+    /** Something only a newer app can draw. */
+    @Serializable
+    data object Unknown : WireControl
 }
 
 @Serializable
@@ -244,6 +274,7 @@ internal sealed interface WireState {
         val cover: String? = null,
         @SerialName("can_previous") val canPrevious: Boolean,
         @SerialName("can_next") val canNext: Boolean,
+        val progress: WireProgress? = null,
     ) : WireState
 
     @Serializable
@@ -252,16 +283,26 @@ internal sealed interface WireState {
         val fill: Float,
         val text: String,
         val second: Float? = null,
+        val full: Float? = null,
+        val pair: WirePair? = null,
         val background: String? = null,
     ) : WireState
 
     @Serializable
     @SerialName("action")
-    data class Action(val status: WireActionStatus) : WireState
+    data class Action(
+        val status: WireActionStatus,
+        val on: Boolean? = null,
+        val text: String? = null,
+    ) : WireState
 
     @Serializable
     @SerialName("unavailable")
     data object Unavailable : WireState
+
+    /** Something only a newer app can show. */
+    @Serializable
+    data object Unknown : WireState
 }
 
 @Serializable
@@ -271,3 +312,15 @@ internal enum class WireActionStatus {
     @SerialName("done") DONE,
     @SerialName("failed") FAILED,
 }
+
+@Serializable
+internal data class WirePair(val first: String, val second: String, val unit: String = "")
+
+/** Both times are in milliseconds. */
+@Serializable
+internal data class WireProgress(
+    val position: Long,
+    val length: Long,
+    val speed: Float,
+    @SerialName("can_seek") val canSeek: Boolean,
+)

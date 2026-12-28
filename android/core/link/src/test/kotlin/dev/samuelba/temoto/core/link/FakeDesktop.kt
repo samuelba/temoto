@@ -44,6 +44,13 @@ internal fun TemporaryFolder.identity(name: String): KeyStore {
 internal fun KeyStore.fingerprint() = (getCertificate("own") as X509Certificate).fingerprint()
 
 internal class TestCard(private val identity: KeyStore) : PhoneCard {
+    var isForgotten = false
+        private set
+
+    override fun forget() {
+        isForgotten = true
+    }
+
     override fun identity() = identity
     override fun fingerprint() = identity.fingerprint()
     override fun hello() = FromPhone.Hello(PROTOCOL_VERSION, "0", "Test", 400, 800)

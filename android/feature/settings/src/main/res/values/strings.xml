@@ -6,10 +6,12 @@
     <string name="settings_get_app">Get Temoto %1$s</string>
     <string name="settings_get_app_hint">Your computer has it already. This phone has %1$s.</string>
     <string name="settings_computer">Computer</string>
+    <string name="settings_computers">Computers</string>
     <string name="settings_not_paired">Not paired</string>
     <string name="settings_pair">Pair a computer</string>
     <string name="settings_pair_other">Pair another computer</string>
     <string name="settings_forget">Forget this computer</string>
+    <string name="settings_forget_named">Forget %1$s</string>
     <string name="settings_forget_question">Forget %1$s?</string>
     <string name="settings_forget_hint">This phone then has to be paired again. Your pages stay on the computer.</string>
     <string name="settings_forget_confirm">Forget</string>
@@ -18,8 +20,19 @@
     <string name="settings_haptics">Vibrate on touch</string>
     <string name="settings_screen">Keep the screen on</string>
     <string name="settings_screen_hint">While the deck is shown</string>
+    <string name="settings_dim">Dim the screen</string>
+    <string name="settings_dim_hint">When nobody touches it. A touch then only wakes it.</string>
+    <string name="settings_dim_minutes">%1$d min</string>
+    <string name="settings_dim_never">Never</string>
+    <string name="settings_clock">Then only show a clock</string>
+    <string name="settings_clock_hint">On a black screen. It moves every minute, so that nothing burns in.</string>
+    <string name="settings_wake">Wake up when the computer turns the page</string>
+    <string name="settings_wake_hint">Such as to the page of the app you use</string>
     <string name="settings_sound">Sound when a countdown ends</string>
-    <string name="settings_sound_hint">Only while Temoto is open</string>
+    <string name="settings_ring">Ring while Temoto is closed</string>
+    <string name="settings_ring_hint">Countdowns only ring while it is open, until you allow notifications.</string>
+    <string name="settings_ring_exact">Ring on time while Temoto is closed</string>
+    <string name="settings_ring_exact_hint">Countdowns may ring some minutes late, until you allow alarms.</string>
     <string name="settings_edit_hint">Pages and components are arranged in Temoto on your computer.</string>
     <string name="settings_version">Temoto %1$s</string>
 </resources>

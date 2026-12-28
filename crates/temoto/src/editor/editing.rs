@@ -1,13 +1,13 @@
 //! What the user does to the deck: dragging, carrying, typing and picking colors.
 
 use iced::Task;
-use temoto_deck::{Area, Component, ComponentId, Heat, Kind, Rgb, Style, Theme};
+use temoto_deck::{Area, Component, ComponentId, Heat, Kind, Placement, Rgb, Style, Theme};
 use temoto_ui::hsv::Hsv;
 
 use super::app::{App, Carried, Carry, Dialog, Message};
-use super::board::{self, Target};
+use super::board::{self, Dragged, Target};
 use super::draft::{Draft, Edit, Field, Note};
-use super::geometry::{Sides, moved, stretched};
+use super::geometry::{Room, Sides, moved, stretched};
 use super::source;
 use super::tile::parse_duration;
 
@@ -24,9 +24,13 @@ impl App {
                 Task::none()
             }
             Ok(Some(Note::Lost(text) | Note::Imported(text))) => self.toast(text, false, true),
-            Ok(Some(Note::PageFull)) => {
-                let text = "This page is full. The new component is under “Yours”.";
-                self.toast(text.to_owned(), false, false)
+            Ok(Some(Note::PageFull(count))) => {
+                let what = match count {
+                    1 => "The new component is".to_owned(),
+                    count => format!("{count} new components are"),
+                };
+                let text = format!("This page is full. {what} under “Yours”.");
+                self.toast(text, false, false)
             }
             Err(error) => self.warn(format!("That does not work: {error}.")),
         };
@@ -46,38 +50,64 @@ impl App {
         Task::batch([self.draw_deck(), self.save()])
     }
 
-    pub fn with_selected(&mut self, edit: impl FnOnce(ComponentId) -> Edit) -> Task<Message> {
-        let selected = self.draft.as_ref().and_then(Draft::selected);
-        match selected.map(|component| component.id) {
-            Some(id) => self.edit(edit(id)),
+    pub fn with_selected(&mut self, edit: impl FnOnce(Vec<ComponentId>) -> Edit) -> Task<Message> {
+        let selected = self.draft.as_ref().map(Draft::selected_ids);
+        let ids: Vec<_> = selected.into_iter().flatten().copied().collect();
+        if ids.is_empty() {
+            return Task::none();
+        }
+        self.edit(edit(ids))
+    }
+
+    /// Only for what is selected and on the page.
+    pub fn with_placed(&mut self, edit: impl FnOnce(Vec<ComponentId>) -> Edit) -> Task<Message> {
+        let placed = self.placed();
+        if placed.is_empty() {
+            return Task::none();
+        }
+        let ids = placed.iter().map(|placement| placement.component);
+        self.edit(edit(ids.collect()))
+    }
+
+    /// Keeps what is selected to paste it. Without a selection, what was copied before stays.
+    pub fn copy(&mut self) {
+        let copied = self.draft.as_ref().and_then(Draft::copied);
+        self.clip = copied.or_else(|| self.clip.take());
+    }
+
+    pub fn paste(&mut self) -> Task<Message> {
+        match self.clip.clone() {
+            Some(clip) => self.edit(Edit::Paste(clip)),
             None => Task::none(),
         }
     }
 
-    /// Only for a selected component that is on the page.
-    pub fn with_placed(&mut self, edit: impl FnOnce(ComponentId) -> Edit) -> Task<Message> {
-        match self.placed() {
-            Some((id, _)) => self.edit(edit(id)),
-            None => Task::none(),
-        }
-    }
-
-    /// The selected component and where it is on the page.
-    pub fn placed(&self) -> Option<(ComponentId, Area)> {
-        let draft = self.draft.as_ref()?;
-        let id = draft.selected()?.id;
-        let placements = &draft.page().placements;
-        let placement = placements
-            .iter()
-            .find(|placement| placement.component == id)?;
-        Some((id, placement.area))
+    /// What is selected and on the page.
+    pub fn placed(&self) -> Vec<Placement> {
+        let Some(draft) = &self.draft else {
+            return Vec::new();
+        };
+        let placements = draft.page().placements.iter().copied();
+        placements
+            .filter(|placement| draft.selected_ids().contains(&placement.component))
+            .collect()
     }
 
     pub fn nudge(&mut self, by: (i16, i16), resizes: bool) -> Task<Message> {
-        let (Some((id, area)), Some(draft)) = (self.placed(), &self.draft) else {
+        let Some(draft) = &self.draft else {
             return Task::none();
         };
         let grid = draft.profile().grid;
+        let placed = self.placed();
+        let (id, area) = match placed.as_slice() {
+            [] => return Task::none(),
+            [one] => (one.component, one.area),
+            _ if resizes => return Task::none(),
+            several => {
+                let room = Room::of(grid, several.iter().map(|placement| placement.area));
+                return self.edit(Edit::Shift(room.clamp(by)));
+            }
+        };
         let to = if resizes {
             let sides = Sides {
                 right: true,
@@ -94,18 +124,20 @@ impl App {
     pub fn touch_board(&mut self, touch: board::Touch) -> Task<Message> {
         match touch {
             board::Touch::Selected(id) => {
-                let selected = self.draft.as_ref().and_then(Draft::selected);
-                if selected.map(|component| component.id) == id {
+                let is_same = |draft: &Draft| draft.selected_ids().iter().copied().eq(id);
+                if self.draft.as_ref().is_some_and(is_same) {
                     return Task::none();
                 }
                 self.change_draft(|draft| draft.select(id))
             }
-            board::Touch::Dragged(id, area) => {
-                self.drag = Some((id, area));
+            board::Touch::Toggled(id) => self.change_draft(|draft| draft.toggle(id)),
+            board::Touch::Dragged(dragged) => {
+                self.drag = Some(dragged);
                 Task::none()
             }
             board::Touch::Released => match self.drag.take() {
-                Some((id, area)) => self.edit(Edit::Arrange(id, area)),
+                Some(Dragged::One(id, area)) => self.edit(Edit::Arrange(id, area)),
+                Some(Dragged::All(by)) => self.edit(Edit::Shift(by)),
                 None => Task::none(),
             },
             board::Touch::Canceled => {
@@ -172,7 +204,7 @@ impl App {
                 self.color = None;
                 match id {
                     Some(id) if needs_app => {
-                        Task::batch([added, self.update(Message::ChooseApp(id))])
+                        Task::batch([added, self.update(Message::ChooseApp(id.into()))])
                     }
                     _ => added,
                 }
@@ -195,6 +227,23 @@ impl App {
             let placements = &draft.page().placements;
             placements.iter().any(|placement| placement.component == id)
         })
+    }
+
+    /// Where what is dragged would go, and whether it can.
+    pub fn drag_targets(&self, dragged: Dragged, fits: bool) -> Vec<Target> {
+        let areas = match dragged {
+            Dragged::One(_, area) => vec![area],
+            Dragged::All(by) => {
+                let placed = self.placed().into_iter();
+                placed
+                    .filter_map(|placement| placement.area.shifted(by))
+                    .collect()
+            }
+        };
+        areas
+            .into_iter()
+            .map(|area| Target { area, fits })
+            .collect()
     }
 
     /// Where the carried component would go.
@@ -221,6 +270,8 @@ impl App {
     pub fn typed(&mut self, field: Field, text: String) -> Task<Message> {
         let edit = match field {
             Field::Seconds(_) => self.timed(field, &text),
+            // Only counts once the user says so.
+            Field::StatusScript(_) => None,
             Field::HeatFrom(_, index) => self.heated_from(field, index, &text),
             _ => {
                 let color = color_in(&text);
@@ -300,16 +351,24 @@ impl App {
             };
             return Some(Edit::SetTheme(theme, typing));
         }
+        if let Field::Backgrounds | Field::Foregrounds = field {
+            let painted = draft.selection().map(|component| {
+                let style = component.style.clone();
+                let style = match field {
+                    Field::Backgrounds => with_background(style, color),
+                    _ => with_foreground(style, color),
+                };
+                Component {
+                    style,
+                    ..component.clone()
+                }
+            });
+            return Some(Edit::ChangeAll(painted.collect(), typing));
+        }
         let component = draft.selected()?.clone();
         let style = match field {
-            Field::Background(_) => Style {
-                background: color,
-                ..component.style
-            },
-            Field::Foreground(_) => Style {
-                foreground: color,
-                ..component.style
-            },
+            Field::Background(_) => with_background(component.style, color),
+            Field::Foreground(_) => with_foreground(component.style, color),
             Field::Heat(_, index) => with_heat(&component.style, index, |heat| {
                 color.map(|background| Heat { background, ..heat })
             })?,
@@ -321,9 +380,23 @@ impl App {
     /// Draws the icons that an open list of apps needs.
     pub fn draw_dialog(&mut self) -> Task<Message> {
         match self.dialog {
-            Some(Dialog::Apps(_)) => self.pictures.draw_apps().map(Message::Drawn),
+            Some(Dialog::Apps(..)) => self.pictures.draw_apps().map(Message::Drawn),
             _ => Task::none(),
         }
+    }
+}
+
+fn with_background(style: Style, background: Option<Rgb>) -> Style {
+    Style {
+        background,
+        ..style
+    }
+}
+
+fn with_foreground(style: Style, foreground: Option<Rgb>) -> Style {
+    Style {
+        foreground,
+        ..style
     }
 }
 

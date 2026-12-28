@@ -7,6 +7,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import dev.samuelba.temoto.core.domain.Bell.Readiness
+import dev.samuelba.temoto.core.model.ClockAfter
+import dev.samuelba.temoto.core.model.DimAfter
+import dev.samuelba.temoto.core.model.PairedDesktop
+import dev.samuelba.temoto.core.model.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -27,10 +33,15 @@ class SettingsScreenshotTest {
 
     private val events = mutableListOf<SettingsEvent>()
     private var gets = 0
+    private var asks = 0
 
-    private fun shoot(name: String, desktop: String? = "Workshop", version: String? = "0.1.0") {
-        val state = SettingsUiState(desktop = desktop, desktopVersion = version)
-        compose.setContent { SettingsScreen(state, "0.1.0", events::add, {}, {}, { gets++ }) }
+    private fun shoot(name: String, desktop: String? = "Workshop", version: String? = "0.1.0", settings: Settings = Settings(), readiness: Readiness = Readiness.READY) {
+        val paired = desktop?.let { PairedDesktop("ab", it, emptyList(), version) }
+        show(name, SettingsUiState(settings, listOfNotNull(paired), paired, readiness = readiness))
+    }
+
+    private fun show(name: String, state: SettingsUiState) {
+        compose.setContent { SettingsScreen(state, "0.1.0", events::add, {}, {}, { gets++ }, { asks++ }) }
         val directory = File("build/screenshots").apply { mkdirs() }
         val picture = compose.onRoot().captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -55,4 +66,52 @@ class SettingsScreenshotTest {
     @Test
     @Config(qualifiers = "w800dp-h1280dp-notnight-hdpi")
     fun `light tablet`() = shoot("settings_light_tablet", desktop = null)
+
+    @Test
+    fun `the time until it dims is chosen`() {
+        shoot("settings_dim")
+        compose.onNodeWithText("15 min").performClick()
+        assertEquals(listOf(SettingsEvent.DimAfterChanged(DimAfter.FIFTEEN_MINUTES)), events)
+    }
+
+    @Test
+    fun `the time until only a clock is left is chosen`() {
+        shoot("settings_clock")
+        compose.onNodeWithText("60 min").performClick()
+        compose.onNodeWithText("Wake up when the computer turns the page").performScrollTo().performClick()
+        val changed = listOf(SettingsEvent.ClockAfterChanged(ClockAfter.ONE_HOUR), SettingsEvent.WakeOnTurnChanged(false))
+        assertEquals(changed, events)
+    }
+
+    @Test
+    fun `what never dims shows no clock either`() {
+        shoot("settings_never_dim", settings = Settings(dimAfter = DimAfter.NEVER))
+        compose.onNodeWithText("60 min").assertDoesNotExist()
+    }
+
+    @Test
+    fun `switches between computers`() {
+        val desktops = listOf(PairedDesktop("ab", "Workshop", emptyList()), PairedDesktop("cd", "Attic", emptyList()))
+        show("settings_computers", SettingsUiState(desktops = desktops, desktop = desktops.last()))
+        compose.onNodeWithText("Forget Attic").assertExists()
+        compose.onNodeWithText("Workshop").performClick()
+        assertEquals(listOf(SettingsEvent.DesktopChosen("ab")), events)
+    }
+
+    @Test
+    fun `says what countdowns need to ring`() {
+        shoot("settings_late", readiness = Readiness.LATE)
+        compose.onNodeWithText("Ring on time while Temoto is closed").performScrollTo().performClick()
+        assertEquals(1, asks)
+    }
+
+    @Test
+    fun `nothing dims if the phone turns off its screen`() {
+        shoot("settings_screen_off", settings = Settings(keepScreenOn = false))
+        compose.onNodeWithText("15 min").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    fun `fits a small phone`() = shoot("settings_small")
 }

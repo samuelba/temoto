@@ -36,8 +36,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,7 +59,9 @@ import dev.samuelba.temoto.core.designsystem.AskForNetwork
 import dev.samuelba.temoto.core.designsystem.LocalFeel
 import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.TemotoTheme
+import dev.samuelba.temoto.core.designsystem.rememberAskToRing
 import dev.samuelba.temoto.core.designsystem.rememberFeel
+import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.Orientation
@@ -63,26 +70,35 @@ import dev.samuelba.temoto.core.model.Placed
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
 import dev.samuelba.temoto.core.model.Way
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 import dev.samuelba.temoto.core.designsystem.R as Design
 
 private val BAR = 40.dp
 
-/** [onShown] hears which way the desktop wants the deck to be held, and whether the screen stays on. */
+/** What the deck asks of the window that it is in. */
+data class DeckWindow(
+    /** Which way the desktop wants the deck to be held. */
+    val orientation: Orientation? = null,
+    val keepScreenOn: Boolean = false,
+    val isDim: Boolean = false,
+)
+
 @Composable
 fun DeckRoute(
     onPair: () -> Unit,
     onGetApp: () -> Unit,
     onSettings: () -> Unit,
-    onShown: (Orientation?, keepScreenOn: Boolean) -> Unit,
+    onShown: (DeckWindow) -> Unit,
     viewModel: DeckViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val feel = rememberFeel(state.settings.haptics)
-    LaunchedEffect(state.layout?.orientation, state.settings.keepScreenOn) {
-        onShown(state.layout?.orientation, state.settings.keepScreenOn && state.layout != null)
-    }
+    var isDim by remember { mutableStateOf(false) }
+    val window = DeckWindow(state.layout?.orientation, state.settings.keepScreenOn && state.layout != null, isDim)
+    LaunchedEffect(window) { onShown(window) }
     LaunchedEffect(feel) {
         viewModel.effects.collect { effect ->
             when (effect) {
@@ -93,7 +109,7 @@ fun DeckRoute(
     // The cable needs no permission, so there is a moment for it to be found first.
     if (state.status == LinkStatus.Connecting) AskForNetwork(after = 4.seconds)
     CompositionLocalProvider(LocalFeel provides feel) {
-        DeckScreen(state, viewModel::onEvent, onPair, onGetApp, onSettings)
+        DeckScreen(state, viewModel::onEvent, onPair, onGetApp, onSettings, viewModel.turns) { isDim = it }
     }
 }
 
@@ -104,16 +120,36 @@ internal fun DeckScreen(
     onPair: () -> Unit,
     onGetApp: () -> Unit,
     onSettings: () -> Unit,
+    turns: Flow<PageId> = emptyFlow(),
+    onDimmed: (Boolean) -> Unit = {},
 ) {
     val layout = state.layout
     if (layout == null || state.status == LinkStatus.NotPaired) {
-        TemotoTheme { NoDeck(state.status, onPair, onGetApp, onSettings) }
+        LaunchedEffect(Unit) { onDimmed(false) }
+        val onDesktops = { onEvent(DeckEvent.DesktopsAsked) }.takeIf { state.desktops.size > 1 }
+        TemotoTheme {
+            NoDeck(state.status, onPair, onGetApp, onSettings, onDesktops)
+            if (state.isChoosingDesktop) DesktopDialog(state.desktops, state.desktop, onEvent)
+        }
         return
     }
     TemotoTheme(isLight = layout.isLight, accent = layout.accent?.toColor()) {
-        Deck(state, layout, onEvent, onPair, onGetApp, onSettings)
+        val dimAfter = if (state.settings.keepScreenOn) state.settings.dimAfter else DimAfter.NEVER
+        val isNeeded = state.isRinging || state.confirming != null || state.timed != null || state.isAskingToRing ||
+            state.isChoosingDesktop
+        var wakes by remember { mutableIntStateOf(0) }
+        val wakeOnTurn by rememberUpdatedState(state.settings.wakeOnTurn)
+        Dimming(dimAfter, state.settings.clockAfter, isNeeded, wakes, onDimmed) {
+            key(layout.desktop) {
+                Deck(state, layout, turns, { if (wakeOnTurn) wakes++ }, onEvent, onPair, onGetApp, onSettings)
+            }
+        }
         state.confirming?.let { ConfirmDialog(it, onEvent) }
         state.timed?.let { key(it.control) { TimeDialog(it, onEvent) } }
+        // Out here, because the answer comes after the dialog is gone.
+        val askToRing = rememberAskToRing()
+        if (state.isAskingToRing) RingDialog(askToRing, onEvent)
+        if (state.isChoosingDesktop) DesktopDialog(state.desktops, state.desktop, onEvent)
     }
 }
 
@@ -123,6 +159,8 @@ internal fun Rgb.toColor() = Color(0xFF000000 or value.toLong())
 private fun Deck(
     state: DeckUiState,
     layout: Layout,
+    turns: Flow<PageId>,
+    onTurned: () -> Unit,
     onEvent: (DeckEvent) -> Unit,
     onPair: () -> Unit,
     onGetApp: () -> Unit,
@@ -135,12 +173,15 @@ private fun Deck(
     val goTo = { page: PageId ->
         val index = pages.indexOfFirst { it.id == page }
         if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
+        index >= 0
     }
     LaunchedEffect(pager) {
         snapshotFlow { pages.getOrNull(pager.settledPage)?.id }
             .collect { page -> if (page != null) report(DeckEvent.PageShown(page)) }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.background).safeDrawingPadding()) {
+    LaunchedEffect(turns) { turns.collect { if (goTo(it)) onTurned() } }
+    val onDesktops = { onEvent(DeckEvent.DesktopsAsked) }.takeIf { state.desktops.size > 1 }
+    BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.background).safeDrawingPadding().wandering()) {
         val isWide = maxWidth > maxHeight
         val content = @Composable { modifier: Modifier ->
             HorizontalPager(pager, modifier, key = { layout.pages.getOrNull(it)?.id?.value ?: it }) { index ->
@@ -155,7 +196,7 @@ private fun Deck(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    StatusIcon(state.status)
+                    StatusIcon(state.status, onDesktops)
                     Column(Modifier.pageNumber(pager), Arrangement.spacedBy(8.dp)) { Dots(pager) }
                     SettingsButton(onSettings)
                 }
@@ -168,7 +209,7 @@ private fun Deck(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StatusIcon(state.status)
+                    StatusIcon(state.status, onDesktops)
                     Row(Modifier.pageNumber(pager), Arrangement.spacedBy(8.dp)) { Dots(pager) }
                     SettingsButton(onSettings)
                 }
@@ -205,15 +246,22 @@ private fun Dots(pager: PagerState) {
     }
 }
 
+/** With several computers it switches between them. */
 @Composable
-private fun StatusIcon(status: LinkStatus) {
+private fun StatusIcon(status: LinkStatus, onDesktops: (() -> Unit)?) {
     val (icon, text) = when ((status as? LinkStatus.Connected)?.way) {
         Way.USB -> Design.drawable.ic_usb to R.string.deck_over_usb
         Way.NETWORK -> Design.drawable.ic_wifi to R.string.deck_over_network
         null -> Design.drawable.ic_unplug to R.string.deck_not_connected
     }
-    Box(Modifier.size(BAR), Alignment.Center) {
+    val content = @Composable {
         Icon(painterResource(icon), stringResource(text), Modifier.size(16.dp), LocalPalette.current.muted)
+    }
+    if (onDesktops == null) {
+        Box(Modifier.size(BAR), Alignment.Center) { content() }
+    } else {
+        val switch = stringResource(R.string.deck_switch)
+        IconButton(onDesktops, Modifier.size(BAR).semantics { onClick(switch, null) }, content = content)
     }
 }
 
@@ -261,7 +309,13 @@ private fun StatusPill(status: LinkStatus, onPair: () -> Unit, onGetApp: () -> U
 }
 
 @Composable
-private fun NoDeck(status: LinkStatus, onPair: () -> Unit, onGetApp: () -> Unit, onSettings: () -> Unit) {
+private fun NoDeck(
+    status: LinkStatus,
+    onPair: () -> Unit,
+    onGetApp: () -> Unit,
+    onSettings: () -> Unit,
+    onDesktops: (() -> Unit)?,
+) {
     val palette = LocalPalette.current
     val isNotPaired = status == LinkStatus.NotPaired
     Box(Modifier.fillMaxSize().background(palette.background).safeDrawingPadding()) {
@@ -302,6 +356,7 @@ private fun NoDeck(status: LinkStatus, onPair: () -> Unit, onGetApp: () -> Unit,
             if (status.isOtherVersion()) {
                 Button(onGetApp, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.deck_get_app)) }
             }
+            if (onDesktops != null) TextButton(onDesktops) { Text(stringResource(R.string.deck_switch)) }
         }
         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { SettingsButton(onSettings) }
     }
@@ -338,5 +393,22 @@ private fun ConfirmDialog(button: Placed, onEvent: (DeckEvent) -> Unit) {
         title = {
             Text(if (label == null) stringResource(R.string.deck_confirm) else stringResource(R.string.deck_confirm_named, label))
         },
+    )
+}
+
+@Composable
+private fun RingDialog(ask: () -> Unit, onEvent: (DeckEvent) -> Unit) {
+    val answer = { onEvent(DeckEvent.AskedToRing) }
+    AlertDialog(
+        onDismissRequest = answer,
+        confirmButton = {
+            TextButton({
+                ask()
+                answer()
+            }) { Text(stringResource(R.string.deck_ring_allow)) }
+        },
+        dismissButton = { TextButton(answer) { Text(stringResource(R.string.deck_ring_not_now)) } },
+        title = { Text(stringResource(R.string.deck_ring)) },
+        text = { Text(stringResource(R.string.deck_ring_hint)) },
     )
 }

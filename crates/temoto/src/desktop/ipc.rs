@@ -3,7 +3,7 @@
 use futures_util::{Stream, StreamExt as _, future, stream};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use temoto_deck::{Deck, ProfileId};
+use temoto_deck::{ComponentId, Deck, ProfileId};
 use temoto_link::identity::Fingerprint;
 use temoto_update::Version;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -66,6 +66,23 @@ impl Service {
             .await
     }
 
+    /// Does what a tap on the phone would, and returns when it is done.
+    async fn press(&self, component: u32) -> fdo::Result<()> {
+        self.ask(|answer| Request::Press(ComponentId(component), answer))
+            .await
+    }
+
+    /// Turns the phone with this name to a page, or every connected one if the name is empty.
+    async fn turn(&self, page: String, phone: String) -> fdo::Result<()> {
+        let phone = Some(phone).filter(|phone| !phone.is_empty());
+        self.ask(|answer| Request::Turn {
+            page,
+            phone,
+            answer,
+        })
+        .await
+    }
+
     async fn status(&self) -> fdo::Result<String> {
         json(&self.ask(Request::Status).await?)
     }
@@ -102,6 +119,11 @@ impl Service {
     /// Returns the version of a newer release, or nothing.
     async fn look_for_update(&self) -> fdo::Result<String> {
         json(&self.ask(Request::LookForUpdate).await?)
+    }
+
+    /// Returns once the user answered the desktop.
+    async fn allow_keys(&self) -> fdo::Result<()> {
+        self.ask(Request::AllowKeys).await
     }
 
     async fn skip_update(&self, version: &str) -> fdo::Result<()> {
@@ -153,6 +175,8 @@ pub async fn announce(bus: Connection, mut changes: watch::Receiver<Status>) -> 
 trait Running {
     fn deck(&self) -> zbus::Result<String>;
     fn set_deck(&self, deck: &str) -> zbus::Result<()>;
+    fn press(&self, component: u32) -> zbus::Result<()>;
+    fn turn(&self, page: &str, phone: &str) -> zbus::Result<()>;
     fn status(&self) -> zbus::Result<String>;
     fn open_pairing(&self) -> zbus::Result<String>;
     fn close_pairing(&self) -> zbus::Result<()>;
@@ -161,6 +185,7 @@ trait Running {
     fn set_profile(&self, fingerprint: &str, profile: u32) -> zbus::Result<()>;
     fn use_usb(&self, serial: &str, name: &str, on: bool) -> zbus::Result<()>;
     fn look_for_update(&self) -> zbus::Result<String>;
+    fn allow_keys(&self) -> zbus::Result<()>;
     fn skip_update(&self, version: &str) -> zbus::Result<()>;
     fn look_daily(&self, on: bool) -> zbus::Result<()>;
     fn quit(&self) -> zbus::Result<()>;
@@ -214,6 +239,14 @@ impl Client {
         Ok(self.0.set_deck(&serde_json::to_string(deck)?).await?)
     }
 
+    pub async fn press(&self, component: ComponentId) -> Result<(), ClientError> {
+        Ok(self.0.press(component.0).await?)
+    }
+
+    pub async fn turn(&self, page: &str, phone: Option<&str>) -> Result<(), ClientError> {
+        Ok(self.0.turn(page, phone.unwrap_or_default()).await?)
+    }
+
     pub async fn status(&self) -> Result<Status, ClientError> {
         value(&self.0.status().await?)
     }
@@ -248,6 +281,10 @@ impl Client {
 
     pub async fn look_for_update(&self) -> Result<Option<Version>, ClientError> {
         value(&self.0.look_for_update().await?)
+    }
+
+    pub async fn allow_keys(&self) -> Result<(), ClientError> {
+        Ok(self.0.allow_keys().await?)
     }
 
     pub async fn skip_update(&self, version: &Version) -> Result<(), ClientError> {

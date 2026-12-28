@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use serde_json::Value;
 use temoto_protocol::{
     ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Face, FromDesktop, FromPhone,
-    Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Placed,
-    Refusal, Secret, State, VERSION, View, VolumeControl,
+    Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Pair,
+    Placed, Progress, Refusal, Secret, State, VERSION, View, VolumeControl,
 };
 
 fn from_phone() -> Vec<FromPhone> {
@@ -19,6 +19,7 @@ fn from_phone() -> Vec<FromPhone> {
             device: "Pixel 6".into(),
             width: 411,
             height: 914,
+            knows: ["on".to_owned()].into(),
         },
         FromPhone::PairWithSecret {
             secret: Secret(Hex([1; 16])),
@@ -35,6 +36,7 @@ fn from_phone() -> Vec<FromPhone> {
         touched(2, Gesture::Previous),
         touched(2, Gesture::PlayPause),
         touched(2, Gesture::Next),
+        touched(3, Gesture::Hold),
         FromPhone::WantBlobs {
             ids: [Hex([0xab; 16])].into(),
         },
@@ -58,7 +60,11 @@ fn from_phone() -> Vec<FromPhone> {
 }
 
 fn states() -> Vec<State> {
-    let action = |status| State::Action { status };
+    let action = |status| State::Action {
+        status,
+        on: None,
+        text: None,
+    };
     vec![
         State::Audio {
             level: 0.25.into(),
@@ -71,6 +77,12 @@ fn states() -> Vec<State> {
             cover: Some(Hex([0xcd; 16])),
             can_previous: false,
             can_next: true,
+            progress: Some(Progress {
+                position: 61_500,
+                length: 245_000,
+                speed: 1.5,
+                can_seek: true,
+            }),
         },
         State::Media {
             playing: false,
@@ -79,29 +91,50 @@ fn states() -> Vec<State> {
             cover: None,
             can_previous: false,
             can_next: false,
+            progress: None,
         },
         State::Gauge {
             fill: 0.5.into(),
             text: "61 °C".into(),
             second: None,
+            full: None,
+            pair: None,
             background: None,
         },
         State::Gauge {
             fill: 0.5.into(),
-            text: "15.5 + 1.0 GB".into(),
+            text: "15.5 | 1.0 GB".into(),
             second: Some(0.25.into()),
+            full: Some(1.5e9),
+            pair: Some(Pair {
+                first: "15.5".into(),
+                second: "1.0".into(),
+                unit: "GB".into(),
+            }),
             background: None,
         },
         State::Gauge {
             fill: 0.75.into(),
             text: "190 °F".into(),
             second: None,
+            full: None,
+            pair: None,
             background: Some("#b91c1c".into()),
         },
         action(ActionStatus::Idle),
         action(ActionStatus::Running),
         action(ActionStatus::Done),
         action(ActionStatus::Failed),
+        State::Action {
+            status: ActionStatus::Idle,
+            on: Some(true),
+            text: None,
+        },
+        State::Action {
+            status: ActionStatus::Idle,
+            on: None,
+            text: Some("21 °C".into()),
+        },
         State::Unavailable,
     ]
 }
@@ -131,7 +164,14 @@ fn controls() -> Vec<Control> {
         Control::Stopwatch { millis: true },
         Control::Page { page: Some(101) },
         Control::Page { page: None },
-        Control::Button { confirm: true },
+        Control::Button {
+            confirm: true,
+            hold: false,
+        },
+        Control::Button {
+            confirm: false,
+            hold: true,
+        },
         Control::Gauge { view: View::Value },
         Control::Gauge { view: View::Bar },
         Control::Gauge { view: View::Graph },
@@ -207,10 +247,17 @@ fn from_desktop() -> Vec<FromDesktop> {
                 .map(|(component, state)| ComponentState { component, state })
                 .collect(),
             locked: None,
+            page: None,
         },
         FromDesktop::States {
             states: vec![],
             locked: Some(true),
+            page: None,
+        },
+        FromDesktop::States {
+            states: Vec::new(),
+            locked: None,
+            page: Some(2),
         },
         FromDesktop::Alive,
     ]
@@ -251,7 +298,22 @@ fn what_the_desktop_says_matches_the_fixtures() {
 fn fields_a_newer_side_adds_are_ignored() {
     let alive = FromDesktop::from_json(br#"{"type":"alive","later":true}"#).unwrap();
     assert_eq!(alive, FromDesktop::Alive);
-    assert!(FromPhone::from_json(br#"{"type":"run","script":"reboot"}"#).is_err());
+}
+
+#[test]
+fn what_only_a_newer_phone_says_means_nothing() {
+    let run = FromPhone::from_json(br#"{"type":"run","script":"reboot"}"#).unwrap();
+    assert_eq!(run, FromPhone::Unknown);
+    let swiped = br#"{"type":"touched","component":1,"gesture":{"type":"swiped","by":2}}"#;
+    let gesture = Gesture::Unknown;
+    assert_eq!(
+        FromPhone::from_json(swiped).unwrap(),
+        FromPhone::Touched {
+            component: 1,
+            gesture
+        }
+    );
+    assert!(FromPhone::from_json(br#"{"type":"touched"}"#).is_err());
 }
 
 #[test]
@@ -266,6 +328,8 @@ fn odd_numbers_never_break_a_message() {
             fill: value.into(),
             text: String::new(),
             second: None,
+            full: None,
+            pair: None,
             background: None,
         };
         let json = serde_json::to_value(&state).unwrap();

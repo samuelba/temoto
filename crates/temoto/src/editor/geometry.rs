@@ -170,6 +170,39 @@ pub fn moved(grid: Grid, area: Area, (columns, rows): (i16, i16)) -> Area {
     }
 }
 
+/// How far some areas can move together until one of them is at the edge of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    columns: (i16, i16),
+    rows: (i16, i16),
+}
+
+impl Room {
+    pub fn of(grid: Grid, areas: impl IntoIterator<Item = Area>) -> Self {
+        let within = |(low, high): (i16, i16), start: u8, length: u8, count: u8| {
+            let start = i16::from(start);
+            let left = i16::from(count) - start - i16::from(length);
+            (low.max(-start), high.min(left.max(0)))
+        };
+        let all = (-i16::from(u8::MAX), i16::from(u8::MAX));
+        let whole = Self {
+            columns: all,
+            rows: all,
+        };
+        areas.into_iter().fold(whole, |room, area| Self {
+            columns: within(room.columns, area.column, area.width, grid.columns()),
+            rows: within(room.rows, area.row, area.height, grid.rows()),
+        })
+    }
+
+    pub fn clamp(self, (columns, rows): (i16, i16)) -> (i16, i16) {
+        (
+            columns.clamp(self.columns.0, self.columns.1),
+            rows.clamp(self.rows.0, self.rows.1),
+        )
+    }
+}
+
 /// `area` with some of its sides moved, as far as the page goes and never to nothing.
 pub fn stretched(grid: Grid, area: Area, sides: Sides, (columns, rows): (i16, i16)) -> Area {
     let stretch = |start: u8, length: u8, low: bool, high: bool, by: i16, count: u8| {
@@ -309,5 +342,14 @@ mod tests {
         assert!(!near(60.0, 130.0).any());
         let corner = near(112.0, 108.0);
         assert!(corner.right && corner.bottom && !corner.left && !corner.top);
+    }
+
+    #[test]
+    fn areas_move_together_until_one_is_at_the_edge() {
+        let grid = Grid::new(4, 7).unwrap();
+        let room = Room::of(grid, [Area::new(1, 0, 1, 2), Area::new(2, 1, 1, 1)]);
+        assert_eq!(room.clamp((5, -3)), (1, 0));
+        assert_eq!(room.clamp((-5, 9)), (-1, 5));
+        assert_eq!(room.clamp((1, 1)), (1, 1));
     }
 }

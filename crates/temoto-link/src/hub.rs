@@ -80,6 +80,8 @@ pub struct Phone {
     /// The screen in density-independent pixels.
     pub width: u16,
     pub height: u16,
+    /// What its app can do beyond the first version of the protocol.
+    pub knows: BTreeSet<String>,
     pub transport: Transport,
 }
 

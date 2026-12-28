@@ -22,6 +22,14 @@ data class Palette(
     val danger: Color,
     val warning: Color,
 ) {
+    /** For a second value beside one in the accent, which may be of any color. */
+    val second: Color
+        get() = when {
+            accent.blue > accent.red -> warning
+            isLight -> Color(0xFF2F74C0)
+            else -> Color(0xFF5BA8F5)
+        }
+
     companion object {
         /** Shu, the vermilion of a hanko seal. */
         val Shu = Color(0xFFE4572E)
@@ -58,6 +66,12 @@ data class Palette(
             warning = Color(0xFFB7790B),
         )
     }
+}
+
+/** Whether large text in [color] can be read on [background], by WCAG. */
+fun isReadable(color: Color, background: Color): Boolean {
+    val (one, other) = listOf(color, background).map { it.luminance() + 0.05f }
+    return maxOf(one, other) / minOf(one, other) >= 3f
 }
 
 /** Dark or light text, whichever reads better on [background]. */

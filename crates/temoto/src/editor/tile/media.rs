@@ -1,6 +1,6 @@
 //! What plays, with its buttons: more of it as the tile grows.
 
-use iced::widget::{Column, Row, column, container, row, stack};
+use iced::widget::{Column, Row, Space, column, container, row, stack};
 use iced::{Alignment, Background, Border, Color, Element, Length};
 use temoto_ui::icon::Icon;
 
@@ -8,6 +8,9 @@ use super::{BOLD, Face, MEDIUM};
 
 const TITLE: &str = "Song title";
 const ARTIST: &str = "Artist";
+/// How high the bar for the progress is, with the room around it.
+const SEEK: f32 = 32.0;
+const TIMES_FROM: f32 = 150.0;
 
 pub(super) fn media<'a, Message: 'a>(face: &Face<'_>) -> Element<'a, Message> {
     let (width, height) = (face.size.width, face.size.height);
@@ -17,12 +20,12 @@ pub(super) fn media<'a, Message: 'a>(face: &Face<'_>) -> Element<'a, Message> {
         return play(face);
     }
     if is_tall {
-        let cover = (width - 28.0).min(height - 28.0 - 48.0 - 40.0 - 20.0);
-        let content = column![
-            cover_of(face, cover),
-            track(face, Alignment::Center),
-            buttons(face, 48.0)
-        ];
+        let bar = (height >= 270.0).then(|| progress(face, width - 28.0));
+        let room = if bar.is_some() { SEEK + 10.0 } else { 0.0 };
+        let cover = (width - 28.0).min(height - 28.0 - 48.0 - 40.0 - 20.0 - room);
+        let content = column![cover_of(face, cover), track(face, Alignment::Center)]
+            .push(bar)
+            .push(buttons(face, 48.0));
         return face.tile_on(
             content.spacing(face.px(10.0)).align_x(Alignment::Center),
             background,
@@ -31,7 +34,13 @@ pub(super) fn media<'a, Message: 'a>(face: &Face<'_>) -> Element<'a, Message> {
     }
     if height >= 120.0 {
         let cover = (width >= 260.0).then(|| cover_of(face, (height - 28.0).min(width / 2.0)));
-        let right = column![track(face, Alignment::Center), buttons(face, 48.0)]
+        let beside = cover
+            .as_ref()
+            .map_or(0.0, |_| (height - 28.0).min(width / 2.0) + 14.0);
+        let bar = (height >= 160.0).then(|| progress(face, width - 28.0 - beside));
+        let right = column![track(face, Alignment::Center)]
+            .push(bar)
+            .push(buttons(face, 48.0))
             .spacing(face.px(10.0))
             .width(Length::Fill)
             .align_x(Alignment::Center);
@@ -144,6 +153,30 @@ fn track<'a, Message: 'a>(face: &Face<'_>, align: Alignment) -> Element<'a, Mess
     ]
     .align_x(align)
     .into()
+}
+
+/// How far the track is, between how long it has played and how long it is if there is room.
+fn progress<'a, Message: 'a>(face: &Face<'_>, width: f32) -> Element<'a, Message> {
+    let time = |text: &'static str| {
+        (width >= TIMES_FROM).then(|| face.line(text, 11.0, face.quiet(), MEDIUM))
+    };
+    let part = |portion, color: Color| {
+        container(Space::new())
+            .width(Length::FillPortion(portion))
+            .height(face.px(4.0))
+            .style(move |_| container::background(color))
+    };
+    let line = row![
+        part(35, face.palette.accent),
+        part(65, face.foreground.scale_alpha(0.14))
+    ];
+    let content = Row::new()
+        .push(time("1:12"))
+        .push(line)
+        .push(time("3:26"))
+        .spacing(face.px(8.0))
+        .align_y(Alignment::Center);
+    container(content).center_y(face.px(SEEK)).into()
 }
 
 fn round<'a, Message: 'a>(
