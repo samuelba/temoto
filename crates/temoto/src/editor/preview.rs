@@ -335,6 +335,33 @@ fn a_fine_grid_draws() {
 }
 
 #[test]
+fn speeds_and_disks_draw() {
+    let mut app = app();
+    let placed = app.draft.as_ref().unwrap().page().placements.clone();
+    for placement in placed {
+        edit(&mut app, Edit::TakeOff(placement.component));
+    }
+    let parts = [
+        (Metric::Network, MetricView::Graph, Area::new(0, 0, 4, 1)),
+        (Metric::Network, MetricView::Bar, Area::new(0, 1, 1, 1)),
+        (Metric::Network, MetricView::Value, Area::new(1, 1, 1, 1)),
+        (Metric::Network, MetricView::Value, Area::new(2, 1, 2, 1)),
+        (Metric::Download, MetricView::Bar, Area::new(0, 2, 2, 1)),
+        (Metric::Upload, MetricView::Value, Area::new(2, 2, 1, 1)),
+        (Metric::Fan, MetricView::Value, Area::new(3, 2, 1, 1)),
+        (Metric::DiskSpace, MetricView::Bar, Area::new(0, 3, 2, 1)),
+        (Metric::DiskActivity, MetricView::Bar, Area::new(2, 3, 2, 1)),
+    ];
+    for (metric, view, area) in parts {
+        edit(
+            &mut app,
+            Edit::Create(Kind::System { metric, view }, Some(area)),
+        );
+    }
+    render(&app, "speeds");
+}
+
+#[test]
 fn single_rows_and_two_memories_draw() {
     let mut app = app();
     let page = |app: &App| app.draft.as_ref().unwrap().page().placements.clone();

@@ -166,6 +166,16 @@ pub enum Metric {
     Gpu,
     GpuMemory,
     GpuTemperature,
+    /// What is received and what is sent, side by side.
+    Network,
+    Download,
+    Upload,
+    /// How full the disk with the home folder is.
+    DiskSpace,
+    /// What is read and what is written, side by side.
+    DiskActivity,
+    /// The fastest one.
+    Fan,
     /// The computer's own battery.
     Battery,
     /// The battery of a device connected to the computer, by its serial number, or by

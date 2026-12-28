@@ -4070,6 +4070,7 @@ dependencies = [
  "nvml-wrapper",
  "pulseaudio",
  "resvg",
+ "rustix 1.1.7",
  "serde",
  "temoto-deck",
  "tempfile",

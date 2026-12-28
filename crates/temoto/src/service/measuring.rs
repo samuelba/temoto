@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use temoto_deck::Metric;
 use temoto_system::battery::{self, Battery};
-use temoto_system::metrics::{Meter, Reading};
+use temoto_system::metrics::{Meter, Reading, takes_two};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
 const EVERY: Duration = Duration::from_secs(2);
-/// The processor's load is measured between two readings.
+/// A load or a speed is measured between two readings.
 const SECOND_READING: Duration = Duration::from_millis(400);
 /// However fast a phone turns its pages.
 const AT_MOST_EVERY: Duration = Duration::from_millis(250);
@@ -54,18 +54,17 @@ impl Measuring {
 async fn measure(mut wanted: watch::Receiver<HashSet<Metric>>, publish: mpsc::Sender<Readings>) {
     let mut meter = Meter::default();
     let mut batteries = Batteries::default();
+    let mut begun: HashSet<Metric> = HashSet::new();
     loop {
         let now = wanted.borrow_and_update().clone();
+        meter.keep(&now);
+        begun.retain(|metric| now.contains(metric));
         if now.is_empty() {
             batteries = Batteries::default();
-            meter.forget_load();
             if wanted.changed().await.is_err() {
                 return;
             }
             continue;
-        }
-        if !now.contains(&Metric::Cpu) {
-            meter.forget_load();
         }
         let began = Instant::now();
         let (on_battery, metered): (Vec<_>, Vec<_>) = now
@@ -86,10 +85,12 @@ async fn measure(mut wanted: watch::Receiver<HashSet<Metric>>, publish: mpsc::Se
             return;
         };
         meter = returned;
-        let is_first = matches!(readings.get(&Metric::Cpu), Some(None));
-        if is_first {
-            readings.remove(&Metric::Cpu);
-        }
+        let all = readings.len();
+        // The second time, nothing means that it cannot be measured.
+        readings.retain(|metric, reading| {
+            reading.is_some() || !takes_two(metric) || !begun.insert(metric.clone())
+        });
+        let is_first = readings.len() < all;
         if !on_battery.is_empty() {
             let all = batteries.read().await;
             readings.extend(on_battery.into_iter().map(|metric| {
@@ -165,6 +166,13 @@ mod tests {
         assert!(!first.contains_key(&Metric::Cpu));
         assert!(first[&Metric::Memory].is_some());
         assert!(measuring.next().await.unwrap()[&Metric::Cpu].is_some());
+        measuring.want([Metric::Cpu, Metric::Network, Metric::Memory].into());
+        while !measuring
+            .next()
+            .await
+            .unwrap()
+            .contains_key(&Metric::Network)
+        {}
         measuring.want([Metric::Memory].into());
         while measuring.next().await.unwrap().contains_key(&Metric::Cpu) {}
         measuring.want([Metric::Cpu].into());

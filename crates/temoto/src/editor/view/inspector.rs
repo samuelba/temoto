@@ -327,6 +327,12 @@ impl App {
             Metric::Gpu,
             Metric::GpuMemory,
             Metric::GpuTemperature,
+            Metric::Network,
+            Metric::Download,
+            Metric::Upload,
+            Metric::DiskSpace,
+            Metric::DiskActivity,
+            Metric::Fan,
             Metric::Battery,
             Metric::PhoneBattery,
         ];

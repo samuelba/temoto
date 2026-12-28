@@ -109,7 +109,7 @@ are left alone.
 | **Several steps** | Does [several things](#several-steps-and-long-presses) with one press. |
 | **Go to page** | Turns to another page, without swiping. |
 | **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away: the phone remembers its deck. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
-| **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. Temperatures are in °C or °F, and can change the background once it gets warm. |
+| **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, the speed of the network and the disks, the space on the disk with your home folder, the fastest fan, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. Temperatures are in °C or °F, and can change the background once it gets warm. |
 
 Drag components onto the page, move them, and pull their edges to resize them. Every component can
 have its own label, icon and colours. Icons come from the app or the website, from

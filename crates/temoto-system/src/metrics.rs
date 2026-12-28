@@ -1,13 +1,16 @@
 //! How busy and how warm the computer is.
 
 mod gpu;
+mod rates;
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use temoto_deck::{Metric, TemperatureUnit};
 
 use gpu::Gpu;
+use rates::{Counters, Direction, Rates, Turns};
 
 /// The chips that measure the processor, the best first.
 const CPU_SENSORS: [&str; 5] = ["coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz"];
@@ -71,6 +74,22 @@ impl Reading {
         }
     }
 
+    #[expect(clippy::cast_precision_loss, reason = "shown with two or three digits")]
+    fn space(used: u64, total: u64) -> Self {
+        let gib = used as f64 / GIB;
+        let text = if gib >= 1000.0 {
+            format!("{:.1} TB", gib / 1024.0)
+        } else if gib >= 100.0 {
+            format!("{gib:.0} GB")
+        } else {
+            format!("{gib:.1} GB")
+        };
+        Self {
+            text,
+            ..Self::memory(used, total)
+        }
+    }
+
     /// Shows both, which are in the same unit.
     fn and(self, other: &Self) -> Self {
         let first = self.text.trim_end_matches(" GB");
@@ -95,9 +114,14 @@ struct CpuTimes {
 #[derive(Debug)]
 pub struct Meter {
     root: PathBuf,
+    /// The folder whose disk counts.
+    home: PathBuf,
     cpu: Option<CpuTimes>,
+    rates: HashMap<Metric, Rates>,
+    turns: Turns,
     cpu_sensor: Sensor<PathBuf>,
     gpu: Sensor<Gpu>,
+    fans: Sensor<Vec<PathBuf>>,
 }
 
 /// Found when it is first asked for. A driver can start late, or start anew.
@@ -132,28 +156,43 @@ impl<T> Sensor<T> {
 
 impl Default for Meter {
     fn default() -> Self {
-        Self::at("/")
+        let home = std::env::home_dir().unwrap_or_else(|| "/".into());
+        Self {
+            home,
+            ..Self::at("/")
+        }
     }
 }
 
 impl Meter {
     fn at(root: impl Into<PathBuf>) -> Self {
+        let root = root.into();
         Self {
-            root: root.into(),
+            home: root.clone(),
+            root,
             cpu: None,
+            rates: HashMap::new(),
+            turns: Turns::default(),
             cpu_sensor: Sensor::UNKNOWN,
             gpu: Sensor::UNKNOWN,
+            fans: Sensor::UNKNOWN,
         }
     }
 
-    /// The next load is measured from then on, not from the last time.
-    pub fn forget_load(&mut self) {
-        self.cpu = None;
+    /// Only goes on with these. The others are measured anew once they are asked for again, not
+    /// from their last time.
+    pub fn keep(&mut self, wanted: &HashSet<Metric>) {
+        self.rates.retain(|metric, _| wanted.contains(metric));
+        if !wanted.contains(&Metric::Cpu) {
+            self.cpu = None;
+        }
+        if !wanted.contains(&Metric::Fan) {
+            self.turns = Turns::default();
+        }
     }
 
     /// Reads one metric; blocks for a moment. Nothing when this computer cannot measure it, and
-    /// the first time for the processor's load, which is measured from one time to the next.
-    /// Batteries are read elsewhere.
+    /// the first time for what [`takes_two`] readings. Batteries are read elsewhere.
     pub fn read(&mut self, metric: &Metric) -> Option<Reading> {
         match metric {
             Metric::Cpu => self.load(),
@@ -171,8 +210,39 @@ impl Meter {
                 Some(Reading::memory(used, total))
             }
             Metric::GpuTemperature => self.gpu(Gpu::temperature).map(Reading::temperature),
+            Metric::Network | Metric::Download | Metric::Upload => {
+                self.rate(metric, rates::network(&self.root)?)
+            }
+            Metric::DiskActivity => self.rate(metric, rates::disks(&self.root)?),
+            Metric::DiskSpace => self.space(),
+            Metric::Fan => self.fan(),
             Metric::Battery | Metric::DeviceBattery(_) | Metric::PhoneBattery => None,
         }
+    }
+
+    fn rate(&mut self, metric: &Metric, counters: Counters) -> Option<Reading> {
+        let direction = match metric {
+            Metric::Download => Direction::In,
+            Metric::Upload => Direction::Out,
+            _ => Direction::Both,
+        };
+        let rates = self.rates.entry(metric.clone()).or_default();
+        rates.next(Instant::now(), counters, direction)
+    }
+
+    /// Leaves out what only the administrator may use, as `df` does.
+    fn space(&self) -> Option<Reading> {
+        let disk = rustix::fs::statvfs(&self.home).ok()?;
+        let used = disk.f_blocks.checked_sub(disk.f_bfree)?;
+        let total = used + disk.f_bavail;
+        Some(Reading::space(used * disk.f_frsize, total * disk.f_frsize))
+    }
+
+    fn fan(&mut self) -> Option<Reading> {
+        let chips = self.root.join("sys/class/hwmon");
+        let fastest = |fans: &Vec<PathBuf>| fans.iter().filter_map(|fan| turns(fan)).max();
+        let turns = self.fans.read(|| fans(&chips), fastest)?;
+        Some(self.turns.next(Instant::now(), turns))
     }
 
     fn meminfo(&self) -> Option<String> {
@@ -196,6 +266,14 @@ impl Meter {
         let cards = self.root.join("sys/class/drm");
         self.gpu.read(|| Gpu::find(&cards), read)
     }
+}
+
+/// Whether it is measured from one reading to the next.
+pub const fn takes_two(metric: &Metric) -> bool {
+    matches!(
+        metric,
+        Metric::Cpu | Metric::Network | Metric::Download | Metric::Upload | Metric::DiskActivity
+    )
 }
 
 fn cpu_times(stat: &str) -> Option<CpuTimes> {
@@ -250,6 +328,27 @@ fn cpu_sensor(chips: &Path) -> Option<PathBuf> {
             .find(|(name, sensor)| name == wanted && sensor.exists())
             .map(|(_, sensor)| sensor.clone())
     })
+}
+
+/// The files of all fans that answer.
+fn fans(chips: &Path) -> Option<Vec<PathBuf>> {
+    let chips = std::fs::read_dir(chips).ok()?.flatten();
+    let files = chips.filter_map(|chip| std::fs::read_dir(chip.path()).ok());
+    let fans: Vec<PathBuf> = files
+        .flat_map(Iterator::flatten)
+        .filter(|file| {
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("fan") && name.ends_with("_input")
+        })
+        .map(|file| file.path())
+        .filter(|fan| turns(fan).is_some())
+        .collect();
+    (!fans.is_empty()).then_some(fans)
+}
+
+fn turns(fan: &Path) -> Option<u32> {
+    std::fs::read_to_string(fan).ok()?.trim().parse().ok()
 }
 
 #[expect(clippy::cast_precision_loss, reason = "temperatures are small")]
@@ -361,6 +460,73 @@ mod tests {
     }
 
     #[test]
+    fn the_network_counts_real_devices_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let count = |name: &str, bytes: &str| {
+            let device = format!("sys/class/net/{name}/statistics");
+            let files = [("rx_bytes", bytes), ("tx_bytes", "0")];
+            for (file, bytes) in files {
+                write(folder.path(), &[(&format!("{device}/{file}"), bytes)]);
+            }
+        };
+        let mut meter = Meter::at(folder.path());
+        count("docker0", "0");
+        assert_eq!(rates::network(folder.path()), None, "a bridge");
+        count("eth0", "0\n");
+        write(folder.path(), &[("sys/class/net/eth0/device", "")]);
+        assert_eq!(meter.read(&Metric::Download), None);
+        count("docker0", "5000000000");
+        count("eth0", "7000000000\n");
+        std::thread::sleep(Duration::from_millis(5));
+        let reading = meter.read(&Metric::Download).unwrap();
+        assert!(reading.text.ends_with(" MB/s"), "{}", reading.text);
+        meter.keep(&HashSet::new());
+        assert_eq!(meter.read(&Metric::Download), None, "measured anew");
+    }
+
+    #[test]
+    fn disks_count_in_sectors() {
+        let folder = tempfile::tempdir().unwrap();
+        write(
+            folder.path(),
+            &[
+                ("sys/block/sda/stat", "  10 0 200 5 20 0 3000 7 0 0 0\n"),
+                ("sys/block/sda/device", ""),
+                ("sys/block/dm-0/stat", "  10 0 200 5 20 0 3000 7 0 0 0\n"),
+            ],
+        );
+        let counted = rates::disks(folder.path()).unwrap();
+        assert_eq!(counted, [("sda".to_owned(), (102_400, 1_536_000))].into());
+    }
+
+    #[test]
+    fn the_space_of_a_disk_is_measured() {
+        let folder = tempfile::tempdir().unwrap();
+        let reading = Meter::at(folder.path()).read(&Metric::DiskSpace).unwrap();
+        assert!((0.0..=1.0).contains(&reading.fill));
+        let text = |gib: u64| Reading::space(gib << 30, 4 << 40).text;
+        assert_eq!(text(42), "42.0 GB");
+        assert_eq!(text(512), "512 GB");
+        assert_eq!(text(1536), "1.5 TB");
+    }
+
+    #[test]
+    fn the_fastest_fan_counts() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut meter = Meter::at(folder.path());
+        write(
+            folder.path(),
+            &[
+                ("sys/class/hwmon/hwmon0/fan1_input", "900\n"),
+                ("sys/class/hwmon/hwmon1/fan2_input", "1200\n"),
+                ("sys/class/hwmon/hwmon1/fan3_input", "broken\n"),
+                ("sys/class/hwmon/hwmon1/fan2_max", "5000\n"),
+            ],
+        );
+        assert_eq!(meter.read(&Metric::Fan).unwrap().text, "1200 rpm");
+    }
+
+    #[test]
     fn a_sensor_that_moved_is_found_again_after_a_while() {
         let mut sensor = Sensor::UNKNOWN;
         let mut read = |place: Option<u32>, answers: bool| {
@@ -388,6 +554,9 @@ mod tests {
             Metric::Cpu,
             Metric::Memory,
             Metric::CpuTemperature,
+            Metric::Network,
+            Metric::DiskActivity,
+            Metric::Fan,
             Metric::Battery,
         ] {
             assert_eq!(meter.read(&metric), None, "{metric:?}");

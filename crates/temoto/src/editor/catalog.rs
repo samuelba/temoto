@@ -112,6 +112,10 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
                 entry(gauge(Metric::GpuMemory), "vram graphics usage"),
                 entry(gauge(Metric::CpuTemperature), "processor heat"),
                 entry(gauge(Metric::GpuTemperature), "graphics heat"),
+                entry(gauge(Metric::Network), "download upload internet speed"),
+                entry(gauge(Metric::DiskSpace), "storage drive ssd full"),
+                entry(gauge(Metric::DiskActivity), "storage drive ssd read write"),
+                entry(gauge(Metric::Fan), "cooling speed rpm"),
                 entry(gauge(Metric::Battery), "power charge laptop"),
                 entry(gauge(Metric::PhoneBattery), "power charge"),
             ],
@@ -182,6 +186,12 @@ pub fn metric_name(metric: &Metric) -> &'static str {
         Metric::Gpu => "GPU",
         Metric::GpuMemory => "GPU memory",
         Metric::GpuTemperature => "GPU temperature",
+        Metric::Network => "Network",
+        Metric::Download => "Download",
+        Metric::Upload => "Upload",
+        Metric::DiskSpace => "Disk space",
+        Metric::DiskActivity => "Disk activity",
+        Metric::Fan => "Fan",
         Metric::Battery => "Computer battery",
         Metric::DeviceBattery(_) => "Device battery",
         Metric::PhoneBattery => "Phone battery",
@@ -268,7 +278,7 @@ mod tests {
 
     #[test]
     fn searching_looks_at_names_and_descriptions() {
-        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 27);
+        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 31);
         let names = |search| -> Vec<&str> {
             let groups = found(search);
             let entries = groups.iter().flat_map(|(_, entries)| entries);

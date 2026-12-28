@@ -14,7 +14,10 @@ async fn main() -> anyhow::Result<()> {
     let audio = Audio::start();
     let media = Media::start();
     let mut meter = Meter::default();
-    meter.read(&Metric::Cpu);
+    let rates = [Metric::Cpu, Metric::Network, Metric::DiskActivity];
+    for metric in &rates {
+        meter.read(metric);
+    }
     tokio::time::sleep(Duration::from_secs(1)).await;
 
     println!("{:?}", *audio.sound().borrow());
@@ -32,6 +35,10 @@ async fn main() -> anyhow::Result<()> {
         Metric::Gpu,
         Metric::GpuMemory,
         Metric::GpuTemperature,
+        Metric::Network,
+        Metric::DiskActivity,
+        Metric::DiskSpace,
+        Metric::Fan,
     ] {
         println!("{metric:?}: {:?}", meter.read(&metric));
     }

@@ -37,6 +37,12 @@ pub(super) fn temperature(kind: &Kind) -> Option<f32> {
 fn sample(face: &Face<'_>, metric: &Metric) -> (String, f32, Option<f32>) {
     let (text, fill) = match metric {
         Metric::MemoryAndSwap => return ("12.4 + 1.2 GB".to_owned(), 0.39, Some(0.15)),
+        Metric::Network => return ("12.4 + 0.8 MB/s".to_owned(), 0.7, Some(0.05)),
+        Metric::DiskActivity => return ("48.0 + 3.1 MB/s".to_owned(), 0.6, Some(0.04)),
+        Metric::Download => ("12.4 MB/s", 0.7),
+        Metric::Upload => ("850 kB/s", 0.3),
+        Metric::DiskSpace => ("412 GB", 0.44),
+        Metric::Fan => ("1200 rpm", 0.5),
         Metric::Swap => ("1.2 GB", 0.15),
         Metric::Cpu => ("42%", 0.42),
         Metric::Gpu => ("37%", 0.37),
@@ -71,7 +77,10 @@ pub(super) fn gauge<'a, Message: 'a>(
             let label = face.label.clone().filter(|_| second.is_none());
             // Two lines of numbers need more height, so the unit is left out.
             let is_low = second.is_some() && face.size.height < 96.0;
-            let value = value.trim_end_matches(if is_low { " GB" } else { "" });
+            let value = value
+                .rsplit_once(' ')
+                .filter(|_| is_low)
+                .map_or(value, |(numbers, _)| numbers);
             return face.tile(face.picture_and_text(Some(value.to_owned()), label));
         }
         if second.is_some() && is_narrow {
