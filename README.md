@@ -134,6 +134,10 @@ have its own label, icon and colours. Icons come from the app or the website, fr
 [Lucide](https://lucide.dev), or from your own SVG or PNG. What you take off a page stays under
 **Yours**. Click with Shift or Ctrl to select several, and move, colour or delete them together.
 
+Copies are independent: changing one leaves the other alone. Ctrl+C and Ctrl+V also take components
+to another page or profile, arranged as they were if there is room. A page and a profile have
+**Duplicate** in their settings.
+
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
 
@@ -229,6 +233,7 @@ settings.
 | Arrows | Move what is selected |
 | Shift + arrows | Resize the selected component |
 | Delete | Take what is selected off the page |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste what is selected |
 | Ctrl+D | Duplicate it |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+F | Search the components |

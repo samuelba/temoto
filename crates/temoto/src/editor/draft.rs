@@ -1,11 +1,15 @@
 //! The deck while it is edited: what it was before, and which part of it is shown.
 
+mod copies;
+
 use std::collections::BTreeSet;
 
 use temoto_deck::{
     Area, Component, ComponentId, Deck, DeckError, Grid, GridError, Kind, Orientation, Page,
-    PageId, Profile, ProfileId, Style, TemperatureUnit, Theme,
+    PageId, Profile, ProfileId, Size, Style, TemperatureUnit, Theme,
 };
+
+pub use copies::Clip;
 
 use super::board::Dragged;
 use super::steps::{StepAt, presses_keys};
@@ -57,7 +61,10 @@ pub enum Edit {
     /// Moves what is selected by some columns and rows.
     Shift((i16, i16)),
     TakeOff(Vec<ComponentId>),
-    Duplicate(ComponentId),
+    /// Adds copies of components to the page.
+    Duplicate(Vec<ComponentId>),
+    Cut(Vec<ComponentId>),
+    Paste(Clip),
     Delete(Vec<ComponentId>),
     Change(Component, Option<Field>),
     ChangeAll(Vec<Component>, Option<Field>),
@@ -66,8 +73,11 @@ pub enum Edit {
     /// The apps that phones turn to the shown page for.
     FollowApps(Vec<String>),
     MovePage(usize),
+    /// A copy of the shown page, with components of its own.
+    DuplicatePage,
     DeletePage,
     AddProfile,
+    DuplicateProfile,
     /// Adds the profile of a file, which is the only one in this deck.
     Import(Box<Deck>),
     RenameProfile(String),
@@ -83,8 +93,8 @@ pub enum Edit {
 /// What the user should know about a change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
-    /// The new component is only in the library.
-    PageFull,
+    /// This many new components are only in the library.
+    PageFull(usize),
     /// Something is gone that the user may want back.
     Lost(String),
     /// Something came from a file.
@@ -298,13 +308,9 @@ impl Draft {
                 let (deck, id) = deck.add_component(kind, Style::default())?;
                 self.with_placed(&deck, id, area)?
             }
-            Edit::Duplicate(id) => {
-                let original = deck.component(id).ok_or(DeckError::NoComponent)?.clone();
-                let (deck, id) =
-                    deck.add_component(original.kind.clone(), original.style.clone())?;
-                let deck = deck.update_component(Component { id, ..original })?;
-                self.with_placed(&deck, id, None)?
-            }
+            Edit::Duplicate(ids) => self.pasted(&self.clip_of(ids))?,
+            Edit::Cut(ids) => self.cut(ids)?,
+            Edit::Paste(clip) => self.pasted(&clip)?,
             Edit::Place(id, area) => {
                 let (deck, place, note) = self.with_placed(deck, id, area)?;
                 if note.is_some() {
@@ -319,15 +325,7 @@ impl Draft {
                 let deck = ids.into_iter().try_fold(deck.clone(), without)?;
                 (deck, self.unselected(), None)
             }
-            Edit::Delete(ids) => {
-                let note = match ids.len() {
-                    1 => lost("Component deleted."),
-                    count => lost(format!("{count} components deleted.")),
-                };
-                let without = |deck: Deck, id| deck.delete_component(id);
-                let deck = ids.into_iter().try_fold(deck.clone(), without)?;
-                (deck, self.unselected(), Some(note))
-            }
+            Edit::Delete(ids) => self.without(ids)?,
             Edit::Change(component, _) => stay(deck.update_component(component)?),
             Edit::ChangeAll(components, _) => {
                 let with = |deck: Deck, component| deck.update_component(component);
@@ -344,20 +342,23 @@ impl Draft {
             Edit::RenamePage(name) => stay(deck.rename_page(profile, page, name)?),
             Edit::FollowApps(apps) => stay(deck.set_page_apps(profile, page, &apps)?),
             Edit::MovePage(to) => stay(deck.move_page(profile, page, to)?),
-            Edit::DeletePage => {
-                let index = self.page_index();
-                let deck = deck.delete_page(profile, page)?;
-                let pages = &deck.profile(profile).ok_or(DeckError::NoProfile)?.pages;
+            Edit::DuplicatePage => {
+                let (deck, page) = deck.duplicate_page(profile, page)?;
                 let place = Place {
-                    page: pages[index.min(pages.len() - 1)].id,
+                    page,
                     ..self.unselected()
                 };
-                (deck, place, Some(lost("Page deleted.")))
+                (deck, place, None)
             }
+            Edit::DeletePage => self.without_page()?,
             Edit::AddProfile => {
                 let like = self.profile();
                 let (deck, id) = deck.add_profile("New profile", like.grid, like.orientation)?;
                 let deck = deck.set_temperature(id, like.temperature)?;
+                Self::opening(deck, id, None)?
+            }
+            Edit::DuplicateProfile => {
+                let (deck, id) = deck.with_profiles_of(&deck.only(profile)?)?;
                 Self::opening(deck, id, None)?
             }
             Edit::Import(from) => {
@@ -386,6 +387,28 @@ impl Draft {
             Edit::SetTheme(theme, _) => stay(deck.set_theme(profile, theme)?),
             Edit::SetTemperature(unit) => stay(deck.set_temperature(profile, unit)?),
         })
+    }
+
+    fn without(&self, ids: Vec<ComponentId>) -> Result<Change, DeckError> {
+        let note = match ids.len() {
+            1 => lost("Component deleted."),
+            count => lost(format!("{count} components deleted.")),
+        };
+        let without = |deck: Deck, id| deck.delete_component(id);
+        let deck = ids.into_iter().try_fold(self.deck.clone(), without)?;
+        Ok((deck, self.unselected(), Some(note)))
+    }
+
+    fn without_page(&self) -> Result<Change, DeckError> {
+        let Place { profile, page, .. } = self.place;
+        let index = self.page_index();
+        let deck = self.deck.delete_page(profile, page)?;
+        let pages = &deck.profile(profile).ok_or(DeckError::NoProfile)?.pages;
+        let place = Place {
+            page: pages[index.min(pages.len() - 1)].id,
+            ..self.unselected()
+        };
+        Ok((deck, place, Some(lost("Page deleted."))))
     }
 
     /// Lets a new button go to a page right away, if there is another one than this.
@@ -434,26 +457,41 @@ impl Draft {
             selected: BTreeSet::from([id]),
             ..self.place
         };
-        let size = deck
-            .component(id)
-            .ok_or(DeckError::NoComponent)?
-            .kind
-            .default_size();
-        let grid = self.profile().grid;
-        let one = temoto_deck::Size {
-            width: 1,
-            height: 1,
+        let spot = match area {
+            Some(area) => Some(area),
+            None => self.spot_in(deck, id, None)?,
         };
-        let spot = area.or_else(|| {
-            [grid.scaled(size), grid.scaled(one), one]
-                .into_iter()
-                .find_map(|size| self.page().free_spot(grid, size))
-        });
         let Some(area) = spot else {
-            return Ok((deck.clone(), place, Some(Note::PageFull)));
+            return Ok((deck.clone(), place, Some(Note::PageFull(1))));
         };
         let deck = deck.place(self.place.profile, self.place.page, id, area)?;
         Ok((deck, place, None))
+    }
+
+    /// The first free spot for a component on the shown page of a deck: as large as it was, if
+    /// it was anywhere, or else smaller.
+    fn spot_in(
+        &self,
+        deck: &Deck,
+        id: ComponentId,
+        was: Option<Area>,
+    ) -> Result<Option<Area>, DeckError> {
+        let Place { profile, page, .. } = self.place;
+        let component = deck.component(id).ok_or(DeckError::NoComponent)?;
+        let profile = deck.profile(profile).ok_or(DeckError::NoProfile)?;
+        let page = profile.page(page).ok_or(DeckError::NoPage)?;
+        let grid = profile.grid;
+        let one = Size {
+            width: 1,
+            height: 1,
+        };
+        let was = was.map(|area| Size {
+            width: area.width,
+            height: area.height,
+        });
+        let usual = grid.scaled(component.kind.default_size());
+        let mut sizes = was.into_iter().chain([usual, grid.scaled(one), one]);
+        Ok(sizes.find_map(|size| page.free_spot(grid, size)))
     }
 }
 

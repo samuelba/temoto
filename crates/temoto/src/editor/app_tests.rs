@@ -535,3 +535,35 @@ fn a_click_that_adds_or_leaves_out_changes_no_deck() {
     assert!(draft(&app).selected_ids().is_empty());
     assert!(!draft(&app).can_undo());
 }
+
+#[test]
+fn keys_copy_cut_and_paste_what_is_selected() {
+    let mut app = app();
+    let before = draft(&app).deck().clone();
+    command(&mut app, "v");
+    command(&mut app, "x");
+    command(&mut app, "d");
+    assert_eq!(
+        *draft(&app).deck(),
+        before,
+        "there is nothing to do it with"
+    );
+
+    let id = select(&mut app, 0);
+    let kind = draft(&app).selected().unwrap().kind.clone();
+    command(&mut app, "x");
+    assert!(draft(&app).deck().component(id).is_none());
+    assert!(app.toast.as_ref().unwrap().can_undo);
+    command(&mut app, "c");
+    command(&mut app, "v");
+    let pasted = draft(&app).selected().unwrap();
+    assert_eq!(pasted.kind, kind, "an empty selection copies nothing");
+    assert_ne!(pasted.id, id);
+
+    select(&mut app, 0);
+    command(&mut app, "c");
+    let _ = app.update(Message::OpenPage(draft(&app).profile().pages[1].id));
+    let count = draft(&app).deck().library.len();
+    command(&mut app, "v");
+    assert_eq!(draft(&app).deck().library.len(), count + 1);
+}

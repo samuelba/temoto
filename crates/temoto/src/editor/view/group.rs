@@ -77,6 +77,13 @@ impl App {
                 edit(Edit::TakeOff(ids.clone())),
             ),
             style::action(
+                Icon::Duplicate,
+                "Duplicate (Ctrl+D)",
+                palette.text,
+                palette,
+                edit(Edit::Duplicate(ids.clone())),
+            ),
+            style::action(
                 Icon::Delete,
                 "Delete everywhere",
                 palette.danger,

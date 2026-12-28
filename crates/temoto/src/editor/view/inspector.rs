@@ -617,7 +617,7 @@ impl App {
                 "Duplicate (Ctrl+D)",
                 palette.text,
                 palette,
-                edit(Edit::Duplicate(id))
+                edit(Edit::Duplicate(vec![id]))
             ),
             style::action(
                 Icon::Delete,

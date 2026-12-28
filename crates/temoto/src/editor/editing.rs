@@ -24,9 +24,13 @@ impl App {
                 Task::none()
             }
             Ok(Some(Note::Lost(text) | Note::Imported(text))) => self.toast(text, false, true),
-            Ok(Some(Note::PageFull)) => {
-                let text = "This page is full. The new component is under “Yours”.";
-                self.toast(text.to_owned(), false, false)
+            Ok(Some(Note::PageFull(count))) => {
+                let what = match count {
+                    1 => "The new component is".to_owned(),
+                    count => format!("{count} new components are"),
+                };
+                let text = format!("This page is full. {what} under “Yours”.");
+                self.toast(text, false, false)
             }
             Err(error) => self.warn(format!("That does not work: {error}.")),
         };
@@ -46,21 +50,36 @@ impl App {
         Task::batch([self.draw_deck(), self.save()])
     }
 
-    pub fn with_selected(&mut self, edit: impl FnOnce(ComponentId) -> Edit) -> Task<Message> {
-        let selected = self.draft.as_ref().and_then(Draft::selected);
-        match selected.map(|component| component.id) {
-            Some(id) => self.edit(edit(id)),
-            None => Task::none(),
+    pub fn with_selected(&mut self, edit: impl FnOnce(Vec<ComponentId>) -> Edit) -> Task<Message> {
+        let selected = self.draft.as_ref().map(Draft::selected_ids);
+        let ids: Vec<_> = selected.into_iter().flatten().copied().collect();
+        if ids.is_empty() {
+            return Task::none();
         }
+        self.edit(edit(ids))
     }
 
-    pub fn take_off_selected(&mut self) -> Task<Message> {
+    /// Only for what is selected and on the page.
+    pub fn with_placed(&mut self, edit: impl FnOnce(Vec<ComponentId>) -> Edit) -> Task<Message> {
         let placed = self.placed();
         if placed.is_empty() {
             return Task::none();
         }
-        let ids = placed.iter().map(|placement| placement.component).collect();
-        self.edit(Edit::TakeOff(ids))
+        let ids = placed.iter().map(|placement| placement.component);
+        self.edit(edit(ids.collect()))
+    }
+
+    /// Keeps what is selected to paste it. Without a selection, what was copied before stays.
+    pub fn copy(&mut self) {
+        let copied = self.draft.as_ref().and_then(Draft::copied);
+        self.clip = copied.or_else(|| self.clip.take());
+    }
+
+    pub fn paste(&mut self) -> Task<Message> {
+        match self.clip.clone() {
+            Some(clip) => self.edit(Edit::Paste(clip)),
+            None => Task::none(),
+        }
     }
 
     /// What is selected and on the page.

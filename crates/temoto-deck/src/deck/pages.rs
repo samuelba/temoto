@@ -29,7 +29,7 @@ impl Page {
         }
     }
 
-    fn area_is_free(&self, area: Area, except: Option<ComponentId>) -> bool {
+    pub(super) fn area_is_free(&self, area: Area, except: Option<ComponentId>) -> bool {
         self.placements
             .iter()
             .filter(|placement| Some(placement.component) != except)

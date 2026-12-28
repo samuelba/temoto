@@ -17,7 +17,7 @@ use zbus::Connection;
 
 use super::devices::{self, Devices};
 use super::dialogs::AppFor;
-use super::draft::{Draft, Edit, Field};
+use super::draft::{Clip, Draft, Edit, Field};
 use super::keys::{self, Recorded};
 use super::pictures::{self, Drawn, Pictures};
 use super::steps::Slot;
@@ -162,6 +162,8 @@ pub struct App {
     pub color: Option<(Field, Hsv)>,
     pub drag: Option<board::Dragged>,
     pub carry: Option<Carry>,
+    /// What was copied. It stays in here, as commands and texts may be private.
+    pub clip: Option<Clip>,
     pub dialog: Option<Dialog>,
     pub updates: Updates,
     /// Earlier versions of the deck, the latest first.
@@ -202,6 +204,7 @@ impl App {
             color: None,
             drag: None,
             carry: None,
+            clip: None,
             dialog: None,
             updates: Updates::new(),
             backups: Vec::new(),
@@ -568,8 +571,17 @@ impl App {
             Key::Character("y") if modifiers.command() => self.update(Message::Redo),
             Key::Character("f") if modifiers.command() => operation::focus(SEARCH),
             Key::Character("d") if modifiers.command() => self.with_selected(Edit::Duplicate),
+            Key::Character("c") if modifiers.command() => {
+                self.copy();
+                Task::none()
+            }
+            Key::Character("x") if modifiers.command() && !self.placed().is_empty() => {
+                self.copy();
+                self.with_placed(Edit::Cut)
+            }
+            Key::Character("v") if modifiers.command() => self.paste(),
             Key::Character("a") if modifiers.command() => self.change_draft(Draft::select_page),
-            Key::Named(Named::Delete | Named::Backspace) => self.take_off_selected(),
+            Key::Named(Named::Delete | Named::Backspace) => self.with_placed(Edit::TakeOff),
             Key::Named(Named::Escape) => self.update(Message::Select(None)),
             Key::Named(Named::ArrowLeft) => nudge_unless_typing((-1, 0), modifiers.shift()),
             Key::Named(Named::ArrowRight) => nudge_unless_typing((1, 0), modifiers.shift()),

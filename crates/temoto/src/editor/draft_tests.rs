@@ -91,7 +91,7 @@ fn new_components_take_the_first_spot_and_stay_in_the_library_when_there_is_none
         );
     }
     let note = draft.edit(Edit::Create(Kind::Microphone, None)).unwrap();
-    assert_eq!(note, Some(Note::PageFull));
+    assert_eq!(note, Some(Note::PageFull(1)));
     assert_eq!(draft.page().placements.len(), 4);
     let mic = draft.selected().unwrap().id;
     let before = draft.deck().clone();
@@ -154,7 +154,7 @@ fn a_duplicate_keeps_what_a_long_press_does() {
         ..app.clone()
     };
     draft.edit(Edit::Change(holding, None)).unwrap();
-    draft.edit(Edit::Duplicate(app.id)).unwrap();
+    draft.edit(Edit::Duplicate(vec![app.id])).unwrap();
     let copy = draft.selected().unwrap();
     assert_ne!(copy.id, app.id);
     assert_eq!(copy.hold, [Step::Mute]);
@@ -278,4 +278,74 @@ fn only_components_of_the_page_join_a_selection() {
     assert_eq!(same.selected_ids(), draft.selected_ids());
     draft.open_page(draft.profile().pages[1].id);
     assert!(draft.selected_ids().is_empty());
+}
+
+/// Two columns and two rows, with one at the top left and one at the bottom right.
+fn diagonal() -> Draft {
+    let mut draft = empty();
+    for (cell, kind) in [(0, Kind::Stopwatch), (1, Kind::Microphone)] {
+        let area = Area::new(cell, cell, 1, 1);
+        draft.edit(Edit::Create(kind, Some(area))).unwrap();
+    }
+    draft.select_page();
+    draft
+}
+
+fn areas(draft: &Draft) -> Vec<Area> {
+    let placements = draft.page().placements.iter();
+    placements.map(|placement| placement.area).collect()
+}
+
+#[test]
+fn copies_keep_their_arrangement_on_another_page() {
+    let mut draft = diagonal();
+    let (there, originals) = (areas(&draft), draft.selected_ids().clone());
+    let clip = draft.copied().unwrap();
+    draft.edit(Edit::AddPage).unwrap();
+    assert_eq!(draft.edit(Edit::Paste(clip.clone())).unwrap(), None);
+    assert_eq!(areas(&draft), there);
+    assert_eq!(draft.selected_ids().len(), 2);
+    assert!(draft.selected_ids().is_disjoint(&originals));
+    assert_eq!(draft.deck().library.len(), 4);
+
+    let note = draft.edit(Edit::Paste(clip.clone())).unwrap();
+    assert_eq!((note, areas(&draft).len()), (None, 4), "each finds room");
+    let note = draft.edit(Edit::Paste(clip)).unwrap();
+    assert_eq!(note, Some(Note::PageFull(2)));
+    assert!(draft.selected_ids().is_empty(), "several are on the page");
+    draft.deck().validate().unwrap();
+}
+
+#[test]
+fn what_is_cut_only_stays_where_another_page_shows_it() {
+    let mut draft = diagonal();
+    let ids: Vec<_> = draft.selected_ids().iter().copied().collect();
+    let first = draft.page().id;
+    draft.edit(Edit::AddPage).unwrap();
+    draft.edit(Edit::Place(ids[0], None)).unwrap();
+    draft.open_page(first);
+    draft.select_page();
+    let clip = draft.copied().unwrap();
+    let note = draft.edit(Edit::Cut(ids.clone())).unwrap();
+    assert!(matches!(note, Some(Note::Lost(text)) if text.starts_with("2 components cut")));
+    assert!(draft.deck().component(ids[0]).is_some());
+    assert!(draft.deck().component(ids[1]).is_none());
+    draft.edit(Edit::Paste(clip)).unwrap();
+    assert_eq!(draft.page().placements.len(), 2);
+}
+
+#[test]
+fn a_copied_page_or_profile_opens() {
+    let mut draft = draft();
+    let (profile, page) = (draft.profile().clone(), draft.page().clone());
+    draft.edit(Edit::DuplicatePage).unwrap();
+    assert_eq!(draft.page_index(), 1);
+    assert_ne!(draft.page().id, page.id);
+    assert_eq!(draft.page().placements.len(), page.placements.len());
+    draft.undo();
+    draft.edit(Edit::DuplicateProfile).unwrap();
+    assert_ne!(draft.profile().id, profile.id);
+    assert_eq!(draft.profile().name, format!("{} (1)", profile.name));
+    assert_eq!(draft.profile().pages.len(), profile.pages.len());
+    draft.deck().validate().unwrap();
 }

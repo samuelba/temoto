@@ -55,6 +55,15 @@ impl App {
                 palette,
                 (index + 1 < count).then(|| edit(Edit::MovePage(index + 1)))
             ),
+        ];
+        let changes = row![
+            style::action(
+                Icon::Duplicate,
+                "Duplicate",
+                palette.text,
+                palette,
+                (count < MAX_PAGES).then(|| edit(Edit::DuplicatePage))
+            ),
             style::action(
                 Icon::Delete,
                 "Delete",
@@ -68,7 +77,7 @@ impl App {
         column![
             style::heading(draft.profile().page_name(page.id).unwrap_or_default()),
             style::field("Name of the page", name, palette),
-            moves
+            column![moves, changes]
         ]
         .push(full)
         .push(self.status.knows_front.then(|| self.followed_view(page)))
@@ -191,13 +200,7 @@ impl App {
                 palette
             ),
             file_field(palette),
-            style::action(
-                Icon::Delete,
-                "Delete this profile",
-                palette.danger,
-                palette,
-                can_delete.then(|| edit(Edit::DeleteProfile))
-            ),
+            profile_actions(can_delete, palette),
         ]
         .spacing(space::M)
         .into()
@@ -227,6 +230,26 @@ impl App {
         .align_y(Alignment::Center)
         .into()
     }
+}
+
+fn profile_actions<'a>(can_delete: bool, palette: Palette) -> Element<'a, Message> {
+    column![
+        style::action(
+            Icon::Duplicate,
+            "Duplicate this profile",
+            palette.text,
+            palette,
+            Some(edit(Edit::DuplicateProfile))
+        ),
+        style::action(
+            Icon::Delete,
+            "Delete this profile",
+            palette.danger,
+            palette,
+            can_delete.then(|| edit(Edit::DeleteProfile))
+        ),
+    ]
+    .into()
 }
 
 fn file_field<'a>(palette: Palette) -> Element<'a, Message> {

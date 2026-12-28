@@ -1,5 +1,6 @@
 //! The whole deck, and every change the editor can make to it.
 
+mod copies;
 mod pages;
 
 use std::collections::{HashMap, HashSet};
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::component::{Component, ComponentId, Kind, Rgb, Style};
 use crate::grid::{Area, Grid, GridError};
 use crate::keys::{MAX_TYPED, Shortcut};
-use crate::steps::{MAX_STEPS, MAX_WAIT, Step, with_pages};
+use crate::steps::{MAX_STEPS, MAX_WAIT, Step};
 use crate::temperature::TemperatureUnit;
 use pages::check_apps;
 
@@ -135,6 +136,22 @@ fn without_number(name: &str) -> &str {
             !base.is_empty() && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
         })
         .map_or(name, |(base, _)| base)
+}
+
+/// The name, with a number such as in `Phone (1)` if it is taken already.
+fn free_name(name: &str, taken: &[&str]) -> String {
+    if name.is_empty() || !taken.contains(&name) {
+        return name.to_owned();
+    }
+    let base = without_number(name);
+    (1..=taken.len())
+        .map(|number| {
+            let ending = format!(" ({number})");
+            let room = MAX_TEXT - ending.len();
+            base.chars().take(room).collect::<String>() + &ending
+        })
+        .find(|name| !taken.contains(&name.as_str()))
+        .unwrap_or_else(|| name.to_owned())
 }
 
 fn check(component: &Component) -> Result<(), DeckError> {
@@ -314,26 +331,16 @@ impl Deck {
         let new = |id: u32| ids.get(&id).copied().ok_or(DeckError::BadId);
         let new_page = |page: PageId| new(page.0).ok().map(PageId);
         for component in &other.library {
-            let kind = match &component.kind {
-                Kind::Page { page } => Kind::Page {
-                    page: page.and_then(new_page),
-                },
-                Kind::Sequence { steps } => Kind::Sequence {
-                    steps: with_pages(steps, new_page),
-                },
-                kind => kind.clone(),
-            };
             deck.library.push(Component {
                 id: ComponentId(new(component.id.0)?),
-                kind,
-                style: component.style.clone(),
-                hold: with_pages(&component.hold, new_page),
+                ..component.with_pages(new_page)
             });
         }
         for profile in &other.profiles {
             let mut profile = profile.clone();
             profile.id = ProfileId(new(profile.id.0)?);
-            profile.name = deck.free_name(&profile.name);
+            let taken = deck.profiles.iter().map(|profile| profile.name.as_str());
+            profile.name = free_name(&profile.name, &taken.collect::<Vec<_>>());
             for page in &mut profile.pages {
                 page.id = PageId(new(page.id.0)?);
                 for placement in &mut page.placements {
@@ -526,23 +533,6 @@ impl Deck {
             }
         }
         Ok(())
-    }
-
-    /// The name, with a number such as in `Phone (1)` if a profile has it already.
-    fn free_name(&self, name: &str) -> String {
-        let is_taken = |name: &str| self.profiles.iter().any(|profile| profile.name == name);
-        if name.is_empty() || !is_taken(name) {
-            return name.to_owned();
-        }
-        let base = without_number(name);
-        (1..=self.profiles.len())
-            .map(|number| {
-                let ending = format!(" ({number})");
-                let room = MAX_TEXT - ending.len();
-                base.chars().take(room).collect::<String>() + &ending
-            })
-            .find(|name| !is_taken(name))
-            .unwrap_or_else(|| name.to_owned())
     }
 
     fn ids(&self) -> impl Iterator<Item = u32> {
