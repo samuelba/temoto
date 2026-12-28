@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -35,6 +36,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
 import dev.samuelba.temoto.core.designsystem.Feel
+import dev.samuelba.temoto.core.designsystem.LocalFeel
 import dev.samuelba.temoto.core.designsystem.rememberFeel
 import dev.samuelba.temoto.core.model.ActionStatus
 import dev.samuelba.temoto.core.model.Area
@@ -64,6 +66,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,6 +77,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowVibrator
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -496,6 +500,28 @@ class DeckScreenshotTest {
         feel.press()
         val attributes = motor.vibrationAttributesFromLastVibration as VibrationAttributes
         assertEquals("not as touch feedback, which the phone may ignore", VibrationAttributes.USAGE_MEDIA, attributes.usage)
+    }
+
+    @Test
+    fun `the volume is felt when it is taken hold of, and not while it moves`() {
+        compose.setContent {
+            CompositionLocalProvider(LocalFeel provides rememberFeel(isOn = true)) {
+                DeckScreen(state(layout(*home)), events::add, {}, {}, {})
+            }
+        }
+        val volume = compose.onNodeWithContentDescription("Volume")
+        val motor = shadowOf(context.getSystemService(Vibrator::class.java))
+        volume.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -height / 10f))
+        }
+        assertNotNull(motor.vibrationAttributesFromLastVibration)
+        ShadowVibrator.reset()
+        volume.performTouchInput {
+            repeat(5) { moveBy(Offset(0f, -height / 20f)) }
+            up()
+        }
+        assertNull(motor.vibrationAttributesFromLastVibration)
     }
 
     @Test

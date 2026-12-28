@@ -53,7 +53,6 @@ import dev.samuelba.temoto.core.designsystem.R as Design
 /** The desktop takes about 60 a second. */
 private const val SAID_EVERY_MILLIS = 33L
 private const val BELIEVED_AFTER_MILLIS = 700L
-private const val STEPS = 20
 
 /**
  * Fills up like a glass. It follows the finger from where it was, so touching it does not make the
@@ -91,10 +90,7 @@ internal fun SliderTile(
     }
     val length = with(LocalDensity.current) { (if (isVertical) face.size.height else face.size.width).toPx() }
     val drag = rememberDraggableState { delta ->
-        val before = wanted ?: start
-        val now = (before + (if (isVertical) -delta else delta) / length).coerceIn(0f, 1f)
-        if ((before * STEPS).toInt() != (now * STEPS).toInt()) feel.step()
-        wanted = now
+        wanted = ((wanted ?: start) + (if (isVertical) -delta else delta) / length).coerceIn(0f, 1f)
     }
     val shown = wanted ?: level
     val fill by animateFloatAsState(shown, if (isDragging) snap() else spring(), label = "level")
@@ -124,6 +120,7 @@ internal fun SliderTile(
                 onDragStarted = {
                     start = latest
                     isDragging = true
+                    feel.press()
                 },
                 onDragStopped = { isDragging = false },
             ),
