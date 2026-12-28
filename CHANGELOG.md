@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/samuelba/temoto/compare/v0.4.0...v0.4.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* vibrate once when the volume slider is grabbed, not while it moves (@samuelba) ([95ec82c](https://github.com/samuelba/temoto/commit/95ec82cce9ba7e9a995f5aa9f63914493f64a291))
+
 ## [0.4.0](https://github.com/samuelba/temoto/compare/v0.3.1...v0.4.0) (2026-12-28)
 
 
