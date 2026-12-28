@@ -35,7 +35,8 @@ pub async fn look(script: &str, shell: Shell) -> io::Result<Option<Found>> {
 async fn look_within(limit: Duration, script: &str, shell: Shell) -> io::Result<Option<Found>> {
     let own = own_shell(std::env::var("SHELL").ok());
     let limit = limit.as_secs_f32().to_string();
-    // It ends what the command started too, as they are in one group.
+    // It ends what the command started too, as it puts them in one group. In one already, `setsid`
+    // would start another program, and not tell when that was killed.
     let limited = ["timeout", "--kill-after=1", &limit];
     let (before, shell): (&[&str], &[&str]) = match shell {
         Shell::Plain => (&[], &["sh"]),
@@ -49,7 +50,6 @@ async fn look_within(limit: Duration, script: &str, shell: Shell) -> io::Result<
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .process_group(0)
         .spawn()?;
     let mut bytes = Vec::new();
     let status = if let Some(mut said) = child.stdout.take() {
@@ -125,6 +125,15 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(4));
         tokio::time::sleep(Duration::from_millis(1200)).await;
         assert!(!proof.exists());
+    }
+
+    #[tokio::test]
+    async fn what_must_be_killed_found_nothing() {
+        let stubborn = "trap '' TERM; sleep 3; sleep 3";
+        for shell in [Shell::Plain, Shell::Own] {
+            let found = look_within(Duration::from_millis(500), stubborn, shell).await;
+            assert_eq!(found.unwrap(), None, "{shell:?}");
+        }
     }
 
     #[tokio::test]
