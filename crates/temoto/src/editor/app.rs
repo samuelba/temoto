@@ -616,6 +616,9 @@ impl App {
     }
 
     fn press_key(&mut self, key: &Key, modifiers: Modifiers) -> Task<Message> {
+        if modifiers.command() && key.as_ref() == Key::Character("q") {
+            return window::latest().and_then(|id| Task::done(Message::CloseRequested(id)));
+        }
         if self.dialog.is_some() {
             return self.press_dialog_key(key, modifiers);
         }

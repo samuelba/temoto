@@ -596,6 +596,20 @@ fn command(app: &mut App, letter: &str) {
 }
 
 #[test]
+fn ctrl_q_closes_the_window_even_with_a_dialog_open() {
+    let mut app = app();
+    let work = |app: &mut App, modifiers| {
+        let key = Key::Character("q".into());
+        app.update(Message::Key(key, modifiers)).units()
+    };
+    assert_eq!(work(&mut app, Modifiers::empty()), 0);
+    assert_eq!(work(&mut app, Modifiers::COMMAND), 1);
+    let _ = app.update(Message::NewPage);
+    assert!(app.dialog.is_some());
+    assert_eq!(work(&mut app, Modifiers::COMMAND), 1);
+}
+
+#[test]
 fn everything_on_the_page_is_selected_colored_and_taken_off_at_once() {
     let mut app = app();
     let shown = draft(&app).page().placements.len();

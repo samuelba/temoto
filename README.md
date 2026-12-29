@@ -265,6 +265,7 @@ settings.
 | ↑ ↓ and Enter | Choose an app or icon while you search |
 | Ctrl+Enter | Use a status command that you typed, or close the dialog of a command or text |
 | Esc | Close a dialog, or select nothing |
+| Ctrl+Q | Close the window |
 
 ## The background service
 
