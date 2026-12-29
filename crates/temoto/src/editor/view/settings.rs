@@ -1,6 +1,6 @@
 //! The settings of the shown page and profile, while no component is selected.
 
-use iced::widget::{Column, column, container, row, text};
+use iced::widget::{Column, column, row, text};
 use iced::{Alignment, Element, Length};
 use temoto_deck::{
     Grid, IconSource, MAX_APPS, MAX_PAGES, Orientation, Page, TemperatureUnit, Theme,
@@ -26,11 +26,7 @@ impl App {
         let palette = self.palette;
         let content = column![self.page_settings(draft), self.profile_settings(draft)]
             .push(self.backups_view());
-        style::scroll(
-            container(content.spacing(space::XL)).padding(space::L),
-            palette,
-        )
-        .into()
+        style::scroll(content.spacing(space::XL), palette).into()
     }
 
     fn page_settings<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {

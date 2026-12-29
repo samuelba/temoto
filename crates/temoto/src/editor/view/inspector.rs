@@ -106,7 +106,7 @@ impl App {
             .push(self.heat_view(component))
             .push(self.actions_view(component))
             .spacing(space::L);
-        style::scroll(container(content).padding(space::L), palette).into()
+        style::scroll(content, palette).into()
     }
 
     fn kind_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {

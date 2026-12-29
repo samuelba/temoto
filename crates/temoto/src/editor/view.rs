@@ -84,6 +84,7 @@ impl App {
             container(inspector)
                 .width(INSPECTOR)
                 .height(Length::Fill)
+                .padding(space::M)
                 .style(style::panel(self.palette)),
         ]
         .spacing(space::M)
