@@ -75,9 +75,16 @@ class SettingsScreenshotTest {
     }
 
     @Test
+    fun `whether the first touch does something is chosen`() {
+        shoot("settings_touch")
+        compose.onNodeWithText("React to the first touch while dimmed").performScrollTo().performClick()
+        assertEquals(listOf(SettingsEvent.TouchWhileDimChanged(false)), events)
+    }
+
+    @Test
     fun `the time until only a clock is left is chosen`() {
         shoot("settings_clock")
-        compose.onNodeWithText("60 min").performClick()
+        compose.onNodeWithText("60 min").performScrollTo().performClick()
         compose.onNodeWithText("Wake up when the computer turns the page").performScrollTo().performClick()
         val changed = listOf(SettingsEvent.ClockAfterChanged(ClockAfter.ONE_HOUR), SettingsEvent.WakeOnTurnChanged(false))
         assertEquals(changed, events)
@@ -87,6 +94,7 @@ class SettingsScreenshotTest {
     fun `what never dims shows no clock either`() {
         shoot("settings_never_dim", settings = Settings(dimAfter = DimAfter.NEVER))
         compose.onNodeWithText("60 min").assertDoesNotExist()
+        compose.onNodeWithText("React to the first touch while dimmed").assertDoesNotExist()
     }
 
     @Test

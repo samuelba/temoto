@@ -4,6 +4,8 @@ data class Settings(
     val haptics: Boolean = true,
     val keepScreenOn: Boolean = true,
     val dimAfter: DimAfter = DimAfter.FIVE_MINUTES,
+    /** Whether the touch that wakes up a dark deck also does what it does on a bright one. */
+    val touchWhileDim: Boolean = true,
     val clockAfter: ClockAfter = ClockAfter.THIRTY_MINUTES,
     /** Whether a dark deck lights up when the computer turns the page. */
     val wakeOnTurn: Boolean = true,

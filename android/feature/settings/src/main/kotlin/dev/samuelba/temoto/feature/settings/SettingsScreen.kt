@@ -149,6 +149,11 @@ internal fun SettingsScreen(
                     }
                 }
                 if (state.settings.keepScreenOn && state.settings.dimAfter != DimAfter.NEVER) {
+                    Choice(
+                        stringResource(R.string.settings_touch),
+                        stringResource(R.string.settings_touch_hint),
+                        state.settings.touchWhileDim,
+                    ) { onEvent(SettingsEvent.TouchWhileDimChanged(it)) }
                     Line(stringResource(R.string.settings_clock), hint = stringResource(R.string.settings_clock_hint))
                     MinutesChoice(ClockAfter.entries, state.settings.clockAfter, ClockAfter::minutes) {
                         onEvent(SettingsEvent.ClockAfterChanged(it))

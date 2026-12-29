@@ -243,8 +243,13 @@ class DeckScreenshotTest {
         compose.mainClock.advanceTimeBy(1_000)
     }
 
-    private fun shootAfter(name: String, minutes: Int, onDimmed: (Boolean) -> Unit) {
-        show(state(layout(*home)), onDimmed = onDimmed)
+    private fun shootAfter(
+        name: String,
+        minutes: Int,
+        settings: Settings = Settings(),
+        onDimmed: (Boolean) -> Unit,
+    ) {
+        show(state(layout(*home)).copy(settings = settings), onDimmed = onDimmed)
         compose.mainClock.advanceTimeBy(minutes * 60_000L + 2_000)
         save(name)
     }
@@ -614,12 +619,24 @@ class DeckScreenshotTest {
     }
 
     @Test
-    fun `the touch that wakes up the deck does nothing else`() {
+    fun `the first touch on a dimmed deck does something`() {
         var isDim = false
         shootAfter("phone_dim", minutes = 5) { isDim = it }
         assertTrue(isDim)
         events.clear()
-        compose.onRoot().performTouchInput { click(center) }
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertFalse(isDim)
+        assertEquals(listOf(DeckEvent.Touched(home[1], Gesture.Next)), events)
+    }
+
+    @Test
+    fun `the touch that wakes up the deck does nothing else, if the user wants that`() {
+        var isDim = false
+        shootAfter("phone_dim", minutes = 5, Settings(touchWhileDim = false)) { isDim = it }
+        assertTrue(isDim)
+        events.clear()
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
         compose.mainClock.advanceTimeBy(1_000)
         assertFalse(isDim)
         assertEquals(emptyList<DeckEvent>(), events)

@@ -42,6 +42,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
             preferences[HAPTICS] = now.haptics
             preferences[KEEP_SCREEN_ON] = now.keepScreenOn
             preferences[DIM_AFTER] = now.dimAfter.name
+            preferences[TOUCH_WHILE_DIM] = now.touchWhileDim
             preferences[CLOCK_AFTER] = now.clockAfter.name
             preferences[WAKE_ON_TURN] = now.wakeOnTurn
             preferences[COUNTDOWN_SOUND] = now.countdownSound
@@ -55,6 +56,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
             haptics = this[HAPTICS] ?: usual.haptics,
             keepScreenOn = this[KEEP_SCREEN_ON] ?: usual.keepScreenOn,
             dimAfter = DimAfter.entries.find { it.name == this[DIM_AFTER] } ?: usual.dimAfter,
+            touchWhileDim = this[TOUCH_WHILE_DIM] ?: usual.touchWhileDim,
             clockAfter = ClockAfter.entries.find { it.name == this[CLOCK_AFTER] } ?: usual.clockAfter,
             wakeOnTurn = this[WAKE_ON_TURN] ?: usual.wakeOnTurn,
             countdownSound = this[COUNTDOWN_SOUND] ?: usual.countdownSound,
@@ -66,6 +68,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
         val HAPTICS = booleanPreferencesKey("haptics")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val DIM_AFTER = stringPreferencesKey("dim_after")
+        val TOUCH_WHILE_DIM = booleanPreferencesKey("touch_while_dim")
         val CLOCK_AFTER = stringPreferencesKey("clock_after")
         val WAKE_ON_TURN = booleanPreferencesKey("wake_on_turn")
         val COUNTDOWN_SOUND = booleanPreferencesKey("countdown_sound")

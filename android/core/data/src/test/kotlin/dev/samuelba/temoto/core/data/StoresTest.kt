@@ -39,7 +39,7 @@ class StoresTest {
         assertEquals(Settings(haptics = false), settings.settings.first())
         settings.update { it.copy(dimAfter = DimAfter.NEVER) }
         assertEquals(Settings(haptics = false, dimAfter = DimAfter.NEVER), settings.settings.first())
-        val clock = Settings(clockAfter = ClockAfter.ONE_HOUR, wakeOnTurn = false)
+        val clock = Settings(touchWhileDim = false, clockAfter = ClockAfter.ONE_HOUR, wakeOnTurn = false)
         settings.update { clock }
         assertEquals(clock, settings.settings.first())
     }

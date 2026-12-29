@@ -139,7 +139,8 @@ internal fun DeckScreen(
             state.isChoosingDesktop
         var wakes by remember { mutableIntStateOf(0) }
         val wakeOnTurn by rememberUpdatedState(state.settings.wakeOnTurn)
-        Dimming(dimAfter, state.settings.clockAfter, isNeeded, wakes, onDimmed) {
+        val settings = state.settings
+        Dimming(dimAfter, settings.clockAfter, settings.touchWhileDim, isNeeded, wakes, onDimmed) {
             key(layout.desktop) {
                 Deck(state, layout, turns, { if (wakeOnTurn) wakes++ }, onEvent, onPair, onGetApp, onSettings)
             }

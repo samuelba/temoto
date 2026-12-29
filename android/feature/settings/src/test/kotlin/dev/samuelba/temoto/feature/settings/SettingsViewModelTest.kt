@@ -37,12 +37,13 @@ class SettingsViewModelTest {
         model.onEvent(SettingsEvent.HapticsChanged(false))
         model.onEvent(SettingsEvent.KeepScreenOnChanged(false))
         model.onEvent(SettingsEvent.DimAfterChanged(DimAfter.ONE_MINUTE))
+        model.onEvent(SettingsEvent.TouchWhileDimChanged(false))
         model.onEvent(SettingsEvent.ClockAfterChanged(ClockAfter.ONE_HOUR))
         model.onEvent(SettingsEvent.WakeOnTurnChanged(false))
         model.onEvent(SettingsEvent.CountdownSoundChanged(false))
         val changed = Settings(
             haptics = false, keepScreenOn = false, dimAfter = DimAfter.ONE_MINUTE,
-            clockAfter = ClockAfter.ONE_HOUR, wakeOnTurn = false, countdownSound = false,
+            touchWhileDim = false, clockAfter = ClockAfter.ONE_HOUR, wakeOnTurn = false, countdownSound = false,
         )
         assertEquals(changed, settings.settings.value)
     }

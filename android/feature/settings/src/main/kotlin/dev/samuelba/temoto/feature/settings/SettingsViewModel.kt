@@ -35,6 +35,7 @@ sealed interface SettingsEvent {
     data class HapticsChanged(val isOn: Boolean) : SettingsEvent
     data class KeepScreenOnChanged(val isOn: Boolean) : SettingsEvent
     data class DimAfterChanged(val dimAfter: DimAfter) : SettingsEvent
+    data class TouchWhileDimChanged(val isOn: Boolean) : SettingsEvent
     data class ClockAfterChanged(val clockAfter: ClockAfter) : SettingsEvent
     data class WakeOnTurnChanged(val isOn: Boolean) : SettingsEvent
     data class DesktopChosen(val fingerprint: String) : SettingsEvent
@@ -69,6 +70,7 @@ class SettingsViewModel @Inject constructor(
             is SettingsEvent.HapticsChanged -> change { it.copy(haptics = event.isOn) }
             is SettingsEvent.KeepScreenOnChanged -> change { it.copy(keepScreenOn = event.isOn) }
             is SettingsEvent.DimAfterChanged -> change { it.copy(dimAfter = event.dimAfter) }
+            is SettingsEvent.TouchWhileDimChanged -> change { it.copy(touchWhileDim = event.isOn) }
             is SettingsEvent.ClockAfterChanged -> change { it.copy(clockAfter = event.clockAfter) }
             is SettingsEvent.WakeOnTurnChanged -> change { it.copy(wakeOnTurn = event.isOn) }
             is SettingsEvent.CountdownSoundChanged -> change { it.copy(countdownSound = event.isOn) }

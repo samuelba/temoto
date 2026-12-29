@@ -49,12 +49,14 @@ private enum class Rest { NONE, DIM, CLOCK }
 
 /**
  * Darkens [content] when it was not touched for a while, and later leaves only a clock of it, unless [isNeeded]. The
- * touch that wakes it up does nothing else. It also wakes up when [wakes] changes.
+ * touch that wakes it up does nothing else, except with [touchWhileDim] while the content can still be seen. It also
+ * wakes up when [wakes] changes.
  */
 @Composable
 internal fun Dimming(
     after: DimAfter,
     clockAfter: ClockAfter,
+    touchWhileDim: Boolean,
     isNeeded: Boolean,
     wakes: Int,
     onDimmed: (Boolean) -> Unit,
@@ -100,7 +102,8 @@ internal fun Dimming(
                 if (darkness > 0) drawRect(Color.Black, alpha = darkness)
             },
         ) { content() }
-        if (rest != Rest.NONE) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
+        val isAwake = rest == Rest.NONE || (rest == Rest.DIM && touchWhileDim)
+        if (!isAwake) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
         if (rest == Rest.CLOCK) RestingClock()
     }
 }
