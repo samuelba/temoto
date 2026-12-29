@@ -8,7 +8,7 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-val appVersion = "0.5.0" // x-release-please-version
+val appVersion = "0.6.0" // x-release-please-version
 
 android {
     namespace = "dev.samuelba.temoto"
