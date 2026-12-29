@@ -41,8 +41,6 @@ private const val STATION_ROUND = 58_500f
 /** How far out the disc of the second hand is, so that it ends just before the marks of the hours. */
 private const val STATION_DISC = 29f
 
-/** Behind the marks on a dark deck: darker than the tile, but not black. */
-internal val StationNight = Color(0xFF101216)
 internal val StationRed = Color(0xFFEB0000)
 
 /** How often a hand that never stands still is drawn, in milliseconds. */
@@ -67,7 +65,11 @@ internal fun handsAt(time: LocalTime, dial: Dial): Hands {
 internal data class DialColors(val ink: Color, val accent: Color, val plate: Color? = null)
 
 internal fun stationColors(palette: Palette) =
-    if (palette.isLight) DialColors(Color.Black, StationRed, Color.White) else DialColors(palette.text, StationRed, StationNight)
+    if (palette.isLight) {
+        DialColors(Color.Black, StationRed, Color.White)
+    } else {
+        DialColors(palette.text, StationRed, palette.background)
+    }
 
 /** A clock with hands. Lengths are in hundredths of its diameter, as in the desktop's `dial.rs`. */
 @Composable
