@@ -1,8 +1,9 @@
-//! The editors of commands.
+//! The editors of commands and of texts to type.
 
+use iced::advanced::text::highlighter::PlainText;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{Binding, KeyPress, Motion, Status};
-use iced::widget::{Space, column, row};
+use iced::widget::{Space, TextEditor, column, row};
 use iced::{Alignment, Element, Font, Length};
 use temoto_ui::icon::Icon;
 use temoto_ui::space;
@@ -13,7 +14,8 @@ use crate::editor::draft::Field;
 use crate::editor::scripts::{DIALOG_SCRIPT, Script};
 use crate::editor::style;
 
-const EXAMPLE: &str = "notify-send Hello";
+pub(super) const EXAMPLE: &str = "notify-send Hello";
+pub(super) const EXAMPLE_TEXT: &str = "Kind regards";
 /// The height of the editor in the dialog.
 const ROOM: f32 = 320.0;
 
@@ -25,17 +27,32 @@ impl App {
         example: &'a str,
     ) -> Option<Element<'a, Message>> {
         let script = self.scripts.get(field)?;
-        let editor = style::editor(example, &script.content, self.palette)
-            .font(Font::MONOSPACE)
-            .on_action(move |action| Message::Write(field, action))
-            .key_binding(move |press| match press.key {
-                // Leaves the field, but keeps the component selected.
-                Key::Named(Named::Escape) if is_focused(&press) => {
-                    Some(Binding::Sequence(vec![Binding::Unfocus]))
-                }
-                _ => binding(field, press),
-            });
+        let editor =
+            self.script_editor(field, example, script)
+                .key_binding(move |press| match press.key {
+                    // Leaves the field, but keeps the component selected.
+                    Key::Named(Named::Escape) if is_focused(&press) => {
+                        Some(Binding::Sequence(vec![Binding::Unfocus]))
+                    }
+                    _ => binding(field, press),
+                });
         Some(editor.into())
+    }
+
+    /// Commands are easier to read with letters of the same width.
+    fn script_editor<'a>(
+        &self,
+        field: Field,
+        example: &'a str,
+        script: &'a Script,
+    ) -> TextEditor<'a, PlainText, Message> {
+        let editor = style::editor(example, &script.content, self.palette)
+            .on_action(move |action| Message::Write(field, action));
+        if self.is_text(field) {
+            editor
+        } else {
+            editor.font(Font::MONOSPACE)
+        }
     }
 
     pub(super) fn enlarge_button(&self, field: Field) -> Element<'_, Message> {
@@ -43,7 +60,7 @@ impl App {
         small_icon_button(Icon::Enlarge, "More room to write", self.palette, open)
     }
 
-    /// A command below its name and the button for more room.
+    /// A command or text below its name and the button for more room.
     pub(super) fn script_field<'a>(
         &'a self,
         label: &'a str,
@@ -67,16 +84,21 @@ impl App {
         script: &'a Script,
     ) -> Element<'a, Message> {
         let palette = self.palette;
-        let editor = style::editor(EXAMPLE, &script.content, palette)
+        let is_text = self.is_text(field);
+        let example = if is_text { EXAMPLE_TEXT } else { EXAMPLE };
+        let editor = self
+            .script_editor(field, example, script)
             .id(DIALOG_SCRIPT)
-            .font(Font::MONOSPACE)
             .height(ROOM)
-            .on_action(move |action| Message::Write(field, action))
             .key_binding(move |press| binding(field, press));
         let (label, hint) = match field {
             Field::StatusScript(_) if self.is_script_unused(field) => (
                 "Use it",
                 "Ctrl+Enter to use it. Until then the old one runs.",
+            ),
+            _ if is_text => (
+                "Done",
+                "Every new line presses Enter. Ctrl+Enter when you are done.",
             ),
             _ => ("Done", "Ctrl+Enter when you are done."),
         };

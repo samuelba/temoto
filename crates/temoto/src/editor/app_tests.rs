@@ -726,3 +726,49 @@ fn a_page_starts_from_a_template_chosen_with_the_keys() {
     assert!(draft(&app).page().placements.is_empty());
     assert_eq!(draft(&app).page_index(), count);
 }
+
+#[test]
+fn a_text_to_type_is_written_in_several_lines() {
+    let mut app = app();
+    let kind = Kind::Text {
+        text: "Regards".to_owned(),
+        enter: true,
+    };
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let _ = app.update(Message::Edit(Box::new(Edit::Create(kind, None))));
+    let field = Field::Text(draft(&app).selected().unwrap().id);
+    let _ = app.update(Message::OpenScript(field));
+    act(&mut app, field, Action::Edit(text_editor::Edit::Enter));
+    write(&mut app, field, "Sam");
+    let typed = |text: &str| Kind::Text {
+        text: text.to_owned(),
+        enter: true,
+    };
+    let kind = |app: &App| draft(app).selected().unwrap().kind.clone();
+    assert_eq!(kind(&app), typed("Regards\nSam"));
+    command(&mut app, "z");
+    assert_eq!(kind(&app), typed("Regards"));
+}
+
+#[test]
+fn a_text_that_gets_too_long_keeps_its_end_and_the_cursor() {
+    let mut app = app();
+    let text = "a".repeat(temoto_deck::MAX_TYPED - 2) + "z";
+    let steps = vec![Step::Text { text, enter: false }];
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let create = Edit::Create(Kind::Sequence { steps }, None);
+    let _ = app.update(Message::Edit(Box::new(create)));
+    let id = draft(&app).selected().unwrap().id;
+    let press = Press::Tap;
+    let field = Field::Step(id, StepAt { press, index: 0 });
+    act(&mut app, field, Action::Move(Motion::DocumentStart));
+    write(&mut app, field, "b");
+    assert_eq!(app.toast, None);
+    write(&mut app, field, "c");
+    assert!(app.toast.as_ref().unwrap().is_error);
+    act(&mut app, field, Action::Edit(text_editor::Edit::Delete));
+    write(&mut app, field, "d");
+    let steps = draft(&app).selected().unwrap().kind.steps();
+    let text = "bd".to_owned() + &"a".repeat(temoto_deck::MAX_TYPED - 3) + "z";
+    assert_eq!(steps, [Step::Text { text, enter: false }]);
+}

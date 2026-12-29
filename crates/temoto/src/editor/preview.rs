@@ -644,11 +644,23 @@ fn keys_draw_with_and_without_permission() {
     let _ = app.update(Message::Record(Some(id.into())));
     render(&app, "recording");
     let text = Kind::Text {
-        text: "Kind regards".to_owned(),
+        text: "Thank you for your message, I will answer it tomorrow.\nKind regards".to_owned(),
         enter: true,
     };
     edit(&mut app, Edit::Create(text, None));
     render(&app, "typing");
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    let _ = app.update(Message::OpenScript(Field::Text(id)));
+    render(&app, "typing-dialog");
+    let step = Step::Text {
+        text: "Kind regards".to_owned(),
+        enter: false,
+    };
+    edit(
+        &mut app,
+        Edit::Create(Kind::Sequence { steps: vec![step] }, None),
+    );
+    render(&app, "typing-step");
 }
 
 #[test]

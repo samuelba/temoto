@@ -1,9 +1,9 @@
-//! Writing commands, in the inspector or in a dialog with more room.
+//! Writing commands, and texts to type, in the inspector or in a dialog with more room.
 
 use iced::Task;
 use iced::widget::operation;
 use iced::widget::text_editor::{Action, Content, Motion};
-use temoto_deck::{Component, Kind, Step};
+use temoto_deck::{Component, DeckError, Kind, MAX_TYPED, Step};
 
 use super::app::{App, Dialog, Message};
 use super::draft::{Draft, Edit, Field};
@@ -12,7 +12,7 @@ use super::steps::{Press, Slot, StepAt, steps};
 /// The editor of the dialog.
 pub const DIALOG_SCRIPT: &str = "dialog-script";
 
-/// A command with the cursor in it.
+/// A command, or a text to type, with the cursor in it.
 #[derive(Debug, Clone)]
 pub struct Script {
     text: String,
@@ -41,6 +41,18 @@ impl Script {
         Some(self.text.clone())
     }
 
+    /// Does it only as far as the text does not get too long, which would cut off its end.
+    fn perform_within(&mut self, most: usize, action: Action) -> Result<Option<String>, DeckError> {
+        let (text, cursor) = (self.text.clone(), self.content.cursor());
+        let changed = self.perform(action);
+        if self.text.chars().count() <= most {
+            return Ok(changed);
+        }
+        *self = Self::new(&text);
+        self.content.move_to(cursor);
+        Err(DeckError::LongText)
+    }
+
     /// Starts over with a text that was changed elsewhere, and else leaves the cursor alone.
     fn follow(&mut self, text: &str) {
         if self.text != text {
@@ -49,7 +61,7 @@ impl Script {
     }
 }
 
-/// The commands of the selected component.
+/// The commands and texts of the selected component.
 #[derive(Debug, Default)]
 pub struct Scripts(Vec<(Field, Script)>);
 
@@ -109,12 +121,22 @@ impl App {
     }
 
     pub fn write(&mut self, field: Field, action: Action) -> Task<Message> {
+        let is_text = self.is_text(field);
         let script = match &mut self.dialog {
             Some(Dialog::Script(of, script)) if *of == field => Some(script),
             _ => self.scripts.get_mut(field),
         };
-        let Some(text) = script.and_then(|script| script.perform(action)) else {
-            return Task::none();
+        let written = script.map_or(Ok(None), |script| {
+            if is_text {
+                script.perform_within(MAX_TYPED, action)
+            } else {
+                Ok(script.perform(action))
+            }
+        });
+        let text = match written {
+            Ok(Some(text)) => text,
+            Ok(None) => return Task::none(),
+            Err(error) => return self.warn(format!("That does not work: {error}.")),
         };
         // It runs by itself, so half a command must not count while it is typed.
         if let Field::StatusScript(_) = field {
@@ -123,6 +145,18 @@ impl App {
         match self.with_script(field, text) {
             Some(component) => self.edit(Edit::Change(component, Some(field))),
             None => Task::none(),
+        }
+    }
+
+    /// Whether it is typed on the computer, and no command.
+    pub fn is_text(&self, field: Field) -> bool {
+        let selected = self.draft.as_ref().and_then(Draft::selected);
+        match field {
+            Field::Text(_) => true,
+            Field::Step(_, StepAt { press, index }) => selected
+                .and_then(|component| steps(component, press).get(index))
+                .is_some_and(|step| matches!(step, Step::Text { .. })),
+            _ => false,
         }
     }
 
@@ -155,7 +189,7 @@ impl App {
     }
 }
 
-/// The commands that a component has.
+/// The commands and texts that a component has.
 fn scripts_of(component: &Component) -> Vec<(Field, &str)> {
     let id = component.id;
     let mut scripts = Vec::new();
@@ -164,9 +198,12 @@ fn scripts_of(component: &Component) -> Vec<(Field, &str)> {
         let status = status.as_ref();
         scripts.extend(status.map(|status| (Field::StatusScript(id), status.script.as_str())));
     }
+    if let Kind::Text { text, .. } = &component.kind {
+        scripts.push((Field::Text(id), text));
+    }
     for press in [Press::Tap, Press::Hold] {
         for (index, step) in steps(component, press).iter().enumerate() {
-            if let Step::Command { script, .. } = step {
+            if let Step::Command { script, .. } | Step::Text { text: script, .. } = step {
                 scripts.push((Field::Step(id, StepAt { press, index }), script));
             }
         }
@@ -174,29 +211,31 @@ fn scripts_of(component: &Component) -> Vec<(Field, &str)> {
     scripts
 }
 
-/// The component with another command there, if there is one.
+/// The component with another command or text there, if there is one.
 fn with_script(component: &Component, field: Field, text: String) -> Option<Component> {
     if let Field::Step(id, at) = field {
-        let Step::Command { shell, .. } = steps(component, at.press).get(at.index)? else {
-            return None;
+        let step = match steps(component, at.press).get(at.index)? {
+            Step::Command { shell, .. } => Step::Command {
+                script: text,
+                shell: *shell,
+            },
+            Step::Text { enter, .. } => Step::Text {
+                text,
+                enter: *enter,
+            },
+            _ => return None,
         };
         let slot = Slot {
             component: id,
             step: Some(at),
         };
-        let step = Step::Command {
-            script: text,
-            shell: *shell,
-        };
         return Some(slot.filled(component, step));
     }
     let mut changed = component.clone();
-    let Kind::Command { script, status, .. } = &mut changed.kind else {
-        return None;
-    };
-    match field {
-        Field::Script(_) => *script = text,
-        Field::StatusScript(_) => status.as_mut()?.script = text,
+    match (field, &mut changed.kind) {
+        (Field::Script(_), Kind::Command { script, .. }) => *script = text,
+        (Field::StatusScript(_), Kind::Command { status, .. }) => status.as_mut()?.script = text,
+        (Field::Text(_), Kind::Text { text: typed, .. }) => *typed = text,
         _ => return None,
     }
     Some(changed)

@@ -8,6 +8,7 @@ use temoto_ui::space;
 use temoto_ui::widget::pill;
 
 use super::inspector::{change, with_kind};
+use super::script::EXAMPLE;
 use crate::editor::app::{App, Message};
 use crate::editor::draft::{Draft, Field};
 use crate::editor::style;
@@ -107,7 +108,7 @@ impl App {
             move |confirm| Parts { confirm, ..parts }.changed(),
         );
         let content = column![
-            self.script_field("Command", Field::Script(component.id), "notify-send Hello"),
+            self.script_field("Command", Field::Script(component.id), EXAMPLE),
             style::field("Runs in", Row::from_iter(shells), palette)
                 .push(hint.map(|(.., hint)| style::note(*hint, palette))),
             ask,

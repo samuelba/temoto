@@ -228,6 +228,9 @@ To choose a shortcut, click it and press the keys. The desktop keeps some to its
 with Super, so there are switches for the modifiers and a list of other keys, up to F24. A shortcut
 is kept by the place of its key, so it stays the same key when you change the layout.
 
+A text can have several lines, and every new line presses Enter. In many chat apps that sends what is
+typed so far.
+
 Texts are saved as you typed them, and whoever holds the phone can type them. Do not put passwords
 there.
 
@@ -260,7 +263,7 @@ settings.
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+F | Search the components |
 | ↑ ↓ and Enter | Choose an app or icon while you search |
-| Ctrl+Enter | Use a status command that you typed, or close the dialog of a command |
+| Ctrl+Enter | Use a status command that you typed, or close the dialog of a command or text |
 | Esc | Close a dialog, or select nothing |
 
 ## The background service

@@ -10,6 +10,7 @@ use temoto_ui::{radius, space};
 use super::command::SHELLS;
 use super::inspector::change;
 use super::keys::NO_PASSWORDS;
+use super::script::EXAMPLE;
 use crate::editor::app::{App, Message};
 use crate::editor::draft::Field;
 use crate::editor::steps::{self, Press, Slot, StepAt, presses_keys};
@@ -179,7 +180,7 @@ impl App {
         ]
         .align_y(Alignment::Center);
         Column::new()
-            .push(self.script_input(field, "notify-send Hello"))
+            .push(self.script_input(field, EXAMPLE))
             .push(foot)
             .spacing(space::XS)
             .into()

@@ -114,7 +114,10 @@ impl App {
                 // What is typed for the status is not in the deck yet.
                 let is_in_deck = matches!(
                     self.dialog,
-                    Some(Dialog::Script(Field::Script(_) | Field::Step(..), _))
+                    Some(Dialog::Script(
+                        Field::Script(_) | Field::Text(_) | Field::Step(..),
+                        _
+                    ))
                 );
                 let is_undo = key.as_ref() == Key::Character("z") && !modifiers.shift();
                 match (is_in_deck, is_undo) {

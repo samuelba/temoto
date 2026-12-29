@@ -263,6 +263,7 @@ impl App {
             Dialog::Script(field, script) => {
                 let title = match field {
                     Field::StatusScript(_) => "Status command",
+                    _ if self.is_text(*field) => "Text",
                     _ => "Command",
                 };
                 (title, 760.0, self.script_dialog(*field, script))

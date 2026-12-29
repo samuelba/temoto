@@ -70,7 +70,7 @@ pub enum Dialog {
     Icons(ComponentId, Chooser),
     /// What a new page starts with.
     Pages(Chooser),
-    /// A command with more room to write it.
+    /// A command or a text, with more room to write it.
     Script(Field, Script),
 }
 
@@ -109,7 +109,7 @@ pub enum Message {
     Search(String),
     /// Text that only counts once it makes sense, such as a length of time or a color.
     Typed(Field, String),
-    /// What is done in the editor of a command.
+    /// What is done in the editor of a command or a text.
     Write(Field, text_editor::Action),
     OpenScript(Field),
     UseScript(Field),

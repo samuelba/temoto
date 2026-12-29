@@ -167,7 +167,7 @@ impl App {
             }
             Kind::Text { text, enter } => {
                 let typed = self.text_view(component, slot, text, *enter);
-                style::field("Types", typed, palette)
+                column![typed]
                     .push(style::note(NO_PASSWORDS, palette))
                     .push(self.key_access_view())
                     .spacing(space::S)
