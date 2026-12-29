@@ -1,9 +1,10 @@
 //! The editor's look, drawn from the design tokens in `temoto-ui`.
 
+use iced::advanced::text::highlighter::PlainText;
 use iced::overlay::menu;
 use iced::widget::{
-    Column, Scrollable, button, column, container, pick_list, row, scrollable, svg, text,
-    text_input, toggler,
+    Column, Scrollable, TextEditor, button, column, container, pick_list, row, scrollable, svg,
+    text, text_editor, text_input, toggler,
 };
 use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Shadow, Theme, Vector, font,
@@ -181,6 +182,34 @@ pub fn input<'a, Message: Clone + 'a>(
                 value: palette.text,
                 selection: palette.accent.scale_alpha(0.35),
             }
+        })
+}
+
+/// Several lines of text to edit, wrapped where they are too long.
+pub fn editor<'a, Message: Clone + 'a>(
+    placeholder: &'a str,
+    content: &'a text_editor::Content,
+    palette: Palette,
+) -> TextEditor<'a, PlainText, Message> {
+    text_editor(content)
+        .placeholder(placeholder)
+        .size(TEXT)
+        .padding([7.0, space::S + 2.0])
+        .wrapping(text::Wrapping::WordOrGlyph)
+        .style(move |_, status| text_editor::Style {
+            background: Background::Color(palette.background),
+            border: Border {
+                color: match status {
+                    text_editor::Status::Focused { .. } => palette.accent,
+                    text_editor::Status::Hovered => palette.muted.scale_alpha(0.6),
+                    _ => palette.border,
+                },
+                width: 1.0,
+                radius: radius::CONTROL.into(),
+            },
+            placeholder: palette.muted.scale_alpha(0.7),
+            value: palette.text,
+            selection: palette.accent.scale_alpha(0.35),
         })
 }
 

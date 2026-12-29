@@ -11,6 +11,7 @@ mod library;
 mod measures;
 mod phone;
 pub mod pickers;
+mod script;
 mod settings;
 mod sound;
 mod steps;
@@ -27,7 +28,7 @@ use temoto_ui::{radius, space};
 use super::app::{App, Carried, Dialog, Link, Message, Toast};
 use super::catalog;
 use super::devices::profile_name;
-use super::draft::{Draft, Edit};
+use super::draft::{Draft, Edit, Field};
 use super::style;
 use super::updates::Step;
 
@@ -259,6 +260,13 @@ impl App {
             Dialog::Apps(_, chooser) => ("Choose an app", 520.0, self.apps_view(chooser)),
             Dialog::Icons(_, chooser) => ("Choose an icon", 560.0, self.icons_view(chooser)),
             Dialog::Pages(chooser) => ("New page", 440.0, self.pages_view(chooser)),
+            Dialog::Script(field, script) => {
+                let title = match field {
+                    Field::StatusScript(_) => "Status command",
+                    _ => "Command",
+                };
+                (title, 760.0, self.script_dialog(*field, script))
+            }
         };
         let head = row![
             text(title).size(18).font(style::BOLD).width(Length::Fill),

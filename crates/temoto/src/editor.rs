@@ -14,6 +14,7 @@ mod pairing;
 mod pictures;
 #[cfg(test)]
 mod preview;
+mod scripts;
 mod service;
 mod sheet;
 mod source;

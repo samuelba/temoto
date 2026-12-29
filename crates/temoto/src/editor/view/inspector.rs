@@ -559,7 +559,7 @@ impl App {
         column![line].push(picker).spacing(space::XS).into()
     }
 
-    pub(super) fn typed_in(&self, field: Field) -> Option<&str> {
+    pub fn typed_in(&self, field: Field) -> Option<&str> {
         let (typed, text) = self.typed.as_ref()?;
         (*typed == field).then_some(text.as_str())
     }

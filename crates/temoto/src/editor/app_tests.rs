@@ -3,6 +3,8 @@ use temoto_deck::{
     Step, Style, TemperatureUnit,
 };
 
+use iced::widget::text_editor::{Action, Motion};
+
 use super::*;
 use crate::editor::steps::{Press, StepAt};
 use crate::editor::tile::Pose;
@@ -484,9 +486,108 @@ fn a_status_command_does_not_count_while_it_is_typed() {
     let _ = app.update(Message::Edit(Box::new(Edit::Create(command, None))));
     let id = draft(&app).selected().unwrap().id;
     let before = draft(&app).deck().clone();
-    let typed = Message::Typed(Field::StatusScript(id), "rm -rf /".to_owned());
-    let _ = app.update(typed);
+    let field = Field::StatusScript(id);
+    write(&mut app, field, "; false");
     assert_eq!(*draft(&app).deck(), before, "half a command must never run");
+    let _ = app.update(Message::OpenScript(field));
+    write(&mut app, field, " || true");
+    assert_eq!(*draft(&app).deck(), before);
+    press(&mut app, Named::Escape);
+    assert!(app.is_script_unused(field), "closing keeps what was typed");
+    let _ = app.update(Message::UseScript(field));
+    let Kind::Command { status, .. } = &draft(&app).selected().unwrap().kind else {
+        panic!("it is a command");
+    };
+    assert_eq!(status.as_ref().unwrap().script, "true; false || true");
+    assert!(!app.is_script_unused(field));
+}
+
+fn write(app: &mut App, field: Field, text: &str) {
+    for letter in text.chars() {
+        act(app, field, Action::Edit(text_editor::Edit::Insert(letter)));
+    }
+}
+
+fn act(app: &mut App, field: Field, action: Action) {
+    let _ = app.update(Message::Write(field, action));
+}
+
+fn script_of(app: &App) -> &str {
+    match &draft(app).selected().unwrap().kind {
+        Kind::Command { script, .. } => script,
+        kind => panic!("{kind:?} is no command"),
+    }
+}
+
+fn add_command(app: &mut App, script: &str) -> Field {
+    let kind = Kind::Command {
+        script: script.to_owned(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: None,
+    };
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let _ = app.update(Message::Edit(Box::new(Edit::Create(kind, None))));
+    Field::Script(draft(app).selected().unwrap().id)
+}
+
+#[test]
+fn the_cursor_stays_where_a_command_is_typed() {
+    let mut app = app();
+    let field = add_command(&mut app, "echo world");
+    for _ in 0.."world".len() {
+        act(&mut app, field, Action::Move(Motion::Left));
+    }
+    write(&mut app, field, "hello ");
+    assert_eq!(script_of(&app), "echo hello world");
+    let _ = app.update(Message::Undo);
+    assert_eq!(script_of(&app), "echo world", "typing is one step");
+    write(&mut app, field, "!");
+    assert_eq!(script_of(&app), "echo world!", "the field follows");
+}
+
+#[test]
+fn a_command_is_written_in_a_dialog() {
+    let mut app = app();
+    let field = add_command(&mut app, "cd /tmp");
+    let _ = app.update(Message::OpenScript(field));
+    let pasted = "\r\nls\r\n".to_owned().into();
+    act(
+        &mut app,
+        field,
+        Action::Edit(text_editor::Edit::Paste(pasted)),
+    );
+    write(&mut app, field, "pwd");
+    assert_eq!(script_of(&app), "cd /tmp\nls\npwd");
+    command(&mut app, "z");
+    assert_eq!(script_of(&app), "cd /tmp");
+    command(&mut app, "y");
+    let _ = app.update(Message::UseScript(field));
+    assert!(app.dialog.is_none());
+    write(&mut app, field, "!");
+    assert_eq!(script_of(&app), "cd /tmp\nls\npwd!", "both show the same");
+
+    let _ = app.update(Message::OpenScript(field));
+    let _ = app.update(Message::Select(None));
+    assert!(app.dialog.is_none(), "its command is no longer shown");
+}
+
+#[test]
+fn a_command_among_the_steps_is_written() {
+    let mut app = app();
+    let script = |script: &str| Step::Command {
+        script: script.to_owned(),
+        shell: Shell::Own,
+    };
+    let steps = vec![script("one"), Step::Mute, script("two")];
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let create = Edit::Create(Kind::Sequence { steps }, None);
+    let _ = app.update(Message::Edit(Box::new(create)));
+    let id = draft(&app).selected().unwrap().id;
+    let press = Press::Tap;
+    write(&mut app, Field::Step(id, StepAt { press, index: 2 }), "!");
+    let steps = draft(&app).selected().unwrap().kind.steps();
+    assert_eq!(steps, [script("one"), Step::Mute, script("two!")]);
 }
 
 fn command(app: &mut App, letter: &str) {

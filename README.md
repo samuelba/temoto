@@ -199,6 +199,9 @@ A command starts in your home folder, and you choose what runs it:
 | **Your shell** | Your login shell as in a terminal, so aliases, functions and `PATH` from `.bashrc` or the like work. |
 | **Terminal** | The same in a new terminal window, which stays open until you press Enter. For commands that print something or ask. |
 
+A command can have several lines. The button next to its name opens a dialog with more room to
+write.
+
 **Try it** runs the command from the editor. When one fails, there or from the phone, the end of its
 error output is shown below it. The phone only says that it failed.
 
@@ -257,6 +260,7 @@ settings.
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+F | Search the components |
 | ↑ ↓ and Enter | Choose an app or icon while you search |
+| Ctrl+Enter | Use a status command that you typed, or close the dialog of a command |
 | Esc | Close a dialog, or select nothing |
 
 ## The background service

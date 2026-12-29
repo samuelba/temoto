@@ -9,7 +9,7 @@ use temoto_deck::{Component, ComponentId, IconSource, Step, Style};
 
 use super::app::{App, Chooser, Dialog, Link, Message, choose_file};
 use super::devices::{self, Devices};
-use super::draft::{Draft, Edit};
+use super::draft::{Draft, Edit, Field};
 use super::steps::Slot;
 use super::view::pickers;
 use crate::service::request::Status;
@@ -110,6 +110,19 @@ impl App {
                 Some(choose) => self.update(choose),
                 None => Task::none(),
             },
+            Key::Character("z" | "Z" | "y") if modifiers.command() => {
+                // What is typed for the status is not in the deck yet.
+                let is_in_deck = matches!(
+                    self.dialog,
+                    Some(Dialog::Script(Field::Script(_) | Field::Step(..), _))
+                );
+                let is_undo = key.as_ref() == Key::Character("z") && !modifiers.shift();
+                match (is_in_deck, is_undo) {
+                    (false, _) => Task::none(),
+                    (true, true) => self.update(Message::Undo),
+                    (true, false) => self.update(Message::Redo),
+                }
+            }
             Key::Named(Named::ArrowDown) => self.step(0, 1),
             Key::Named(Named::ArrowUp) => self.step(0, -1),
             Key::Named(Named::ArrowRight) => self.step(1, 0),

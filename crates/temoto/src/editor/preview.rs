@@ -676,6 +676,25 @@ fn a_status_command_draws() {
 }
 
 #[test]
+fn a_long_command_wraps_and_gets_more_room() {
+    let mut app = app();
+    let script = "for lamp in kitchen desk; do\n  curl -fsS -X POST -H 'Content-Type: \
+                  application/json' -d '{\"on\": true}' \"http://$lamp.local/api/state\"\ndone";
+    let command = Kind::Command {
+        script: script.to_owned(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: None,
+    };
+    edit(&mut app, Edit::AddPage);
+    edit(&mut app, Edit::Create(command, None));
+    render(&app, "script");
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    let _ = app.update(Message::OpenScript(Field::Script(id)));
+    render(&app, "script-dialog");
+}
+
+#[test]
 fn apps_and_outputs_are_listed() {
     let mut app = app();
     edit(&mut app, Edit::AddPage);
@@ -733,4 +752,40 @@ fn steps_draw() {
     let hold = vec![Step::Page { page: None }, Step::Mute];
     edit(&mut app, Edit::Change(Component { hold, ..website }, None));
     render(&app, "hold");
+}
+
+#[test]
+fn a_click_into_a_long_command_puts_the_cursor_there() {
+    let mut app = app();
+    let script = "echo ".to_owned() + &"abcdefghi ".repeat(20);
+    let command = Kind::Command {
+        script: script.clone(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: None,
+    };
+    edit(&mut app, Edit::AddPage);
+    edit(&mut app, Edit::Create(command, None));
+    let messages: Vec<Message> = {
+        let _one = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+        let size = iced::Size::new(1280.0, 840.0);
+        let mut simulator = Simulator::with_size(iced::Settings::default(), size, app.view());
+        // The start of the second line.
+        simulator.point_at(Point::new(999.0, 175.0));
+        let _ = simulator.simulate(iced_test::simulator::click());
+        let _ = simulator.typewrite("XY");
+        let left = simulator.tap_key(Key::Named(Named::Escape));
+        assert_eq!(left, iced::event::Status::Captured, "it stays selected");
+        simulator.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    let Kind::Command { script: typed, .. } = &app.draft.as_ref().unwrap().selected().unwrap().kind
+    else {
+        panic!("it is a command");
+    };
+    let at = typed.find("XY").expect("it was typed at one place");
+    assert!((15..40).contains(&at), "the second line begins at {at}");
+    assert_eq!(typed.replace("XY", ""), script);
 }
