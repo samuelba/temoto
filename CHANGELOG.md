@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0](https://github.com/samuelba/temoto/compare/v0.4.2...v0.5.0) (2026-12-29)
+
+
+### Features
+
+* choose the colors of a button while it is on (@samuelba) ([f08fe78](https://github.com/samuelba/temoto/commit/f08fe78a30ffe0b90d3bfe3934d49e6869f9341f))
+* choose the face of the clock on the dark screen (@samuelba) ([5c8ad40](https://github.com/samuelba/temoto/commit/5c8ad407364f79d4a098d774cf87cea27f03a167))
+* close the window with Ctrl+Q (@samuelba) ([9b96f3e](https://github.com/samuelba/temoto/commit/9b96f3e01555a7f6cd93907029fa83dff3e1d7bc))
+* give a page its own number of columns and rows (@samuelba) ([09e9799](https://github.com/samuelba/temoto/commit/09e9799dfba050dbccf49a1627cfdb0e18bcd463))
+* offer the colors in use below the color picker (@samuelba) ([08f8066](https://github.com/samuelba/temoto/commit/08f8066654066f4745fa02049c82ac1991c22517))
+* react to the first touch on a dimmed deck (@samuelba) ([e273a53](https://github.com/samuelba/temoto/commit/e273a53f8ead629b75e2a18f5dcc5f746a4b160a))
+* show the clock with hands, also as in Swiss railway stations (@samuelba) ([261f701](https://github.com/samuelba/temoto/commit/261f7015c604326433d86d01e4ea649b7ce9cecf))
+* write long commands in several lines and with more room (@samuelba) ([6d2b3dc](https://github.com/samuelba/temoto/commit/6d2b3dc5081d1d5935140d4448a48a77f5101672))
+* write texts to type in several lines and with more room (@samuelba) ([730d12a](https://github.com/samuelba/temoto/commit/730d12a870bb04136f92119619e271987bdaff77))
+
+
+### Bug Fixes
+
+* keep the scrollbar of the settings inside their panel (@samuelba) ([71d5beb](https://github.com/samuelba/temoto/commit/71d5beb647880b889ebf17c81e65222912be8abb))
+
 ## [0.4.2](https://github.com/samuelba/temoto/compare/v0.4.1...v0.4.2) (2026-12-28)
 
 
