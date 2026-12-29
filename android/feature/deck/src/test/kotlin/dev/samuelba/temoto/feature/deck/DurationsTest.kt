@@ -2,10 +2,31 @@ package dev.samuelba.temoto.feature.deck
 
 import androidx.compose.ui.unit.dp
 import dev.samuelba.temoto.core.model.Area
+import dev.samuelba.temoto.core.model.Dial
+import dev.samuelba.temoto.feature.deck.tile.Hands
+import dev.samuelba.temoto.feature.deck.tile.handsAt
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DurationsTest {
+
+    @Test
+    fun `hands point to the time`() {
+        val time = LocalTime.of(15, 30, 45)
+        assertEquals(Hands(hour = 105f, minute = 184.5f, second = 270f), handsAt(time, Dial.PLAIN))
+        assertEquals("it jumps every minute", 180f, handsAt(time, Dial.STATION).minute)
+    }
+
+    @Test
+    fun `the second hand of a station waits for the full minute`() {
+        fun second(seconds: Double) =
+            handsAt(LocalTime.MIDNIGHT.plusNanos((seconds * 1e9).toLong()), Dial.STATION).second
+        assertEquals(0f, second(0.0))
+        assertEquals(180f, second(29.25), 0.01f)
+        assertEquals(360f, second(58.5), 0.01f)
+        assertEquals(360f, second(59.9))
+    }
 
     @Test
     fun `durations are short`() {

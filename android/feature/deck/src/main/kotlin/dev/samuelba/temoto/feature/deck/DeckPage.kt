@@ -30,6 +30,7 @@ import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.feature.deck.tile.ActionTile
 import dev.samuelba.temoto.feature.deck.tile.ClockTile
 import dev.samuelba.temoto.feature.deck.tile.CountdownTile
+import dev.samuelba.temoto.feature.deck.tile.DialTile
 import dev.samuelba.temoto.feature.deck.tile.GaugeTile
 import dev.samuelba.temoto.feature.deck.tile.MediaTile
 import dev.samuelba.temoto.feature.deck.tile.MicrophoneTile
@@ -139,7 +140,10 @@ private fun Component(
             GaugeTile(face, battery, control.view, state.history[placed.id].orEmpty(), modifier)
         }
         Control.Unknown -> UnknownTile(face, modifier)
-        is Control.Clock -> ClockTile(face, control, modifier)
+        is Control.Clock -> when (val dial = control.dial) {
+            null -> ClockTile(face, control, modifier)
+            else -> DialTile(face, control, dial, modifier)
+        }
         is Control.Countdown -> CountdownTile(
             face,
             total = control.millis,

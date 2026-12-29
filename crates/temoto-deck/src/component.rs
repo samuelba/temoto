@@ -51,6 +51,8 @@ pub enum Kind {
     Clock {
         seconds: bool,
         date: bool,
+        #[serde(default)]
+        face: ClockFace,
     },
     Countdown {
         seconds: u32,
@@ -116,6 +118,15 @@ pub struct OutputDevice {
     /// What the sound server calls it.
     pub id: String,
     pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ClockFace {
+    #[default]
+    Digital,
+    Analog,
+    /// As in the stations of the Swiss railways.
+    Station,
 }
 
 /// What runs a command.
@@ -399,6 +410,17 @@ mod tests {
         let output = |device| Kind::Output { device };
         assert!(output(Some(device)).is_switch());
         assert!(!output(None).is_switch());
+    }
+
+    #[test]
+    fn a_clock_saved_before_there_were_hands_stays_digital() {
+        let saved = "Clock(seconds: true, date: false)";
+        let clock = Kind::Clock {
+            seconds: true,
+            date: false,
+            face: ClockFace::Digital,
+        };
+        assert_eq!(ron::from_str::<Kind>(saved).unwrap(), clock);
     }
 
     #[test]

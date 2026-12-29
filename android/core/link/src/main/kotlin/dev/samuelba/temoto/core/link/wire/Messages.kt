@@ -22,7 +22,7 @@ internal val WireJson = Json {
 }
 
 /** What this app can do beyond the first version of the protocol. A newer desktop asks for no more than that. */
-internal val KNOWS = setOf("hold", "on", "on_colors", "text", "turn")
+internal val KNOWS = setOf("dials", "hold", "on", "on_colors", "text", "turn")
 
 @Serializable
 internal sealed interface FromPhone {
@@ -211,7 +211,7 @@ internal sealed interface WireControl {
 
     @Serializable
     @SerialName("clock")
-    data class Clock(val seconds: Boolean, val date: Boolean) : WireControl
+    data class Clock(val seconds: Boolean, val date: Boolean, val dial: WireDial? = null) : WireControl
 
     @Serializable
     @SerialName("countdown")
@@ -249,6 +249,12 @@ internal enum class WireVolumeControl {
     @SerialName("up") UP,
     @SerialName("down") DOWN,
     @SerialName("mute") MUTE,
+}
+
+@Serializable
+internal enum class WireDial {
+    @SerialName("plain") PLAIN,
+    @SerialName("station") STATION,
 }
 
 @Serializable

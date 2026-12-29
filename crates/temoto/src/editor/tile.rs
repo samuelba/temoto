@@ -1,6 +1,7 @@
 //! Components as the phone draws them, with made-up values. It mirrors the tiles of the Android
 //! app, down to the sizes at which they change.
 
+mod dial;
 mod gauge;
 mod media;
 
@@ -10,7 +11,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Padding, Radians, Size, font,
 };
 use temoto_deck::{
-    Component, IconSource, Kind, Profile, Rgb, TemperatureUnit, Theme, VolumeControl,
+    ClockFace, Component, IconSource, Kind, Profile, Rgb, TemperatureUnit, Theme, VolumeControl,
 };
 use temoto_ui::widget::mix;
 use temoto_ui::{Palette, Scheme, readable_on};
@@ -154,7 +155,16 @@ impl Face<'_> {
             | Kind::Output { .. }
             | Kind::Page { .. } => self.tile(self.picture_and_text(self.label.clone(), None)),
             Kind::Media { .. } => media::media(self),
-            Kind::Clock { seconds, date } => self.clock(*seconds, *date),
+            Kind::Clock {
+                seconds,
+                date,
+                face: ClockFace::Digital,
+            } => self.clock(*seconds, *date),
+            Kind::Clock {
+                seconds,
+                date,
+                face,
+            } => dial::dial(self, *face, *seconds, *date),
             Kind::Countdown { seconds, .. } => self.timer(&duration(*seconds)),
             Kind::Stopwatch => self.timer("0:00"),
             Kind::PreciseStopwatch => self.timer("0:00.000"),

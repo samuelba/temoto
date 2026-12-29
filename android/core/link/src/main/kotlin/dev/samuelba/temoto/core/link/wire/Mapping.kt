@@ -5,6 +5,7 @@ import dev.samuelba.temoto.core.model.Area
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.Face
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
@@ -58,7 +59,15 @@ private fun WireControl.toModel(): Control = when (this) {
     )
     WireControl.Microphone -> Control.Microphone
     WireControl.Media -> Control.Media
-    is WireControl.Clock -> Control.Clock(withSeconds = seconds, withDate = date)
+    is WireControl.Clock -> Control.Clock(
+        withSeconds = seconds,
+        withDate = date,
+        dial = when (dial) {
+            null -> null
+            WireDial.PLAIN -> Dial.PLAIN
+            WireDial.STATION -> Dial.STATION
+        },
+    )
     is WireControl.Countdown -> Control.Countdown(seconds)
     is WireControl.Stopwatch -> Control.Stopwatch(withMillis = millis)
     is WireControl.Page -> Control.Page(page?.let(::PageId))

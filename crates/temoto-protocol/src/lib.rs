@@ -13,9 +13,9 @@ mod message;
 pub use frame::{BlobId, Codec, Frame, FrameError, MAX_BLOB, MAX_MESSAGE};
 pub use hex::{BadHex, Hex};
 pub use message::{
-    ActionStatus, Area, ComponentState, Control, Countdown, Face, Fraction, FromDesktop, FromPhone,
-    Gesture, Icon, Layout, MAX_COUNTDOWNS, MAX_WANTED, Message, Orientation, Page, Pair, Placed,
-    Progress, Refusal, Secret, State, View, VolumeControl,
+    ActionStatus, Area, ComponentState, Control, Countdown, Dial, Face, Fraction, FromDesktop,
+    FromPhone, Gesture, Icon, Layout, MAX_COUNTDOWNS, MAX_WANTED, Message, Orientation, Page, Pair,
+    Placed, Progress, Refusal, Secret, State, View, VolumeControl,
 };
 
 /// Raised when an old phone app and a new desktop, or the reverse, would misunderstand each

@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -46,6 +48,7 @@ import dev.samuelba.temoto.core.model.Battery
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.Face
 import dev.samuelba.temoto.core.model.GaugeView
@@ -64,6 +67,7 @@ import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.feature.deck.tile.LocalNow
+import dev.samuelba.temoto.feature.deck.tile.StationNight
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -267,6 +271,48 @@ class DeckScreenshotTest {
     @Test
     @Config(qualifiers = "w393dp-h640dp-xhdpi")
     fun `low rows`() = shoot("phone_low_rows", state(layout(*rows)))
+
+    private val dials = arrayOf(
+        placed(71, Control.Clock(withSeconds = true, withDate = true, Dial.PLAIN), Area(0, 0, 4, 2)),
+        placed(72, Control.Clock(withSeconds = true, withDate = false, Dial.PLAIN), Area(0, 2, 1, 1)),
+        placed(73, Control.Clock(withSeconds = true, withDate = false, Dial.STATION), Area(1, 2, 1, 1)),
+        placed(74, Control.Clock(withSeconds = false, withDate = true, Dial.PLAIN), Area(2, 2, 2, 1)),
+        placed(75, Control.Clock(withSeconds = true, withDate = true, Dial.STATION), Area(0, 3, 3, 3)),
+        placed(76, Control.Clock(withSeconds = true, withDate = true, Dial.STATION), Area(0, 6, 4, 1)),
+    )
+
+    @Test
+    fun `clocks with hands`() {
+        val time = now + 36_000
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides { time }) {
+                DeckScreen(state(layout(*dials)), events::add, {}, {}, {})
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        save("phone_dials")
+        val shown = DateTimeFormatter.ofPattern("h:mm").format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
+        compose.onAllNodesWithContentDescription(shown, substring = true).assertCountEquals(dials.size)
+        val (mark, plate) = stationColors()
+        assertEquals(StationNight, plate)
+        assertTrue("light marks", mark.luminance() > 0.7f)
+    }
+
+    /** That of the mark at the top of the largest one, and that next to it. */
+    private fun stationColors(): Pair<Color, Color> {
+        val large = SemanticsMatcher("is large") { it.size.width == it.size.height && it.size.width > 400 }
+        val pixels = compose.onNode(hasContentDescription(":", substring = true) and large).captureToImage().toPixelMap()
+        fun at(x: Float, y: Float) = pixels[(pixels.width * x).toInt(), (pixels.height * y).toInt()]
+        return at(0.5f, 0.09f) to at(0.6f, 0.115f)
+    }
+
+    @Test
+    fun `clocks with hands in large letters`() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        shoot("phone_dials_large", state(layout(*dials, isLight = true)))
+        assertEquals(Color.Black to Color.White, stationColors())
+    }
 
     @Test
     fun light() = shoot("phone_light", state(layout(*home, isLight = true)))

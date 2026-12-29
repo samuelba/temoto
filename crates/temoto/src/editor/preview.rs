@@ -9,9 +9,9 @@ use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
-    Area, Component, Grid, Heat, Kind, Metric, MetricOptions, MetricView, Modifier, Orientation,
-    OutputDevice, Rgb, Shell, Shortcut, SpaceShown, SpeedUnit, StatusCommand, StatusShown, Step,
-    Style, TemperatureUnit, Theme,
+    Area, ClockFace, Component, Grid, Heat, Kind, Metric, MetricOptions, MetricView, Modifier,
+    Orientation, OutputDevice, Rgb, Shell, Shortcut, SpaceShown, SpeedUnit, StatusCommand,
+    StatusShown, Step, Style, TemperatureUnit, Theme,
 };
 use temoto_link::hub::UsbPhone;
 use temoto_system::audio::Output;
@@ -292,6 +292,28 @@ fn a_temperature_draws_as_warm_as_the_background_that_is_set() {
     let red = Hsv::from_rgb([0xb9, 0x1c, 0x1c]);
     let _ = app.update(Message::OpenColor(Some((Field::Heat(id, 1), red))));
     render(&app, "hot");
+}
+
+#[test]
+fn clocks_with_hands_draw() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let clocks = [
+        (ClockFace::Analog, true, Area::new(0, 0, 4, 2)),
+        (ClockFace::Analog, false, Area::new(0, 2, 1, 1)),
+        (ClockFace::Station, false, Area::new(1, 2, 1, 1)),
+        (ClockFace::Analog, true, Area::new(2, 2, 2, 1)),
+        (ClockFace::Station, true, Area::new(0, 3, 3, 3)),
+    ];
+    for (face, date, area) in clocks {
+        let kind = Kind::Clock {
+            seconds: true,
+            date,
+            face,
+        };
+        edit(&mut app, Edit::Create(kind, Some(area)));
+    }
+    render(&app, "clocks");
 }
 
 #[test]

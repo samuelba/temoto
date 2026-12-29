@@ -3,7 +3,8 @@
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
 use iced::{Alignment, Element, Font, Length};
 use temoto_deck::{
-    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, Rgb, Style, TemperatureUnit, VolumeControl,
+    ClockFace, Component, Heat, IconSource, Kind, MAX_TEXT, Metric, Rgb, Style, TemperatureUnit,
+    VolumeControl,
 };
 use temoto_ui::hsv::Hsv;
 use temoto_ui::icon::Icon;
@@ -25,6 +26,12 @@ const VOLUME_CONTROLS: [(VolumeControl, &str); 4] = [
     (VolumeControl::Down, "Down"),
     (VolumeControl::Up, "Up"),
 ];
+const CLOCK_FACES: [(ClockFace, &str); 3] = [
+    (ClockFace::Digital, "Digital"),
+    (ClockFace::Analog, "Analog"),
+    (ClockFace::Station, "Railway"),
+];
+const STATION_CREDIT: &str = "Design by Hans Hilfiker. © by Mondaine & SBB CFF FFS.";
 const TIMES: [(u32, &str); 5] = [
     (60, "1"),
     (300, "5"),
@@ -131,19 +138,11 @@ impl App {
                 style::field("Goes to", list, palette).into()
             }
             Kind::Media { player } => self.player_view(component, player.as_ref()),
-            Kind::Clock { seconds, date } => {
-                let (seconds, date) = (*seconds, *date);
-                column![
-                    style::switch("Show seconds", seconds, palette, move |seconds| set(
-                        Kind::Clock { seconds, date }
-                    )),
-                    style::switch("Show the date", date, palette, move |date| set(
-                        Kind::Clock { seconds, date }
-                    )),
-                ]
-                .spacing(space::S)
-                .into()
-            }
+            Kind::Clock {
+                seconds,
+                date,
+                face,
+            } => self.clock_view(component, *seconds, *date, *face),
             Kind::Countdown {
                 seconds,
                 notify,
@@ -181,6 +180,40 @@ impl App {
                 options,
             } => self.metric_view(component, metric, *view, options),
         })
+    }
+
+    fn clock_view<'a>(
+        &'a self,
+        component: &'a Component,
+        seconds: bool,
+        date: bool,
+        face: ClockFace,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        let set = move |seconds, date, face| {
+            let kind = Kind::Clock {
+                seconds,
+                date,
+                face,
+            };
+            change(with_kind(component, kind), None)
+        };
+        let faces = CLOCK_FACES
+            .map(|(each, name)| pill(name, each == face, palette, set(seconds, date, each)));
+        let too_old = (face != ClockFace::Digital).then(|| self.too_old_view("dials"));
+        column![
+            style::field("Face", Row::from_iter(faces), palette)
+                .push((face == ClockFace::Station).then(|| style::note(STATION_CREDIT, palette)))
+                .push(too_old.flatten()),
+            style::switch("Show seconds", seconds, palette, move |seconds| set(
+                seconds, date, face
+            )),
+            style::switch("Show the date", date, palette, move |date| set(
+                seconds, date, face
+            )),
+        ]
+        .spacing(space::S)
+        .into()
     }
 
     fn player_view<'a>(

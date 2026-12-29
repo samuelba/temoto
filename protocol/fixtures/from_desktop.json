@@ -300,6 +300,38 @@
             },
             "face": {},
             "id": 18
+          },
+          {
+            "area": {
+              "column": 2,
+              "height": 1,
+              "row": 4,
+              "width": 1
+            },
+            "control": {
+              "date": true,
+              "dial": "plain",
+              "seconds": true,
+              "type": "clock"
+            },
+            "face": {},
+            "id": 19
+          },
+          {
+            "area": {
+              "column": 3,
+              "height": 1,
+              "row": 4,
+              "width": 1
+            },
+            "control": {
+              "date": false,
+              "dial": "station",
+              "seconds": true,
+              "type": "clock"
+            },
+            "face": {},
+            "id": 20
           }
         ],
         "id": 100,

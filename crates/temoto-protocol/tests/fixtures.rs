@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use temoto_protocol::{
-    ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Face, FromDesktop, FromPhone,
-    Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Pair,
-    Placed, Progress, Refusal, Secret, State, VERSION, View, VolumeControl,
+    ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Dial, Face, FromDesktop,
+    FromPhone, Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation,
+    Page, Pair, Placed, Progress, Refusal, Secret, State, VERSION, View, VolumeControl,
 };
 
 fn from_phone() -> Vec<FromPhone> {
@@ -158,6 +158,7 @@ fn controls() -> Vec<Control> {
         Control::Clock {
             seconds: true,
             date: false,
+            dial: None,
         },
         Control::Countdown { seconds: 300 },
         Control::Stopwatch { millis: false },
@@ -176,6 +177,16 @@ fn controls() -> Vec<Control> {
         Control::Gauge { view: View::Bar },
         Control::Gauge { view: View::Graph },
         Control::PhoneBattery { view: View::Bar },
+        Control::Clock {
+            seconds: true,
+            date: true,
+            dial: Some(Dial::Plain),
+        },
+        Control::Clock {
+            seconds: true,
+            date: false,
+            dial: Some(Dial::Station),
+        },
     ]
 }
 

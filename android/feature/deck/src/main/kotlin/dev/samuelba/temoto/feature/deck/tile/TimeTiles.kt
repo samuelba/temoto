@@ -18,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -59,9 +60,14 @@ internal val LocalNow = staticCompositionLocalOf<() -> Long> { System::currentTi
 
 /** The time, looked at again just after every full second counted from [phase], or after [every] so many milliseconds. */
 @Composable
-internal fun secondsFrom(phase: Long, isRunning: Boolean = true, every: Long = 1_000): Long {
+internal fun secondsFrom(phase: Long, isRunning: Boolean = true, every: Long = 1_000): Long =
+    ticksFrom(phase, isRunning, every).value
+
+/** The same, to be read only where it matters. */
+@Composable
+internal fun ticksFrom(phase: Long, isRunning: Boolean = true, every: Long = 1_000): State<Long> {
     val clock = LocalNow.current
-    val now by key(phase, isRunning, every, clock) {
+    return key(phase, isRunning, every, clock) {
         produceState(clock()) {
             while (isRunning) {
                 delay(every - Math.floorMod(value - phase, every))
@@ -69,7 +75,6 @@ internal fun secondsFrom(phase: Long, isRunning: Boolean = true, every: Long = 1
             }
         }
     }
-    return now
 }
 
 /** The time, looked at again for every picture the screen shows. */
@@ -99,12 +104,16 @@ private fun formatOf(locale: Locale, skeleton: String) =
     DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
 
 @Composable
+internal fun rememberFormat(skeleton: String): DateTimeFormatter {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale, skeleton) { formatOf(locale, skeleton) }
+}
+
+@Composable
 internal fun ClockTile(face: TileFace, clock: Control.Clock, modifier: Modifier) {
     val now = secondsFrom(phase = 0)
-    val locale = LocalConfiguration.current.locales[0]
-    val isLong = face.size.width >= 200.dp
     val time = rememberTimeFormat(clock.withSeconds)
-    val date = remember(locale, isLong) { formatOf(locale, if (isLong) "EEEEdMMMM" else "EEEdMMM") }
+    val date = rememberFormat(if (face.size.width >= 200.dp) "EEEEdMMMM" else "EEEdMMM")
     val moment = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
     Tile(face, action = null, modifier) {
         Column(

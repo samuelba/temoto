@@ -1,8 +1,8 @@
 //! Turns a profile of the deck into what a phone draws. What a component runs stays here.
 
 use temoto_deck::{
-    Component, Deck, IconSource, Kind, MAX_TEXT, Metric, MetricOptions, MetricView, Orientation,
-    PageId, Profile, Rgb, SpaceShown, VolumeControl, Website,
+    ClockFace, Component, Deck, IconSource, Kind, MAX_TEXT, Metric, MetricOptions, MetricView,
+    Orientation, PageId, Profile, Rgb, SpaceShown, VolumeControl, Website,
 };
 use temoto_protocol as protocol;
 use temoto_system::icons::GLOBE;
@@ -73,9 +73,18 @@ fn control(component: &Component, profile: &Profile) -> protocol::Control {
         },
         Kind::Microphone => protocol::Control::Microphone,
         Kind::Media { .. } => protocol::Control::Media,
-        Kind::Clock { seconds, date } => protocol::Control::Clock {
+        Kind::Clock {
+            seconds,
+            date,
+            face,
+        } => protocol::Control::Clock {
             seconds: *seconds,
             date: *date,
+            dial: match face {
+                ClockFace::Digital => None,
+                ClockFace::Analog => Some(protocol::Dial::Plain),
+                ClockFace::Station => Some(protocol::Dial::Station),
+            },
         },
         Kind::Countdown { seconds, .. } => protocol::Control::Countdown { seconds: *seconds },
         Kind::Stopwatch => protocol::Control::Stopwatch { millis: false },
@@ -375,6 +384,24 @@ mod tests {
         let hidden = shown(app(), hidden).face;
         assert_eq!(hidden.label, None);
         assert!(!hidden.icon.unwrap().tint, "falls back to the app's own");
+    }
+
+    #[test]
+    fn a_clock_has_hands_unless_it_is_digital() {
+        let dial = |face| {
+            let kind = Kind::Clock {
+                seconds: true,
+                date: false,
+                face,
+            };
+            match shown(kind, Style::default()).control {
+                Control::Clock { dial, .. } => dial,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(dial(ClockFace::Digital), None);
+        assert_eq!(dial(ClockFace::Analog), Some(protocol::Dial::Plain));
+        assert_eq!(dial(ClockFace::Station), Some(protocol::Dial::Station));
     }
 
     #[test]

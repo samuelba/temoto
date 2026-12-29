@@ -12,8 +12,8 @@ mod temperature;
 mod website;
 
 pub use component::{
-    Component, ComponentId, Heat, IconSource, Kind, OutputDevice, Rgb, Shell, StatusCommand,
-    StatusShown, Style, VolumeControl,
+    ClockFace, Component, ComponentId, Heat, IconSource, Kind, OutputDevice, Rgb, Shell,
+    StatusCommand, StatusShown, Style, VolumeControl,
 };
 pub use deck::{
     Deck, DeckError, MAX_APPS, MAX_PAGES, MAX_SHOWN, MAX_TEXT, Orientation, Page, PageId,

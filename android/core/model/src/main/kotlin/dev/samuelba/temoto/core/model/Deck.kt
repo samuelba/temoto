@@ -74,7 +74,9 @@ sealed interface Control {
     data class Volume(val control: VolumeControl) : Control
     data object Microphone : Control
     data object Media : Control
-    data class Clock(val withSeconds: Boolean, val withDate: Boolean) : Control
+
+    /** Digital without a [dial]. */
+    data class Clock(val withSeconds: Boolean, val withDate: Boolean, val dial: Dial? = null) : Control
 
     /** [usual] is what the desktop says, and [seconds] what the user of this phone made of it. */
     data class Countdown(val seconds: Long, val usual: Long = seconds) : Control
@@ -93,6 +95,9 @@ sealed interface Control {
 }
 
 enum class VolumeControl { SLIDER, UP, DOWN, MUTE }
+
+/** How a clock with hands looks. The one of a [STATION] is that of the Swiss railways. */
+enum class Dial { PLAIN, STATION }
 
 enum class GaugeView { VALUE, BAR, GRAPH }
 

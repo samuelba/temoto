@@ -274,6 +274,9 @@ pub enum Control {
     Clock {
         seconds: bool,
         date: bool,
+        /// Shows hands in place of digits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dial: Option<Dial>,
     },
     Countdown {
         seconds: u32,
@@ -309,6 +312,14 @@ pub enum VolumeControl {
     Up,
     Down,
     Mute,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dial {
+    Plain,
+    /// As in the stations of the Swiss railways.
+    Station,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

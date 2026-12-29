@@ -1,6 +1,8 @@
 //! The deck of a new user: enough to see what Temoto can do.
 
-use temoto_deck::{Area, Deck, DeckError, Grid, Kind, Orientation, Style, VolumeControl};
+use temoto_deck::{
+    Area, ClockFace, Deck, DeckError, Grid, Kind, Orientation, Style, VolumeControl,
+};
 
 use crate::templates::Template;
 
@@ -12,6 +14,7 @@ pub fn deck() -> Result<Deck, DeckError> {
     let clock = Kind::Clock {
         seconds: false,
         date: true,
+        face: ClockFace::Digital,
     };
     let parts = [
         (clock, Area::new(0, 0, 4, 1)),
