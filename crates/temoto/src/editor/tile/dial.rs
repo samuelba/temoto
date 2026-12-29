@@ -17,8 +17,6 @@ const SECONDS: f32 = 36.0;
 const STATION_ROUND: f32 = 58.5;
 /// How far out the disc of the second hand is, so that it ends just before the marks of the hours.
 const STATION_DISC: f32 = 29.0;
-/// Behind the marks on a dark deck: darker than the tile, but not black.
-const STATION_NIGHT: Color = Color::from_rgb8(0x10, 0x12, 0x16);
 const STATION_RED: Color = Color::from_rgb(0.92, 0.0, 0.0);
 
 /// A hand or a mark, from `from` to `to` away from the center.
@@ -56,7 +54,7 @@ pub(super) fn dial<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     let (plate, ink) = match (kind, face.palette.scheme) {
         (ClockFace::Station, Scheme::Light) => (Some(Color::WHITE), Color::BLACK),
-        (ClockFace::Station, Scheme::Dark) => (Some(STATION_NIGHT), face.palette.text),
+        (ClockFace::Station, Scheme::Dark) => (Some(face.palette.background), face.palette.text),
         _ => (None, face.foreground),
     };
     let picture = canvas_widget(Dial {

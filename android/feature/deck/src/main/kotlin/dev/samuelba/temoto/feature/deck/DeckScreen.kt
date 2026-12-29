@@ -48,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -164,17 +166,18 @@ private fun Deck(
     onGetApp: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    val pager = rememberPagerState { layout.pages.size }
-    val pages by rememberUpdatedState(layout.pages)
+    val pager = rememberPagerState(PageLoop.START) { PageLoop.SLOTS }
+    val loop = remember(layout.pages) { PageLoop(layout.pages) }
+    val currentLoop by rememberUpdatedState(loop)
     val report by rememberUpdatedState(onEvent)
     val scope = rememberCoroutineScope()
     val goTo = { page: PageId ->
-        val index = pages.indexOfFirst { it.id == page }
-        if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
-        index >= 0
+        val slot = currentLoop.slotOf(page, from = pager.currentPage)
+        if (slot != null) scope.launch { pager.animateScrollToPage(slot) }
+        slot != null
     }
     LaunchedEffect(pager) {
-        snapshotFlow { pages.getOrNull(pager.settledPage)?.id }
+        snapshotFlow { currentLoop.pageAt(pager.settledPage)?.id }
             .collect { page -> if (page != null) report(DeckEvent.PageShown(page)) }
     }
     LaunchedEffect(turns) { turns.collect { if (goTo(it)) onTurned() } }
@@ -182,8 +185,10 @@ private fun Deck(
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.background).safeDrawingPadding().wandering()) {
         val isWide = maxWidth > maxHeight
         val content = @Composable { modifier: Modifier ->
-            HorizontalPager(pager, modifier, key = { layout.pages.getOrNull(it)?.id?.value ?: it }) { index ->
-                layout.pages.getOrNull(index)?.let { DeckPage(it, layout, state, onEvent, { page -> goTo(page) }, Modifier.fillMaxSize()) }
+            // The pager itself would tell a screen reader of all its slots.
+            val counted = modifier.semantics { collectionInfo = CollectionInfo(rowCount = 1, columnCount = loop.pages.size) }
+            HorizontalPager(pager, counted, userScrollEnabled = loop.canTurn, key = loop::keyAt) { slot ->
+                loop.pageAt(slot)?.let { DeckPage(it, layout, state, onEvent, { page -> goTo(page) }, Modifier.fillMaxSize()) }
             }
         }
         if (isWide) {
@@ -195,7 +200,7 @@ private fun Deck(
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     StatusIcon(state.status, onDesktops)
-                    Column(Modifier.pageNumber(pager), Arrangement.spacedBy(8.dp)) { Dots(pager) }
+                    Column(Modifier.pageNumber(pager, loop), Arrangement.spacedBy(8.dp)) { Dots(pager, loop) }
                     SettingsButton(onSettings)
                 }
             }
@@ -208,7 +213,7 @@ private fun Deck(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StatusIcon(state.status, onDesktops)
-                    Row(Modifier.pageNumber(pager), Arrangement.spacedBy(8.dp)) { Dots(pager) }
+                    Row(Modifier.pageNumber(pager, loop), Arrangement.spacedBy(8.dp)) { Dots(pager, loop) }
                     SettingsButton(onSettings)
                 }
             }
@@ -229,17 +234,18 @@ private fun Deck(
 }
 
 @Composable
-private fun Modifier.pageNumber(pager: PagerState): Modifier {
-    val description = stringResource(R.string.deck_page, pager.currentPage + 1, pager.pageCount)
+private fun Modifier.pageNumber(pager: PagerState, loop: PageLoop): Modifier {
+    val description = stringResource(R.string.deck_page, loop.indexAt(pager.currentPage) + 1, loop.pages.size)
     return semantics(mergeDescendants = true) { contentDescription = description }
 }
 
 @Composable
-private fun Dots(pager: PagerState) {
-    if (pager.pageCount < 2) return
+private fun Dots(pager: PagerState, loop: PageLoop) {
+    if (!loop.canTurn) return
     val palette = LocalPalette.current
-    repeat(pager.pageCount) { index ->
-        val color = if (index == pager.currentPage) palette.accent else palette.muted.copy(alpha = 0.4f)
+    val current = loop.indexAt(pager.currentPage)
+    repeat(loop.pages.size) { index ->
+        val color = if (index == current) palette.accent else palette.muted.copy(alpha = 0.4f)
         Box(Modifier.size(7.dp).background(color, CircleShape))
     }
 }

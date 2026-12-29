@@ -41,6 +41,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
 import dev.samuelba.temoto.core.designsystem.Feel
 import dev.samuelba.temoto.core.designsystem.LocalFeel
+import dev.samuelba.temoto.core.designsystem.Palette
 import dev.samuelba.temoto.core.designsystem.rememberFeel
 import dev.samuelba.temoto.core.model.ActionStatus
 import dev.samuelba.temoto.core.model.Area
@@ -68,7 +69,6 @@ import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.feature.deck.tile.LocalNow
-import dev.samuelba.temoto.feature.deck.tile.StationNight
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -301,7 +301,7 @@ class DeckScreenshotTest {
         val shown = DateTimeFormatter.ofPattern("h:mm").format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
         compose.onAllNodesWithContentDescription(shown, substring = true).assertCountEquals(dials.size)
         val (mark, plate) = stationColors()
-        assertEquals(StationNight, plate)
+        assertEquals(Palette.Dark.background, plate)
         assertTrue("light marks", mark.luminance() > 0.7f)
     }
 
