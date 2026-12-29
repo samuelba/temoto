@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/samuelba/temoto/compare/v0.5.0...v0.6.0) (2026-12-29)
+
+
+### Features
+
+* swipe from the last page to the first and back (@samuelba) ([bf5ee9f](https://github.com/samuelba/temoto/commit/bf5ee9fdb896b0e678df27707aa9d7dadb82b28c))
+
+
+### Bug Fixes
+
+* draw the dark station dial on the background of the theme (@samuelba) ([740fefc](https://github.com/samuelba/temoto/commit/740fefcaeaf0608e4ce51e8a154ab7cb762b513f))
+
 ## [0.5.0](https://github.com/samuelba/temoto/compare/v0.4.2...v0.5.0) (2026-12-29)
 
 
