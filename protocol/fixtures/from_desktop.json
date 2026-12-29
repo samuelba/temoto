@@ -339,6 +339,10 @@
       },
       {
         "components": [],
+        "grid": {
+          "columns": 3,
+          "rows": 5
+        },
         "id": 101,
         "name": ""
       }

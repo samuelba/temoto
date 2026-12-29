@@ -21,6 +21,10 @@ pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::L
     let pages = profile.pages.iter().map(|page| protocol::Page {
         id: page.id.0,
         name: page.name.clone(),
+        grid: page.grid.map(|grid| protocol::Grid {
+            columns: grid.columns(),
+            rows: grid.rows(),
+        }),
         components: page
             .placements
             .iter()
@@ -402,6 +406,20 @@ mod tests {
         assert_eq!(dial(ClockFace::Digital), None);
         assert_eq!(dial(ClockFace::Analog), Some(protocol::Dial::Plain));
         assert_eq!(dial(ClockFace::Station), Some(protocol::Dial::Station));
+    }
+
+    #[test]
+    fn only_a_page_with_its_own_grid_has_one() {
+        let grid = Grid::new(4, 6).unwrap();
+        let (deck, profile) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
+        let (deck, page) = deck.add_page(profile, "").unwrap();
+        let own = Grid::new(2, 3).unwrap();
+        let deck = deck.set_page_grid(profile, page, Some(own)).unwrap();
+        let layout = layout(&deck, &deck.profiles[0], &Installed);
+        let grids: Vec<_> = layout.pages.iter().map(|page| page.grid).collect();
+        let (columns, rows) = (2, 3);
+        assert_eq!(grids, [None, Some(protocol::Grid { columns, rows })]);
+        assert_eq!((layout.columns, layout.rows), (4, 6));
     }
 
     #[test]

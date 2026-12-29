@@ -100,6 +100,7 @@ impl Deck {
             })
             .collect::<Result<_, DeckError>>()?;
         let copy = Page {
+            grid: original.grid,
             placements,
             ..Page::empty(PageId(deck.take_id()?), free_name(&original.name, &taken))
         };
@@ -146,6 +147,8 @@ mod tests {
         let deck = deck.place(profile, page, button, area).unwrap();
         let apps = ["editor".to_owned()];
         let deck = deck.set_page_apps(profile, page, &apps).unwrap();
+        let grid = Some(Grid::new(5, 2).unwrap());
+        let deck = deck.set_page_grid(profile, page, grid).unwrap();
 
         let (with, copy) = deck.duplicate_page(profile, page).unwrap();
         with.validate().unwrap();
@@ -160,6 +163,7 @@ mod tests {
             (&pages[0].apps[..], &pages[1].apps[..]),
             (&apps[..], &[][..])
         );
+        assert_eq!((pages[1].grid, pages[2].grid), (grid, None));
         let placed = pages[1].placements[0];
         assert_eq!(placed.area, area);
         assert_ne!(placed.component, button);

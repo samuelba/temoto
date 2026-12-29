@@ -22,7 +22,7 @@ internal val WireJson = Json {
 }
 
 /** What this app can do beyond the first version of the protocol. A newer desktop asks for no more than that. */
-internal val KNOWS = setOf("dials", "hold", "on", "on_colors", "text", "turn")
+internal val KNOWS = setOf("dials", "grids", "hold", "on", "on_colors", "text", "turn")
 
 @Serializable
 internal sealed interface FromPhone {
@@ -174,7 +174,15 @@ internal enum class WireOrientation {
 }
 
 @Serializable
-internal data class WirePage(val id: Long, val name: String, val components: List<WirePlaced>)
+internal data class WirePage(
+    val id: Long,
+    val name: String,
+    val components: List<WirePlaced>,
+    val grid: WireGrid? = null,
+)
+
+@Serializable
+internal data class WireGrid(val columns: Int, val rows: Int)
 
 @Serializable
 internal data class WirePlaced(val id: Long, val area: WireArea, val control: WireControl, val face: WireFace)

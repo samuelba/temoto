@@ -46,6 +46,15 @@ impl Grid {
         self.rows
     }
 
+    /// With rows for columns.
+    #[must_use]
+    pub const fn turned(self) -> Self {
+        Self {
+            columns: self.rows,
+            rows: self.columns,
+        }
+    }
+
     /// A default size in the cells of this grid: more of them on a fine grid, so that a new
     /// component starts about as large as on a coarse one.
     #[must_use]

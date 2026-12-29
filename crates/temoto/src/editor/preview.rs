@@ -317,6 +317,17 @@ fn clocks_with_hands_draw() {
 }
 
 #[test]
+fn a_page_with_its_own_grid_draws() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let grid = Grid::new(3, 4).unwrap();
+    edit(&mut app, Edit::SetPageGrid(Some(grid)));
+    edit(&mut app, Edit::Create(Kind::Microphone, None));
+    app.draft.as_mut().unwrap().select(None);
+    render(&app, "page_grid");
+}
+
+#[test]
 fn dragging_shows_where_things_go() {
     let mut app = app();
     let id = app.draft.as_ref().unwrap().page().placements[4].component;

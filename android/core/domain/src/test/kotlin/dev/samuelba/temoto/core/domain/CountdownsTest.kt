@@ -7,6 +7,7 @@ import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.CountdownEnd
 import dev.samuelba.temoto.core.model.CountdownEnds
 import dev.samuelba.temoto.core.model.Face
+import dev.samuelba.temoto.core.model.Grid
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.Orientation
 import dev.samuelba.temoto.core.model.Page
@@ -36,7 +37,7 @@ class CountdownsTest {
     )
     private val deck = FakeDeckRepository(
         Layout(
-            4, 6, Orientation.PORTRAIT, isLight = false, accent = null,
+            Grid(4, 6), Orientation.PORTRAIT, isLight = false, accent = null,
             listOf(
                 Page(
                     PageId(1), "Home",

@@ -129,6 +129,39 @@ fn a_smaller_grid_tells_what_left() {
 }
 
 #[test]
+fn a_page_gets_its_own_grid_and_follows_the_profile_again() {
+    let mut draft = draft();
+    let usual = draft.grid();
+    let small = Grid::new(4, 6).unwrap();
+    let first = draft.page().id;
+    let second = draft.profile().pages[1].clone();
+    let note = draft.edit(Edit::SetPageGrid(Some(small))).unwrap();
+    assert!(matches!(note, Some(Note::Lost(_))));
+    assert_eq!((draft.grid(), draft.profile().grid), (small, usual));
+    assert_eq!(draft.profile().pages[1], second);
+
+    draft.open_page(second.id);
+    assert_eq!(draft.grid(), usual);
+    draft.open_page(first);
+    assert_eq!(draft.edit(Edit::SetPageGrid(None)).unwrap(), None);
+    assert_eq!(draft.grid(), usual);
+}
+
+#[test]
+fn new_and_pasted_components_use_the_grid_of_the_page() {
+    let mut draft = empty();
+    let grid = Grid::new(1, 3).unwrap();
+    draft.edit(Edit::SetPageGrid(Some(grid))).unwrap();
+    draft.edit(Edit::Create(Kind::Microphone, None)).unwrap();
+    let copied = draft.selected_ids().iter().copied().collect::<Vec<_>>();
+    draft.edit(Edit::Duplicate(copied.clone())).unwrap();
+    draft.edit(Edit::Duplicate(copied)).unwrap();
+    let placements = &draft.page().placements;
+    let areas: Vec<_> = placements.iter().map(|on| on.area).collect();
+    assert_eq!(areas, [0, 1, 2].map(|row| Area::new(0, row, 1, 1)));
+}
+
+#[test]
 fn a_reloaded_deck_shows_the_same_page() {
     let mut draft = draft();
     let second = draft.profile().pages[1].id;

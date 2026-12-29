@@ -72,7 +72,7 @@ impl App {
 
     fn phone<'a>(&'a self, draft: &'a Draft, screen: Screen, scale: f32) -> Element<'a, Message> {
         let palette = phone_palette(draft.profile().theme);
-        let cells = Cells::new(screen, draft.profile().grid, scale);
+        let cells = Cells::new(screen, draft.grid(), scale);
         let preview = self.drag.map(|dragged| (dragged, draft.arranged(dragged)));
         let targets = match &preview {
             Some((dragged, result)) => self.drag_targets(*dragged, result.is_ok()),

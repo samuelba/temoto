@@ -151,6 +151,9 @@ which you change like any other. The keys on the page for coding are those of VS
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
 
+All pages have the grid of their profile. **Grid of this page** gives a single page more or fewer
+columns and rows, and leaves the others as they are.
+
 ### Pages that follow your apps
 
 Under **Follows apps** in the settings of a page, choose the apps it is for. While one of them is in

@@ -22,6 +22,7 @@ import dev.samuelba.temoto.core.model.Area
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.Grid
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.Page
 import dev.samuelba.temoto.core.model.PageId
@@ -49,9 +50,10 @@ private val EDGE = 12.dp
 private val GAP = 10.dp
 
 /** Where the cells of a page are. They fill it, whatever shape that gives them. */
-internal class CellGrid(width: Dp, height: Dp, columns: Int, rows: Int) {
-    private val gap = minOf(GAP, width / (2 * columns - 1), height / (2 * rows - 1)).coerceAtLeast(0.dp)
-    private val cell = DpSize((width + gap) / columns - gap, (height + gap) / rows - gap)
+internal class CellGrid(width: Dp, height: Dp, grid: Grid) {
+    private val gap =
+        minOf(GAP, width / (2 * grid.columns - 1), height / (2 * grid.rows - 1)).coerceAtLeast(0.dp)
+    private val cell = DpSize((width + gap) / grid.columns - gap, (height + gap) / grid.rows - gap)
 
     fun x(area: Area): Dp = (cell.width + gap) * area.column
     fun y(area: Area): Dp = (cell.height + gap) * area.row
@@ -80,7 +82,7 @@ internal fun DeckPage(
                 textAlign = TextAlign.Center,
             )
         }
-        val grid = CellGrid(maxWidth, maxHeight, layout.columns, layout.rows)
+        val grid = CellGrid(maxWidth, maxHeight, page.grid ?: layout.grid)
         page.components.forEach { placed ->
             key(placed.id, placed.area) {
                 val size = grid.size(placed.area)

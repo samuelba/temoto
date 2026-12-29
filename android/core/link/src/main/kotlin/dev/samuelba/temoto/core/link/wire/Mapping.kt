@@ -9,6 +9,7 @@ import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.Face
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.Grid
 import dev.samuelba.temoto.core.model.Icon
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.Orientation
@@ -23,15 +24,16 @@ import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.core.model.VolumeControl
 
 internal fun FromDesktop.Layout.toModel() = Layout(
-    columns = columns.coerceAtLeast(1),
-    rows = rows.coerceAtLeast(1),
+    grid = WireGrid(columns, rows).toModel(),
     orientation = when (orientation) {
         WireOrientation.PORTRAIT -> Orientation.PORTRAIT
         WireOrientation.LANDSCAPE -> Orientation.LANDSCAPE
     },
     isLight = light,
     accent = Rgb.parse(accent),
-    pages = pages.map { page -> Page(PageId(page.id), page.name, page.components.map { it.toModel() }) },
+    pages = pages.map { page ->
+        Page(PageId(page.id), page.name, page.components.map { it.toModel() }, page.grid?.toModel())
+    },
 )
 
 private fun WirePlaced.toModel() = Placed(
@@ -140,3 +142,5 @@ internal fun WireRefusal.toModel() = when (this) {
     WireRefusal.DECLINED -> Refusal.DECLINED
     WireRefusal.BUSY -> Refusal.BUSY
 }
+
+private fun WireGrid.toModel() = Grid(columns.coerceAtLeast(1), rows.coerceAtLeast(1))

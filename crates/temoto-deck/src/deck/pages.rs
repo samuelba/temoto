@@ -24,6 +24,7 @@ impl Page {
         Self {
             id,
             name: name.into(),
+            grid: None,
             placements: Vec::new(),
             apps: Vec::new(),
         }
@@ -40,6 +41,17 @@ impl Page {
         self.placements
             .iter()
             .any(|placement| placement.component == id)
+    }
+
+    /// What has no place on a grid.
+    pub fn outside(&self, grid: Grid) -> impl Iterator<Item = &Placement> {
+        let is_outside = move |placement: &&Placement| !grid.holds(placement.area);
+        self.placements.iter().filter(is_outside)
+    }
+
+    pub(super) fn keep_within(&mut self, grid: Grid) {
+        self.placements
+            .retain(|placement| grid.holds(placement.area));
     }
 
     /// Whether it shows as many components as a page can.
@@ -215,6 +227,22 @@ impl Deck {
         check_text(&name)?;
         self.edit_page(id, page, |_, page| {
             page.name = name;
+            Ok(())
+        })
+    }
+
+    /// Gives a page its own grid, or that of its profile again. No other page changes. Components
+    /// that no longer fit leave the page and stay in the library; [`Page::outside`] tells which.
+    pub fn set_page_grid(
+        &self,
+        id: ProfileId,
+        page: PageId,
+        grid: Option<Grid>,
+    ) -> Result<Self, DeckError> {
+        let usual = self.profile(id).ok_or(DeckError::NoProfile)?.grid;
+        self.edit_page(id, page, |_, page| {
+            page.grid = grid;
+            page.keep_within(grid.unwrap_or(usual));
             Ok(())
         })
     }

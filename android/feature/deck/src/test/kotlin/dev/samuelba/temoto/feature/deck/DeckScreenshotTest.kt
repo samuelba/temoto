@@ -53,6 +53,7 @@ import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.Face
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.Grid
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
@@ -393,6 +394,18 @@ class DeckScreenshotTest {
     @Test
     @Config(qualifiers = PHONE_TURNED)
     fun `phone turned`() = shoot("phone_turned", state(layout(*home)))
+
+    @Test
+    fun `a page with its own grid`() {
+        val usual = layout()
+        val corner = placed(81, Control.Microphone, Area(2, 1, 1, 1), "Corner", "monitor")
+        val page = usual.pages.first().copy(components = listOf(corner), grid = Grid(columns = 3, rows = 2))
+        shoot("phone_page_grid", state(usual.copy(pages = listOf(page))))
+        val corners = compose.onNodeWithText("Corner").fetchSemanticsNode().boundsInRoot.center
+        val screen = compose.onRoot().fetchSemanticsNode().size
+        assertTrue("in the last column of three", corners.x > screen.width * 0.7f)
+        assertTrue("in the second row of two", corners.y in screen.height * 0.6f..screen.height * 0.85f)
+    }
 
     @Test
     @Config(qualifiers = PHONE_TURNED)

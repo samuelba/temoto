@@ -24,8 +24,7 @@ value class Rgb(val value: Int) {
 
 /** What the desktop wants this phone to show. */
 data class Layout(
-    val columns: Int,
-    val rows: Int,
+    val grid: Grid,
     val orientation: Orientation,
     val isLight: Boolean,
     val accent: Rgb?,
@@ -50,7 +49,10 @@ data class Layout(
 
 enum class Orientation { PORTRAIT, LANDSCAPE }
 
-data class Page(val id: PageId, val name: String, val components: List<Placed>)
+data class Grid(val columns: Int, val rows: Int)
+
+/** Without a [grid] of its own it has that of the layout. */
+data class Page(val id: PageId, val name: String, val components: List<Placed>, val grid: Grid? = null)
 
 data class Placed(val id: ComponentId, val area: Area, val control: Control, val face: Face)
 

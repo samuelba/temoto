@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use serde_json::Value;
 use temoto_protocol::{
     ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Dial, Face, FromDesktop,
-    FromPhone, Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation,
-    Page, Pair, Placed, Progress, Refusal, Secret, State, VERSION, View, VolumeControl,
+    FromPhone, Gesture, Grid, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _,
+    Orientation, Page, Pair, Placed, Progress, Refusal, Secret, State, VERSION, View,
+    VolumeControl,
 };
 
 fn from_phone() -> Vec<FromPhone> {
@@ -245,11 +246,16 @@ fn from_desktop() -> Vec<FromDesktop> {
                 Page {
                     id: 100,
                     name: "Main".into(),
+                    grid: None,
                     components,
                 },
                 Page {
                     id: 101,
                     name: String::new(),
+                    grid: Some(Grid {
+                        columns: 3,
+                        rows: 5,
+                    }),
                     components: vec![],
                 },
             ],
@@ -430,6 +436,10 @@ fn the_largest_layout_fits_a_message() {
     let page = Page {
         id: u32::MAX,
         name: text,
+        grid: Some(Grid {
+            columns: 64,
+            rows: 64,
+        }),
         components: vec![placed; 256],
     };
     let layout = FromDesktop::Layout(Layout {

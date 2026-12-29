@@ -217,7 +217,16 @@ pub struct Page {
     /// Stays the same when pages are reordered.
     pub id: u32,
     pub name: String,
+    /// That of the layout unless set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<Grid>,
     pub components: Vec<Placed>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Grid {
+    pub columns: u8,
+    pub rows: u8,
 }
 
 /// A component where it goes on its page.

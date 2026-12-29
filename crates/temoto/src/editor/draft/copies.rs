@@ -51,7 +51,7 @@ impl Draft {
     /// are only in the library.
     pub(super) fn pasted(&self, clip: &Clip) -> Result<Change, DeckError> {
         let Place { profile, page, .. } = self.place;
-        let grid = self.profile().grid;
+        let grid = self.grid();
         let mut deck = self.deck.clone();
         let mut added = Vec::new();
         for (component, area) in &clip.0 {

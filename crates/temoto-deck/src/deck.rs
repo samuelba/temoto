@@ -75,6 +75,9 @@ pub struct Theme {
 pub struct Page {
     pub id: PageId,
     pub name: String,
+    /// That of the profile unless set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<Grid>,
     pub placements: Vec<Placement>,
     /// The IDs of the apps that phones turn to this page for, while one of them is in front.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -181,6 +184,10 @@ fn check_steps(steps: &[Step]) -> Result<(), DeckError> {
 impl Profile {
     pub fn page(&self, id: PageId) -> Option<&Page> {
         self.pages.iter().find(|page| page.id == id)
+    }
+
+    pub fn grid_of(&self, page: &Page) -> Grid {
+        page.grid.unwrap_or(self.grid)
     }
 
     /// What to call a page: its name, or its number.
@@ -381,8 +388,8 @@ impl Deck {
         })
     }
 
-    /// Changes a profile's grid. Components that no longer fit leave their page and stay in the
-    /// library; [`Deck::displaced_by`] tells which.
+    /// Changes the grid of a profile and of its pages, except those with their own. Components that
+    /// no longer fit leave their page and stay in the library; [`Deck::displaced_by`] tells which.
     pub fn set_grid(
         &self,
         id: ProfileId,
@@ -392,9 +399,8 @@ impl Deck {
         self.edit_profile(id, |profile| {
             profile.grid = grid;
             profile.orientation = orientation;
-            for page in &mut profile.pages {
-                page.placements
-                    .retain(|placement| grid.holds(placement.area));
+            for page in profile.pages.iter_mut().filter(|page| page.grid.is_none()) {
+                page.keep_within(grid);
             }
             Ok(())
         })
@@ -408,14 +414,13 @@ impl Deck {
                 return Ok(());
             }
             profile.orientation = orientation;
-            profile.grid = Grid::new(profile.grid.rows(), profile.grid.columns())?;
-            for placement in profile
-                .pages
-                .iter_mut()
-                .flat_map(|page| &mut page.placements)
-            {
-                let area = placement.area;
-                placement.area = Area::new(area.row, area.column, area.height, area.width);
+            profile.grid = profile.grid.turned();
+            for page in &mut profile.pages {
+                page.grid = page.grid.map(Grid::turned);
+                for placement in &mut page.placements {
+                    let area = placement.area;
+                    placement.area = Area::new(area.row, area.column, area.height, area.width);
+                }
             }
             Ok(())
         })
@@ -427,10 +432,9 @@ impl Deck {
         self.profile(id)
             .into_iter()
             .flat_map(|profile| &profile.pages)
+            .filter(|page| page.grid.is_none())
             .flat_map(|page| {
-                page.placements
-                    .iter()
-                    .filter(|placement| !grid.holds(placement.area))
+                page.outside(grid)
                     .map(|placement| (page.id, placement.component))
             })
             .collect()
@@ -528,7 +532,7 @@ impl Deck {
                 if checked.shows(placement.component) {
                     return Err(DeckError::AlreadyShown);
                 }
-                checked.accepts(profile.grid, placement.component, placement.area)?;
+                checked.accepts(profile.grid_of(page), placement.component, placement.area)?;
                 checked.placements.push(*placement);
             }
         }
@@ -570,15 +574,13 @@ impl Deck {
         edit: impl FnOnce(Grid, &mut Page) -> Result<(), DeckError>,
     ) -> Result<Self, DeckError> {
         self.edit_profile(id, |profile| {
-            let grid = profile.grid;
-            edit(
-                grid,
-                profile
-                    .pages
-                    .iter_mut()
-                    .find(|existing| existing.id == page)
-                    .ok_or(DeckError::NoPage)?,
-            )
+            let usual = profile.grid;
+            let page = profile
+                .pages
+                .iter_mut()
+                .find(|existing| existing.id == page)
+                .ok_or(DeckError::NoPage)?;
+            edit(page.grid.unwrap_or(usual), page)
         })
     }
 }

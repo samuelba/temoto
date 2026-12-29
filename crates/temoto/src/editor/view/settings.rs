@@ -15,6 +15,8 @@ use crate::editor::dialogs::AppFor;
 use crate::editor::draft::{Draft, Edit, Field};
 use crate::editor::{style, transfer};
 
+const OTHER_GRIDS: &str = "Pages with a grid of their own keep it.";
+
 fn edit(edit: Edit) -> Message {
     Message::Edit(Box::new(edit))
 }
@@ -77,11 +79,33 @@ impl App {
         column![
             style::heading(draft.profile().page_name(page.id).unwrap_or_default()),
             style::field("Name of the page", name, palette),
+            self.page_grid(draft),
             column![moves, changes]
         ]
         .push(full)
         .push(self.status.knows_front.then(|| self.followed_view(page)))
         .spacing(space::M)
+        .into()
+    }
+
+    fn page_grid<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
+        let palette = self.palette;
+        let is_own = draft.page().grid.is_some();
+        let set = |grid| Edit::SetPageGrid(Some(grid));
+        let reset = style::action(
+            Icon::Reset,
+            "Use the grid of the profile",
+            palette.text,
+            palette,
+            Some(edit(Edit::SetPageGrid(None))),
+        );
+        style::field(
+            "Grid of this page",
+            self.steppers(draft.grid(), set),
+            palette,
+        )
+        .push(is_own.then_some(reset))
+        .push(is_own.then(|| self.too_old_view("grids")).flatten())
         .into()
     }
 
@@ -120,7 +144,6 @@ impl App {
     fn profile_settings<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
         let palette = self.palette;
         let profile = draft.profile();
-        let (columns, rows) = (profile.grid.columns(), profile.grid.rows());
         let name = style::input(
             "Such as Phone or Tablet",
             &profile.name,
@@ -156,6 +179,7 @@ impl App {
                 edit(Edit::SetTemperature(unit)),
             )
         };
+        let has_other_grids = profile.pages.iter().any(|page| page.grid.is_some());
         let can_delete = draft.deck().profiles.len() > 1;
         column![
             style::heading("Profile"),
@@ -164,14 +188,8 @@ impl App {
                 palette
             ),
             style::field("Name of the profile", name, palette),
-            style::field(
-                "Grid",
-                column![
-                    self.stepper("Columns", columns, move |columns| Grid::new(columns, rows)),
-                    self.stepper("Rows", rows, move |rows| Grid::new(columns, rows)),
-                ],
-                palette
-            ),
+            style::field("Grid", self.steppers(profile.grid, Edit::SetGrid), palette)
+                .push(has_other_grids.then(|| style::note(OTHER_GRIDS, palette))),
             style::field(
                 "Held",
                 row![
@@ -206,17 +224,23 @@ impl App {
         .into()
     }
 
-    fn stepper<'a, E>(
+    fn steppers<'a>(&self, grid: Grid, set: fn(Grid) -> Edit) -> Column<'a, Message> {
+        let (columns, rows) = (grid.columns(), grid.rows());
+        let to = |columns, rows| Some(edit(set(Grid::new(columns, rows).ok()?)));
+        column![
+            self.stepper("Columns", columns, |columns| to(columns, rows)),
+            self.stepper("Rows", rows, |rows| to(columns, rows)),
+        ]
+    }
+
+    fn stepper<'a>(
         &self,
         name: &'a str,
         value: u8,
-        grid: impl Fn(u8) -> Result<Grid, E>,
+        to: impl Fn(u8) -> Option<Message>,
     ) -> Element<'a, Message> {
         let palette = self.palette;
-        let step = |value: Option<u8>| {
-            let grid = grid(value?).ok()?;
-            Some(edit(Edit::SetGrid(grid)))
-        };
+        let step = |value: Option<u8>| to(value?);
         row![
             text(name).size(style::TEXT).width(Length::Fill),
             small_icon_button(Icon::Remove, "Fewer", palette, step(value.checked_sub(1))),

@@ -78,6 +78,8 @@ pub enum Edit {
     RenamePage(String),
     /// The apps that phones turn to the shown page for.
     FollowApps(Vec<String>),
+    /// Without a grid, the page has that of the profile.
+    SetPageGrid(Option<Grid>),
     MovePage(usize),
     /// A copy of the shown page, with components of its own.
     DuplicatePage,
@@ -90,6 +92,7 @@ pub enum Edit {
     DeleteProfile,
     /// Goes back to an earlier version of the whole deck.
     Restore(Box<Deck>),
+    /// Pages with their own grid keep it.
     SetGrid(Grid),
     Turn(Orientation),
     SetTheme(Theme, Option<Field>),
@@ -347,6 +350,12 @@ impl Draft {
             }
             Edit::RenamePage(name) => stay(deck.rename_page(profile, page, name)?),
             Edit::FollowApps(apps) => stay(deck.set_page_apps(profile, page, &apps)?),
+            Edit::SetPageGrid(grid) => {
+                let displaced = self.page().outside(grid.unwrap_or(self.profile().grid));
+                let note = displaced_note(displaced.count());
+                let deck = deck.set_page_grid(profile, page, grid)?;
+                (deck, self.place.clone(), note)
+            }
             Edit::MovePage(to) => stay(deck.move_page(profile, page, to)?),
             Edit::DuplicatePage => {
                 let (deck, page) = deck.duplicate_page(profile, page)?;
@@ -420,6 +429,11 @@ impl Draft {
         Kind::Page { page }
     }
 
+    /// The grid of the shown page.
+    pub fn grid(&self) -> Grid {
+        self.profile().grid_of(self.page())
+    }
+
     pub fn page_index(&self) -> usize {
         let pages = &self.profile().pages;
         pages
@@ -486,7 +500,7 @@ impl Draft {
         let component = deck.component(id).ok_or(DeckError::NoComponent)?;
         let profile = deck.profile(profile).ok_or(DeckError::NoProfile)?;
         let page = profile.page(page).ok_or(DeckError::NoPage)?;
-        let grid = profile.grid;
+        let grid = profile.grid_of(page);
         let one = Size {
             width: 1,
             height: 1,

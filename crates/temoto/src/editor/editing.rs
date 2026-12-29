@@ -97,7 +97,7 @@ impl App {
         let Some(draft) = &self.draft else {
             return Task::none();
         };
-        let grid = draft.profile().grid;
+        let grid = draft.grid();
         let placed = self.placed();
         let (id, area) = match placed.as_slice() {
             [] => return Task::none(),
@@ -255,7 +255,7 @@ impl App {
             Carried::Yours(id) => &draft.deck().component(*id)?.kind,
         };
         let is_shown = matches!(carry.what, Carried::Yours(id) if self.shows(id));
-        let grid = draft.profile().grid;
+        let grid = draft.grid();
         let size = grid.scaled(kind.default_size());
         let spot = draft.page().spot_around(grid, column, row, size);
         Some(match spot {
