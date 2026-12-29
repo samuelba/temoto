@@ -106,8 +106,8 @@ The screen stays on while the deck is shown, and dims after five minutes without
 deck reacts to the first touch. After half an hour, only a clock is left on a black screen, at
 another place every minute, and the next touch only wakes the deck up. The deck also moves by a hair
 every minute, so that nothing burns in. It wakes up when a countdown ends, and when the computer
-turns the page, such as to that of the app you use. The settings of the app change all of that, or
-leave the screen to the phone.
+turns the page, such as to that of the app you use. The settings of the app change all of that and
+the face of the clock, or leave the screen to the phone.
 
 ### Countdowns while the app is closed
 

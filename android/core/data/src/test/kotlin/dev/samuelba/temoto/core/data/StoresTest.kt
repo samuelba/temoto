@@ -7,6 +7,7 @@ import dev.samuelba.temoto.core.model.Address
 import dev.samuelba.temoto.core.model.ChosenTime
 import dev.samuelba.temoto.core.model.ClockAfter
 import dev.samuelba.temoto.core.model.ComponentId
+import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Run
@@ -39,9 +40,13 @@ class StoresTest {
         assertEquals(Settings(haptics = false), settings.settings.first())
         settings.update { it.copy(dimAfter = DimAfter.NEVER) }
         assertEquals(Settings(haptics = false, dimAfter = DimAfter.NEVER), settings.settings.first())
-        val clock = Settings(touchWhileDim = false, clockAfter = ClockAfter.ONE_HOUR, wakeOnTurn = false)
+        val clock = Settings(
+            touchWhileDim = false, clockAfter = ClockAfter.ONE_HOUR, clockDial = Dial.STATION, wakeOnTurn = false,
+        )
         settings.update { clock }
         assertEquals(clock, settings.settings.first())
+        settings.update { it.copy(clockDial = null) }
+        assertEquals(clock.copy(clockDial = null), settings.settings.first())
     }
 
     private val workshop =

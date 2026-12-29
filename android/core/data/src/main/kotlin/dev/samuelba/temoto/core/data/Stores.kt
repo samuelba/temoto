@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.samuelba.temoto.core.domain.SettingsRepository
 import dev.samuelba.temoto.core.model.ClockAfter
+import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.Settings
 import kotlinx.coroutines.flow.Flow
@@ -44,6 +45,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
             preferences[DIM_AFTER] = now.dimAfter.name
             preferences[TOUCH_WHILE_DIM] = now.touchWhileDim
             preferences[CLOCK_AFTER] = now.clockAfter.name
+            preferences[CLOCK_DIAL] = now.clockDial?.name.orEmpty()
             preferences[WAKE_ON_TURN] = now.wakeOnTurn
             preferences[COUNTDOWN_SOUND] = now.countdownSound
             preferences[WAS_ASKED_TO_RING] = now.wasAskedToRing
@@ -58,6 +60,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
             dimAfter = DimAfter.entries.find { it.name == this[DIM_AFTER] } ?: usual.dimAfter,
             touchWhileDim = this[TOUCH_WHILE_DIM] ?: usual.touchWhileDim,
             clockAfter = ClockAfter.entries.find { it.name == this[CLOCK_AFTER] } ?: usual.clockAfter,
+            clockDial = Dial.entries.find { it.name == this[CLOCK_DIAL] },
             wakeOnTurn = this[WAKE_ON_TURN] ?: usual.wakeOnTurn,
             countdownSound = this[COUNTDOWN_SOUND] ?: usual.countdownSound,
             wasAskedToRing = this[WAS_ASKED_TO_RING] ?: usual.wasAskedToRing,
@@ -70,6 +73,7 @@ internal class StoredSettings @Inject constructor(private val store: DataStore<P
         val DIM_AFTER = stringPreferencesKey("dim_after")
         val TOUCH_WHILE_DIM = booleanPreferencesKey("touch_while_dim")
         val CLOCK_AFTER = stringPreferencesKey("clock_after")
+        val CLOCK_DIAL = stringPreferencesKey("clock_dial")
         val WAKE_ON_TURN = booleanPreferencesKey("wake_on_turn")
         val COUNTDOWN_SOUND = booleanPreferencesKey("countdown_sound")
         val WAS_ASKED_TO_RING = booleanPreferencesKey("was_asked_to_ring")

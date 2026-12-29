@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.samuelba.temoto.core.designsystem.LocalPalette
+import dev.samuelba.temoto.core.designsystem.Palette
 import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.Dial
 import java.time.Instant
@@ -42,7 +43,7 @@ private const val STATION_DISC = 29f
 
 /** Behind the marks on a dark deck: darker than the tile, but not black. */
 internal val StationNight = Color(0xFF101216)
-private val StationRed = Color(0xFFEB0000)
+internal val StationRed = Color(0xFFEB0000)
 
 /** How often a hand that never stands still is drawn, in milliseconds. */
 private const val SWEEP = 40L
@@ -62,26 +63,37 @@ internal fun handsAt(time: LocalTime, dial: Dial): Hands {
     }
 }
 
+/** The [accent] is that of the second hand, and the [plate] lies behind the marks. */
+internal data class DialColors(val ink: Color, val accent: Color, val plate: Color? = null)
+
+internal fun stationColors(palette: Palette) =
+    if (palette.isLight) DialColors(Color.Black, StationRed, Color.White) else DialColors(palette.text, StationRed, StationNight)
+
 /** A clock with hands. Lengths are in hundredths of its diameter, as in the desktop's `dial.rs`. */
 @Composable
-internal fun DialTile(face: TileFace, clock: Control.Clock, dial: Dial, modifier: Modifier) {
-    val sweeps = dial == Dial.STATION && clock.withSeconds
+internal fun DialPicture(dial: Dial, colors: DialColors, withSeconds: Boolean, modifier: Modifier = Modifier) {
+    val sweeps = dial == Dial.STATION && withSeconds
     // Only read while drawing, so that nothing else is done again when a hand moves.
     val now by ticksFrom(phase = 0, every = if (sweeps) SWEEP else 1_000)
     val minute = Instant.ofEpochMilli(secondsFrom(phase = 0, every = MINUTE)).atZone(ZoneId.systemDefault())
     val time = rememberTimeFormat(withSeconds = false).format(minute)
-    val palette = LocalPalette.current
-    val picture = @Composable { room: Modifier ->
-        Canvas(room.aspectRatio(1f, matchHeightConstraintsFirst = true).semantics { contentDescription = time }) {
-            val hands = handsAt(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalTime(), dial)
-            when (dial) {
-                Dial.PLAIN -> drawPlain(hands, clock.withSeconds, face.foreground, palette.accent)
-                Dial.STATION -> when {
-                    palette.isLight -> drawStation(hands, clock.withSeconds, plate = Color.White, ink = Color.Black)
-                    else -> drawStation(hands, clock.withSeconds, plate = StationNight, ink = palette.text)
-                }
-            }
+    Canvas(modifier.aspectRatio(1f, matchHeightConstraintsFirst = true).semantics { contentDescription = time }) {
+        val hands = handsAt(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalTime(), dial)
+        colors.plate?.let { drawCircle(it) }
+        when (dial) {
+            Dial.PLAIN -> drawPlain(hands, withSeconds, colors)
+            Dial.STATION -> drawStation(hands, withSeconds, colors)
         }
+    }
+}
+
+@Composable
+internal fun DialTile(face: TileFace, clock: Control.Clock, dial: Dial, modifier: Modifier) {
+    val minute = Instant.ofEpochMilli(secondsFrom(phase = 0, every = MINUTE)).atZone(ZoneId.systemDefault())
+    val palette = LocalPalette.current
+    val colors = when (dial) {
+        Dial.PLAIN -> DialColors(face.foreground, palette.accent)
+        Dial.STATION -> stationColors(palette)
     }
     val isBelow = clock.withDate && !face.isWide && face.size.height >= 110.dp
     val isBeside = clock.withDate && !isBelow && face.size.width > face.size.height * 1.4f
@@ -98,7 +110,7 @@ internal fun DialTile(face: TileFace, clock: Control.Clock, dial: Dial, modifier
                 Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
                 Alignment.CenterVertically,
             ) {
-                picture(Modifier.fillMaxHeight())
+                DialPicture(dial, colors, clock.withSeconds, Modifier.fillMaxHeight())
                 Day(date, face.quiet, Modifier.weight(1f, fill = false), maxLines = 2)
             }
         } else {
@@ -107,7 +119,7 @@ internal fun DialTile(face: TileFace, clock: Control.Clock, dial: Dial, modifier
                 Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 Alignment.CenterHorizontally,
             ) {
-                picture(Modifier.weight(1f, fill = false))
+                DialPicture(dial, colors, clock.withSeconds, Modifier.weight(1f, fill = false))
                 if (isBelow) Day(date, face.quiet)
             }
         }
@@ -126,7 +138,8 @@ private fun Day(date: String, color: Color, modifier: Modifier = Modifier, maxLi
     overflow = TextOverflow.Ellipsis,
 )
 
-private fun DrawScope.drawPlain(hands: Hands, withSeconds: Boolean, ink: Color, accent: Color) {
+private fun DrawScope.drawPlain(hands: Hands, withSeconds: Boolean, colors: DialColors) {
+    val (ink, accent) = colors
     repeat(12) { hour ->
         if (hour % 3 == 0) line(hour * 30f, 39f, 48f, 2.6f, ink) else line(hour * 30f, 42f, 48f, 1.6f, ink)
     }
@@ -136,8 +149,8 @@ private fun DrawScope.drawPlain(hands: Hands, withSeconds: Boolean, ink: Color, 
     drawCircle(if (withSeconds) accent else ink, 3 * unit)
 }
 
-private fun DrawScope.drawStation(hands: Hands, withSeconds: Boolean, plate: Color, ink: Color) {
-    drawCircle(plate)
+private fun DrawScope.drawStation(hands: Hands, withSeconds: Boolean, colors: DialColors) {
+    val (ink, accent) = colors
     repeat(60) { minute ->
         val isHour = minute % 5 == 0
         if (isHour) block(minute * 6f, 35.5f, 47.5f, 3.5f, ink) else block(minute * 6f, 44f, 47.5f, 1.4f, ink)
@@ -145,8 +158,8 @@ private fun DrawScope.drawStation(hands: Hands, withSeconds: Boolean, plate: Col
     block(hands.hour, -12f, 32f, 6.4f, ink, tip = 5.2f)
     block(hands.minute, -12f, 46f, 5.2f, ink, tip = 3.6f)
     if (withSeconds) {
-        block(hands.second, -16.5f, STATION_DISC, 1.4f, StationRed)
-        rotate(hands.second) { drawCircle(StationRed, 5.25f * unit, up(STATION_DISC)) }
+        block(hands.second, -16.5f, STATION_DISC, 1.4f, accent)
+        rotate(hands.second) { drawCircle(accent, 5.25f * unit, up(STATION_DISC)) }
     }
 }
 

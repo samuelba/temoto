@@ -7,6 +7,8 @@ data class Settings(
     /** Whether the touch that wakes up a dark deck also does what it does on a bright one. */
     val touchWhileDim: Boolean = true,
     val clockAfter: ClockAfter = ClockAfter.THIRTY_MINUTES,
+    /** How that clock looks. Digital without one. */
+    val clockDial: Dial? = null,
     /** Whether a dark deck lights up when the computer turns the page. */
     val wakeOnTurn: Boolean = true,
     val countdownSound: Boolean = true,

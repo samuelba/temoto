@@ -691,6 +691,23 @@ class DeckScreenshotTest {
     }
 
     @Test
+    fun `the clock that is left can have hands`() = restsWith(Dial.PLAIN)
+
+    @Test
+    fun `the clock that is left can be that of a station`() = restsWith(Dial.STATION)
+
+    private fun restsWith(dial: Dial) {
+        shootAfter("phone_clock_${dial.name.lowercase()}", minutes = 30, Settings(clockDial = dial)) {}
+        val time = DateTimeFormatter.ofPattern("h:mm").format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
+        compose.onNodeWithContentDescription(time, substring = true).assertExists()
+        events.clear()
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals("the touch only wakes it up", emptyList<DeckEvent>(), events)
+        compose.onNodeWithContentDescription(time, substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `the clock is somewhere else every minute`() {
         val places = (0L..200L).map(::clockPlace)
         assertTrue(places.all { (x, y) -> x in 0f..1f && y in 0f..1f })

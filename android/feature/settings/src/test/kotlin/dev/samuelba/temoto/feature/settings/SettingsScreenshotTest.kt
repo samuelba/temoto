@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.samuelba.temoto.core.domain.Bell.Readiness
 import dev.samuelba.temoto.core.model.ClockAfter
+import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.Settings
@@ -88,6 +89,21 @@ class SettingsScreenshotTest {
         compose.onNodeWithText("Wake up when the computer turns the page").performScrollTo().performClick()
         val changed = listOf(SettingsEvent.ClockAfterChanged(ClockAfter.ONE_HOUR), SettingsEvent.WakeOnTurnChanged(false))
         assertEquals(changed, events)
+    }
+
+    @Test
+    fun `the face of the clock is chosen`() {
+        shoot("settings_dial", settings = Settings(clockDial = Dial.STATION))
+        compose.onNodeWithText("Mondaine", substring = true).assertExists()
+        compose.onNodeWithText("Analog").performScrollTo().performClick()
+        compose.onNodeWithText("Digital").performScrollTo().performClick()
+        assertEquals(listOf(SettingsEvent.ClockDialChanged(Dial.PLAIN), SettingsEvent.ClockDialChanged(null)), events)
+    }
+
+    @Test
+    fun `without a clock there is no face to choose`() {
+        shoot("settings_no_clock", settings = Settings(clockAfter = ClockAfter.NEVER))
+        compose.onNodeWithText("Railway").assertDoesNotExist()
     }
 
     @Test
