@@ -115,6 +115,20 @@ fn a_switch_is_shown_on_while_its_color_for_that_is_set() {
 }
 
 #[test]
+fn a_color_in_use_is_taken_over_exactly() {
+    let mut app = app();
+    let violet = Rgb([0x7a, 0x4f, 0xd1]);
+    let first = Field::Background(select(&mut app, 0));
+    let _ = app.update(Message::Typed(first, violet.to_string()));
+    let second = Field::Background(select(&mut app, 1));
+    let used = draft(&app).used_colors(second);
+    assert_eq!(used, [violet]);
+    let _ = app.update(Message::Typed(second, used[0].to_string()));
+    assert_eq!(background(&app), Some(violet));
+    assert!(app.color.is_some(), "the picker follows and stays open");
+}
+
+#[test]
 fn a_quick_choice_replaces_what_was_typed() {
     let mut app = app();
     let id = select(&mut app, 4);

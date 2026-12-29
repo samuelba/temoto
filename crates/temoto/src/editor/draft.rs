@@ -1,5 +1,6 @@
 //! The deck while it is edited: what it was before, and which part of it is shown.
 
+mod colors;
 mod copies;
 
 use std::collections::BTreeSet;

@@ -139,6 +139,7 @@ Drag components onto the page, move them, and pull their edges to resize them. E
 have its own label, icon and colours. Icons come from the app or the website, from
 [Lucide](https://lucide.dev), or from your own SVG or PNG. What you take off a page stays under
 **Yours**. Click with Shift or Ctrl to select several, and move, colour or delete them together.
+The colours that your deck uses already are below every colour picker, to use them again.
 
 Copies are independent: changing one leaves the other alone. Ctrl+C and Ctrl+V also take components
 to another page or profile, arranged as they were if there is room. A page and a profile have

@@ -10,6 +10,7 @@ use temoto_ui::icon::Icon;
 use temoto_ui::widget::{ghost, pill, small_icon_button};
 use temoto_ui::{Palette, readable_on, space};
 
+use super::colors::swatch;
 use super::keys::{NO_PASSWORDS, PUT_TOGETHER};
 use crate::editor::app::{App, Message};
 use crate::editor::draft::{Edit, Field};
@@ -480,12 +481,7 @@ impl App {
             open.is_none()
                 .then(|| (background, Hsv::from_rgb(channels))),
         );
-        let swatch = container("").width(22).height(22).style(style::boxed(
-            color(heat.background),
-            palette.muted.scale_alpha(0.6),
-            6.0,
-        ));
-        let swatch = button(swatch)
+        let swatch = button(swatch(color(heat.background), palette))
             .padding(space::XS)
             .on_press(toggle)
             .style(ghost(palette, None));

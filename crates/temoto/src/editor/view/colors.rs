@@ -7,7 +7,7 @@ use temoto_ui::color_picker::color_picker;
 use temoto_ui::hsv::Hsv;
 use temoto_ui::icon::Icon;
 use temoto_ui::widget::ghost;
-use temoto_ui::{radius, space};
+use temoto_ui::{Palette, radius, space};
 
 use crate::editor::app::{App, Message};
 use crate::editor::draft::Field;
@@ -69,11 +69,6 @@ impl App {
         let start = Hsv::from_rgb([red, green, blue]);
         let placeholder = Rgb([red, green, blue]).to_string();
         let toggle = Message::OpenColor(open.is_none().then_some((field, start)));
-        let swatch = container("").width(22).height(22).style(style::boxed(
-            shown,
-            palette.muted.scale_alpha(0.6),
-            6.0,
-        ));
         let state = match chosen {
             Paint::Usual => "As the theme".to_owned(),
             Paint::Of(color) => color.to_string(),
@@ -81,7 +76,7 @@ impl App {
         };
         let line = button(
             row![
-                swatch,
+                swatch(shown, palette),
                 text(name).size(style::TEXT).width(Length::Fill),
                 style::note(state, palette),
             ]
@@ -127,6 +122,7 @@ impl App {
                 color_picker(hsv, palette, move |hsv| Message::PickColor(field, hsv)),
                 typed.spacing(space::S).align_y(Alignment::Center),
             ]
+            .push(self.swatches_view(field))
             .spacing(space::S),
         )
         .padding(space::S)
@@ -137,6 +133,32 @@ impl App {
         ))
         .into()
     }
+
+    /// The colors that the deck uses elsewhere.
+    fn swatches_view<'a>(&self, field: Field) -> Option<Element<'a, Message>> {
+        let palette = self.palette;
+        let used = self.draft.as_ref()?.used_colors(field);
+        if used.is_empty() {
+            return None;
+        }
+        let swatches = used.into_iter().map(|used| {
+            button(swatch(color(used), palette))
+                .padding(0)
+                .on_press(Message::Typed(field, used.to_string()))
+                .style(ghost(palette, None))
+                .into()
+        });
+        let swatches = Row::from_iter(swatches).spacing(space::S).wrap();
+        Some(style::field("In use", swatches, palette).into())
+    }
+}
+
+pub(super) fn swatch<'a>(fill: Color, palette: Palette) -> Element<'a, Message> {
+    container("")
+        .width(22)
+        .height(22)
+        .style(style::boxed(fill, palette.muted.scale_alpha(0.6), 6.0))
+        .into()
 }
 
 #[cfg(test)]

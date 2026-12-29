@@ -320,6 +320,15 @@ fn dragging_shows_where_things_go() {
 #[test]
 fn colors_and_dialogs_draw() {
     let mut app = app();
+    for (index, hue) in (0_u8..12).map(|step| (usize::from(step % 6), f32::from(step) * 30.0)) {
+        select(&mut app, index);
+        let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+        let field = match hue {
+            hue if hue < 180.0 => Field::OnBackground(id),
+            _ => Field::OnForeground(id),
+        };
+        let _ = app.update(Message::PickColor(field, Hsv::new(hue, 0.6, 0.8)));
+    }
     select(&mut app, 3);
     let id = app.draft.as_ref().unwrap().selected().unwrap().id;
     let blue = Hsv::new(215.0, 0.6, 0.8);
