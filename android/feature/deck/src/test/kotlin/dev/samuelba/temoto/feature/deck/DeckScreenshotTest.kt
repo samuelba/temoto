@@ -9,9 +9,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -45,6 +47,7 @@ import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.DimAfter
+import dev.samuelba.temoto.core.model.Face
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
 import dev.samuelba.temoto.core.model.Layout
@@ -441,22 +444,31 @@ class DeckScreenshotTest {
 
     @Test
     fun `buttons show what they switch`() {
+        val green = Face("Door", onBackground = Rgb(0x2E7D32), onForeground = Rgb(0xFFF59D))
+        val inGreen = placed(55, Control.Button(false), Area(1, 1, 1, 1)).copy(face = green)
         val buttons = arrayOf(
             placed(51, Control.Button(false), Area(0, 0, 1, 1), "Lamp", "monitor"),
             placed(52, Control.Button(false), Area(1, 0, 1, 1), "Heater", "monitor"),
             placed(53, Control.Button(false), Area(2, 0, 2, 1), "Outside", "monitor"),
             placed(54, Control.Button(false), Area(0, 1, 1, 1), "Week", "monitor"),
+            inGreen,
         )
         val states = mapOf(
             51L to ComponentState.Action(ActionStatus.DONE, isOn = true),
             52L to ComponentState.Action(ActionStatus.IDLE, isOn = false),
             53L to ComponentState.Action(ActionStatus.IDLE, text = "21 °C"),
+            55L to ComponentState.Action(ActionStatus.IDLE, isOn = true),
             54L to ComponentState.Action(ActionStatus.IDLE, text = "a line that is too long for its tile"),
         ).mapKeys { (id, _) -> ComponentId(id) }
         shoot("phone_status", state(layout(*buttons)).copy(states = states))
         fun says(name: String, state: String) = compose.onNodeWithContentDescription(name)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
         says("Lamp", "Done, On")
+        fun colorOf(name: String) = compose.onNodeWithContentDescription(name).captureToImage().run {
+            toPixelMap()[width / 2, height / 10]
+        }
+        assertEquals(Color(0xFF2E7D32), colorOf("Door"))
+        assertEquals("the accent", Color(0xFFE4572E), colorOf("Lamp"))
         says("Heater", "Off")
         says("Outside", "21 °C")
     }

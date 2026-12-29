@@ -38,6 +38,9 @@ pub enum Field {
     Seconds(ComponentId),
     Background(ComponentId),
     Foreground(ComponentId),
+    /// While it is on.
+    OnBackground(ComponentId),
+    OnForeground(ComponentId),
     /// The background of everything that is selected.
     Backgrounds,
     Foregrounds,

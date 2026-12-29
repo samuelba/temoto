@@ -202,7 +202,8 @@ error output is shown below it. The phone only says that it failed.
 Under **Shows**, give a second command that finds out what the button is about:
 
 - **On or off** fills the button while that command ends with 0, such as
-  `systemctl is-active -q bluetooth`.
+  `systemctl is-active -q bluetooth`. It gets the accent, or the **Colors while it is on** that you
+  choose.
 - **A text** shows the first line that it prints, such as `date +%V` for the week.
 
 It runs by itself: every few seconds or minutes, as you choose, and after every press. It only does

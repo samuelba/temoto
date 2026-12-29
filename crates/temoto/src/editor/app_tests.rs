@@ -5,6 +5,7 @@ use temoto_deck::{
 
 use super::*;
 use crate::editor::steps::{Press, StepAt};
+use crate::editor::tile::Pose;
 use crate::editor::view::pickers::COLUMNS;
 use crate::starter;
 
@@ -91,6 +92,26 @@ fn going_back_to_the_usual_color_is_undone_by_itself() {
     assert_eq!(background(&app), blue);
     let _ = app.update(Message::Undo);
     assert_eq!(background(&app), None, "picking is one step");
+}
+
+#[test]
+fn a_switch_is_shown_on_while_its_color_for_that_is_set() {
+    let mut app = app();
+    let id = select(&mut app, 0);
+    let blue = Hsv::new(215.0, 0.6, 0.8);
+    let _ = app.update(Message::PickColor(Field::Background(id), blue));
+    assert_eq!(app.posed(), None);
+    let _ = app.update(Message::PickColor(Field::OnBackground(id), blue));
+    assert_eq!(app.posed(), Some((id, Pose::On)));
+    let _ = app.update(Message::Typed(Field::OnForeground(id), "010203".to_owned()));
+    assert_eq!(app.posed(), Some((id, Pose::On)));
+    let style = &draft(&app).selected().unwrap().style;
+    assert_eq!(style.on_background, style.background);
+    assert_eq!(style.on_foreground, Some(Rgb([1, 2, 3])));
+    let _ = app.update(Message::ClearColor(Field::OnBackground(id)));
+    let style = &draft(&app).selected().unwrap().style;
+    assert_eq!(style.on_background, None);
+    assert!(style.background.is_some() && style.on_foreground.is_some());
 }
 
 #[test]
@@ -314,16 +335,16 @@ fn a_background_of_a_temperature_is_set_in_the_unit_of_the_profile() {
         ..draft(&app).selected().unwrap().clone()
     };
     let _ = app.update(Message::Edit(Box::new(Edit::Change(component, None))));
-    assert_eq!(app.heat_shown(), None);
+    assert_eq!(app.posed(), None);
     let fahrenheit = TemperatureUnit::Fahrenheit;
     let _ = app.update(Message::Edit(Box::new(Edit::SetTemperature(fahrenheit))));
     let (from, color) = (Field::HeatFrom(id, 1), Field::Heat(id, 1));
     let other = Field::Heat(id, 0);
     let _ = app.update(Message::OpenColor(Some((other, Hsv::new(0.0, 0.5, 0.5)))));
-    assert_eq!(app.heat_shown(), Some((id, 0)));
+    assert_eq!(app.posed(), Some((id, Pose::Heated(0))));
     let _ = app.update(Message::Typed(from, "20".to_owned()));
     let _ = app.update(Message::Typed(from, "200".to_owned()));
-    assert_eq!(app.heat_shown(), Some((id, 1)));
+    assert_eq!(app.posed(), Some((id, Pose::Heated(1))));
     let hot = heat(&app)[1];
     assert_eq!(fahrenheit.shown(hot.celsius()), 200.0);
     let _ = app.update(Message::Typed(from, "hot".to_owned()));
@@ -340,7 +361,7 @@ fn a_background_of_a_temperature_is_set_in_the_unit_of_the_profile() {
     assert_eq!(heat(&app), [warm, recolored]);
     let _ = app.update(Message::ClearColor(Field::Heat(id, 0)));
     assert_eq!(heat(&app), [recolored]);
-    assert_eq!(app.heat_shown(), None);
+    assert_eq!(app.posed(), None);
     let _ = app.update(Message::Undo);
     let _ = app.update(Message::Undo);
     assert_eq!(heat(&app), [warm, hot], "typing is one step");

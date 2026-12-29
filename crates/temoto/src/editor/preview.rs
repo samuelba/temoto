@@ -661,6 +661,10 @@ fn apps_and_outputs_are_listed() {
     });
     edit(&mut app, Edit::Create(Kind::Output { device }, None));
     render(&app, "output");
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    let green = Hsv::from_rgb([0x2e, 0x7d, 0x32]);
+    let _ = app.update(Message::PickColor(Field::OnBackground(id), green));
+    render(&app, "output-on");
 }
 
 #[test]

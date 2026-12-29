@@ -8,7 +8,7 @@ use temoto_deck::{
 use temoto_ui::hsv::Hsv;
 use temoto_ui::icon::Icon;
 use temoto_ui::widget::{ghost, pill, small_icon_button};
-use temoto_ui::{readable_on, space};
+use temoto_ui::{Palette, readable_on, space};
 
 use super::keys::{NO_PASSWORDS, PUT_TOGETHER};
 use crate::editor::app::{App, Message};
@@ -374,7 +374,7 @@ impl App {
             Field::Background(component.id),
             Field::Foreground(component.id),
         );
-        style::field(
+        let colors = style::field(
             "Colors",
             column![
                 self.color_view("Background", background, style.background, phone.surface[0]),
@@ -382,7 +382,39 @@ impl App {
             ]
             .spacing(space::XS),
             self.palette,
+        );
+        let while_on = component
+            .kind
+            .is_switch()
+            .then(|| self.on_colors_view(component, phone));
+        column![colors, while_on].spacing(space::L).into()
+    }
+
+    /// The colors of a component while what it switches is on.
+    fn on_colors_view<'a>(
+        &'a self,
+        component: &'a Component,
+        phone: Palette,
+    ) -> Element<'a, Message> {
+        let style = &component.style;
+        let usual = style
+            .on_background
+            .map_or(phone.on_accent, |background| readable_on(color(background)));
+        let (background, foreground) = (
+            Field::OnBackground(component.id),
+            Field::OnForeground(component.id),
+        );
+        let has_own = style.on_background.is_some() || style.on_foreground.is_some();
+        style::field(
+            "Colors while it is on",
+            column![
+                self.color_view("Background", background, style.on_background, phone.accent),
+                self.color_view("Text and icon", foreground, style.on_foreground, usual),
+            ]
+            .spacing(space::XS),
+            self.palette,
         )
+        .push(has_own.then(|| self.too_old_view("on_colors")).flatten())
         .into()
     }
 

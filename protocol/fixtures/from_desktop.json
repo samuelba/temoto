@@ -58,7 +58,9 @@
                 "blob": "abababababababababababababababab",
                 "tint": true
               },
-              "label": "Grüezi"
+              "label": "Grüezi",
+              "on_background": "#2f6fed",
+              "on_foreground": "#ffffff"
             },
             "id": 1
           },

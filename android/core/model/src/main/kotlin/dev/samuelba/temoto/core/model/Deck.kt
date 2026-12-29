@@ -62,6 +62,9 @@ data class Face(
     val icon: Icon? = null,
     val background: Rgb? = null,
     val foreground: Rgb? = null,
+    /** In place of the accent, while the component is on. */
+    val onBackground: Rgb? = null,
+    val onForeground: Rgb? = null,
 )
 
 /** [isTinted] pictures are a white shape to draw in the foreground color. */

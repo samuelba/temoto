@@ -128,6 +128,8 @@ fn face(component: &Component, profile: &Profile, looks: &impl Looks) -> protoco
         icon,
         background: style.background.map(|color| color.to_string()),
         foreground: style.foreground.map(|color| color.to_string()),
+        on_background: style.on_background.map(|color| color.to_string()),
+        on_foreground: style.on_foreground.map(|color| color.to_string()),
     }
 }
 
@@ -356,12 +358,15 @@ mod tests {
             label: Some("Sums".into()),
             icon: Some(IconSource::Library("play".into())),
             background: Some(Rgb([1, 2, 3])),
+            on_background: Some(Rgb([4, 5, 6])),
             ..Style::default()
         };
         let styled = shown(app(), style.clone()).face;
         assert_eq!(styled.label.as_deref(), Some("Sums"));
         assert!(styled.icon.unwrap().tint);
         assert_eq!(styled.background.as_deref(), Some("#010203"));
+        assert_eq!(styled.on_background.as_deref(), Some("#040506"));
+        assert_eq!(styled.on_foreground, None);
         let hidden = Style {
             hide_label: true,
             icon: Some(IconSource::File("/gone.png".into())),

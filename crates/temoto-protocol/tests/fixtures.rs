@@ -190,6 +190,8 @@ fn from_desktop() -> Vec<FromDesktop> {
             }),
             background: Some("#1d2027".into()),
             foreground: Some("#e6e8ee".into()),
+            on_background: Some("#2f6fed".into()),
+            on_foreground: Some("#ffffff".into()),
         },
         Face::default(),
     ];
@@ -409,7 +411,9 @@ fn the_largest_layout_fits_a_message() {
                 tint: false,
             }),
             background: color.clone(),
-            foreground: color,
+            foreground: color.clone(),
+            on_background: color.clone(),
+            on_foreground: color,
         },
     };
     let page = Page {

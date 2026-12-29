@@ -248,6 +248,11 @@ pub struct Face {
     pub background: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreground: Option<String>,
+    /// In place of the accent, while the component is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_background: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_foreground: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

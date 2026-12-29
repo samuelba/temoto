@@ -42,6 +42,8 @@ private fun WirePlaced.toModel() = Placed(
         icon = face.icon?.let { Icon(PictureId(it.blob), it.tint) },
         background = face.background?.let(Rgb::parse),
         foreground = face.foreground?.let(Rgb::parse),
+        onBackground = face.onBackground?.let(Rgb::parse),
+        onForeground = face.onForeground?.let(Rgb::parse),
     ),
 )
 

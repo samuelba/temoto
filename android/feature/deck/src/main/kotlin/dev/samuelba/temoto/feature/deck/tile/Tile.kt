@@ -69,6 +69,9 @@ internal data class TileFace(
     val isIconTinted: Boolean,
     val background: Color,
     val foreground: Color,
+    /** The colors while the component is on. */
+    val onBackground: Color,
+    val onForeground: Color,
     val size: DpSize,
 ) {
     /** For what matters less. */
@@ -82,12 +85,15 @@ internal data class TileFace(
 internal fun tileFace(face: Face, pictures: Map<PictureId, ImageBitmap>, size: DpSize, heated: Rgb? = null): TileFace {
     val palette = LocalPalette.current
     val background = (heated ?: face.background)?.toColor()
+    val onBackground = face.onBackground?.toColor()
     return TileFace(
         label = face.label,
         icon = face.icon?.let { pictures[it.picture] },
         isIconTinted = face.icon?.isTinted ?: true,
         background = background ?: palette.surface,
         foreground = face.foreground?.toColor() ?: background?.let(::readableOn) ?: palette.text,
+        onBackground = onBackground ?: palette.accent,
+        onForeground = face.onForeground?.toColor() ?: onBackground?.let(::readableOn) ?: palette.onAccent,
         size = size,
     )
 }
