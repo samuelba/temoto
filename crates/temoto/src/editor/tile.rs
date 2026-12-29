@@ -1,6 +1,7 @@
 //! Components as the phone draws them, with made-up values. It mirrors the tiles of the Android
 //! app, down to the sizes at which they change.
 
+mod dial;
 mod gauge;
 mod media;
 
@@ -10,7 +11,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Padding, Radians, Size, font,
 };
 use temoto_deck::{
-    Component, IconSource, Kind, Profile, Rgb, TemperatureUnit, Theme, VolumeControl,
+    ClockFace, Component, IconSource, Kind, Profile, Rgb, TemperatureUnit, Theme, VolumeControl,
 };
 use temoto_ui::widget::mix;
 use temoto_ui::{Palette, Scheme, readable_on};
@@ -52,6 +53,15 @@ pub fn color(Rgb([red, green, blue]): Rgb) -> Color {
     Color::from_rgb8(red, green, blue)
 }
 
+/// How to show a component, if not as usual.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pose {
+    /// As warm as this background of a temperature, by its place among them.
+    Heated(usize),
+    /// While what it switches is on.
+    On,
+}
+
 /// Everything needed to draw one tile.
 struct Face<'a> {
     label: Option<String>,
@@ -70,7 +80,6 @@ struct Face<'a> {
     scale: f32,
 }
 
-/// `heat` is the background of a temperature to show the component with, if not the usual one.
 pub fn tile<'a, Message: 'a>(
     component: &Component,
     profile: &Profile,
@@ -78,7 +87,7 @@ pub fn tile<'a, Message: 'a>(
     palette: Palette,
     size: Size,
     scale: f32,
-    heat: Option<usize>,
+    pose: Option<Pose>,
 ) -> Element<'a, Message> {
     let style = &component.style;
     let label = style
@@ -92,20 +101,28 @@ pub fn tile<'a, Message: 'a>(
     let chosen = style.icon.clone().filter(|icon| !pictures.is_broken(icon));
     let unit = profile.temperature;
     let usual = gauge::temperature(&component.kind);
-    let heat = usual.and(heat).and_then(|index| style.heat.get(index));
+    let heat = match pose {
+        Some(Pose::Heated(index)) => usual.and_then(|_| style.heat.get(index)),
+        _ => None,
+    };
     let celsius = usual.map(|usual| heat.map_or(usual, |heat| heat.celsius()));
     let heated = heat
         .map(|heat| heat.background)
         .or_else(|| style.heated(celsius?, unit));
-    let background = heated.or(style.background).map(color);
+    let is_on = pose == Some(Pose::On) && component.kind.is_switch();
+    let (background, foreground) = if is_on {
+        let background = style.on_background.map_or(palette.accent, color);
+        (Some(background), style.on_foreground)
+    } else {
+        (heated.or(style.background).map(color), style.foreground)
+    };
     let face = Face {
         label,
         icon: chosen.or_else(|| usual_icon(&component.kind)),
         pictures,
         palette,
         background: background.unwrap_or(palette.surface[0]),
-        foreground: style
-            .foreground
+        foreground: foreground
             .map(color)
             .or_else(|| background.map(readable_on))
             .unwrap_or(palette.text),
@@ -138,7 +155,16 @@ impl Face<'_> {
             | Kind::Output { .. }
             | Kind::Page { .. } => self.tile(self.picture_and_text(self.label.clone(), None)),
             Kind::Media { .. } => media::media(self),
-            Kind::Clock { seconds, date } => self.clock(*seconds, *date),
+            Kind::Clock {
+                seconds,
+                date,
+                face: ClockFace::Digital,
+            } => self.clock(*seconds, *date),
+            Kind::Clock {
+                seconds,
+                date,
+                face,
+            } => dial::dial(self, *face, *seconds, *date),
             Kind::Countdown { seconds, .. } => self.timer(&duration(*seconds)),
             Kind::Stopwatch => self.timer("0:00"),
             Kind::PreciseStopwatch => self.timer("0:00.000"),

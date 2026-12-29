@@ -1,7 +1,8 @@
 //! What can be added to a deck, and what things are called.
 
 use temoto_deck::{
-    Component, IconSource, Kind, Metric, MetricView, PageId, Shell, Shortcut, VolumeControl,
+    ClockFace, Component, IconSource, Kind, Metric, MetricView, PageId, Shell, Shortcut,
+    VolumeControl,
 };
 
 use crate::service::layout::{usual_icon, usual_label};
@@ -40,6 +41,7 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
     let clock = Kind::Clock {
         seconds: false,
         date: true,
+        face: ClockFace::Digital,
     };
     vec![
         (

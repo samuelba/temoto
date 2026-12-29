@@ -5,7 +5,7 @@ use std::time::Duration;
 use iced::advanced::widget::operate;
 use iced::advanced::widget::operation::focusable::count;
 use iced::keyboard::{self, Key, Modifiers, key::Named};
-use iced::widget::operation;
+use iced::widget::{operation, text_editor};
 use iced::{Point, Size, Subscription, Task, Theme, window};
 use temoto_deck::{ComponentId, Deck, IconSource, Kind, PageId, ProfileId};
 use temoto_system::apps::App as DesktopApp;
@@ -21,6 +21,7 @@ use super::dialogs::AppFor;
 use super::draft::{Clip, Draft, Edit, Field};
 use super::keys::{self, Recorded};
 use super::pictures::{self, Drawn, Pictures};
+use super::scripts::{Script, Scripts};
 use super::steps::Slot;
 use super::updates::{self, Updates};
 use super::{backups, board, service, source, style, transfer};
@@ -69,6 +70,8 @@ pub enum Dialog {
     Icons(ComponentId, Chooser),
     /// What a new page starts with.
     Pages(Chooser),
+    /// A command or a text, with more room to write it.
+    Script(Field, Script),
 }
 
 /// A list to choose from.
@@ -106,6 +109,10 @@ pub enum Message {
     Search(String),
     /// Text that only counts once it makes sense, such as a length of time or a color.
     Typed(Field, String),
+    /// What is done in the editor of a command or a text.
+    Write(Field, text_editor::Action),
+    OpenScript(Field),
+    UseScript(Field),
     OpenColor(Option<(Field, Hsv)>),
     PickColor(Field, Hsv),
     ClearColor(Field),
@@ -169,6 +176,7 @@ pub struct App {
     pub tab: Tab,
     pub search: String,
     pub typed: Option<(Field, String)>,
+    pub scripts: Scripts,
     pub color: Option<(Field, Hsv)>,
     pub drag: Option<board::Dragged>,
     pub carry: Option<Carry>,
@@ -212,6 +220,7 @@ impl App {
             tab: Tab::New,
             search: String::new(),
             typed: None,
+            scripts: Scripts::default(),
             color: None,
             drag: None,
             carry: None,
@@ -276,6 +285,12 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        self.follow_scripts();
+        task
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Service(event) => self.hear(event),
             Message::StartService => Task::perform(launch::serve(), |started| {
@@ -308,6 +323,9 @@ impl App {
                 Task::none()
             }
             Message::Typed(field, text) => self.typed(field, text),
+            Message::Write(field, action) => self.write(field, action),
+            Message::OpenScript(field) => self.open_script(field),
+            Message::UseScript(field) => self.use_script(field),
             Message::OpenColor(color) => {
                 self.color = color;
                 self.typed = None;
@@ -315,26 +333,11 @@ impl App {
             }
             Message::PickColor(field, hsv) => self.pick_color(field, hsv),
             Message::ClearColor(field) => self.clear_color(field),
-            Message::AppsFound(apps) => {
-                self.pictures = std::mem::take(&mut self.pictures).with_apps(apps);
-                self.draw_dialog()
-            }
-            Message::Drawn(drawn) => {
-                self.pictures = std::mem::take(&mut self.pictures).with_drawn(drawn);
-                Task::none()
-            }
-            Message::PlayersFound(players) => {
-                self.players = players;
-                Task::none()
-            }
-            Message::BatteriesFound(batteries) => {
-                self.batteries = batteries;
-                Task::none()
-            }
-            Message::SensorsFound(sensors) => {
-                self.sensors = sensors;
-                Task::none()
-            }
+            Message::AppsFound(_)
+            | Message::Drawn(_)
+            | Message::PlayersFound(_)
+            | Message::BatteriesFound(_)
+            | Message::SensorsFound(_) => self.find(message),
             Message::ToastExpired(number) => {
                 self.toast.take_if(|toast| toast.number == number);
                 Task::none()
@@ -374,6 +377,33 @@ impl App {
             | Message::Shaped(..)
             | Message::CloseRequested(_)
             | Message::KeptOpen(_) => self.update_window(message),
+        }
+    }
+
+    /// Takes over what was looked for on this computer.
+    fn find(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::AppsFound(apps) => {
+                self.pictures = std::mem::take(&mut self.pictures).with_apps(apps);
+                self.draw_dialog()
+            }
+            Message::Drawn(drawn) => {
+                self.pictures = std::mem::take(&mut self.pictures).with_drawn(drawn);
+                Task::none()
+            }
+            Message::PlayersFound(players) => {
+                self.players = players;
+                Task::none()
+            }
+            Message::BatteriesFound(batteries) => {
+                self.batteries = batteries;
+                Task::none()
+            }
+            Message::SensorsFound(sensors) => {
+                self.sensors = sensors;
+                Task::none()
+            }
+            _ => Task::none(),
         }
     }
 
@@ -586,6 +616,9 @@ impl App {
     }
 
     fn press_key(&mut self, key: &Key, modifiers: Modifiers) -> Task<Message> {
+        if modifiers.command() && key.as_ref() == Key::Character("q") {
+            return window::latest().and_then(|id| Task::done(Message::CloseRequested(id)));
+        }
         if self.dialog.is_some() {
             return self.press_dialog_key(key, modifiers);
         }

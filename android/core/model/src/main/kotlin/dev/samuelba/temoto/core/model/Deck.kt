@@ -24,8 +24,7 @@ value class Rgb(val value: Int) {
 
 /** What the desktop wants this phone to show. */
 data class Layout(
-    val columns: Int,
-    val rows: Int,
+    val grid: Grid,
     val orientation: Orientation,
     val isLight: Boolean,
     val accent: Rgb?,
@@ -50,7 +49,10 @@ data class Layout(
 
 enum class Orientation { PORTRAIT, LANDSCAPE }
 
-data class Page(val id: PageId, val name: String, val components: List<Placed>)
+data class Grid(val columns: Int, val rows: Int)
+
+/** Without a [grid] of its own it has that of the layout. */
+data class Page(val id: PageId, val name: String, val components: List<Placed>, val grid: Grid? = null)
 
 data class Placed(val id: ComponentId, val area: Area, val control: Control, val face: Face)
 
@@ -62,6 +64,9 @@ data class Face(
     val icon: Icon? = null,
     val background: Rgb? = null,
     val foreground: Rgb? = null,
+    /** In place of the accent, while the component is on. */
+    val onBackground: Rgb? = null,
+    val onForeground: Rgb? = null,
 )
 
 /** [isTinted] pictures are a white shape to draw in the foreground color. */
@@ -71,7 +76,9 @@ sealed interface Control {
     data class Volume(val control: VolumeControl) : Control
     data object Microphone : Control
     data object Media : Control
-    data class Clock(val withSeconds: Boolean, val withDate: Boolean) : Control
+
+    /** Digital without a [dial]. */
+    data class Clock(val withSeconds: Boolean, val withDate: Boolean, val dial: Dial? = null) : Control
 
     /** [usual] is what the desktop says, and [seconds] what the user of this phone made of it. */
     data class Countdown(val seconds: Long, val usual: Long = seconds) : Control
@@ -90,6 +97,9 @@ sealed interface Control {
 }
 
 enum class VolumeControl { SLIDER, UP, DOWN, MUTE }
+
+/** How a clock with hands looks. The one of a [STATION] is that of the Swiss railways. */
+enum class Dial { PLAIN, STATION }
 
 enum class GaugeView { VALUE, BAR, GRAPH }
 

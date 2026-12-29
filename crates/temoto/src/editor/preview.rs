@@ -9,9 +9,9 @@ use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
-    Area, Component, Grid, Heat, Kind, Metric, MetricOptions, MetricView, Modifier, Orientation,
-    OutputDevice, Rgb, Shell, Shortcut, SpaceShown, SpeedUnit, StatusCommand, StatusShown, Step,
-    Style, TemperatureUnit, Theme,
+    Area, ClockFace, Component, Grid, Heat, Kind, Metric, MetricOptions, MetricView, Modifier,
+    Orientation, OutputDevice, Rgb, Shell, Shortcut, SpaceShown, SpeedUnit, StatusCommand,
+    StatusShown, Step, Style, TemperatureUnit, Theme,
 };
 use temoto_link::hub::UsbPhone;
 use temoto_system::audio::Output;
@@ -295,6 +295,39 @@ fn a_temperature_draws_as_warm_as_the_background_that_is_set() {
 }
 
 #[test]
+fn clocks_with_hands_draw() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let clocks = [
+        (ClockFace::Analog, true, Area::new(0, 0, 4, 2)),
+        (ClockFace::Analog, false, Area::new(0, 2, 1, 1)),
+        (ClockFace::Station, false, Area::new(1, 2, 1, 1)),
+        (ClockFace::Analog, true, Area::new(2, 2, 2, 1)),
+        (ClockFace::Station, true, Area::new(0, 3, 3, 3)),
+    ];
+    for (face, date, area) in clocks {
+        let kind = Kind::Clock {
+            seconds: true,
+            date,
+            face,
+        };
+        edit(&mut app, Edit::Create(kind, Some(area)));
+    }
+    render(&app, "clocks");
+}
+
+#[test]
+fn a_page_with_its_own_grid_draws() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let grid = Grid::new(3, 4).unwrap();
+    edit(&mut app, Edit::SetPageGrid(Some(grid)));
+    edit(&mut app, Edit::Create(Kind::Microphone, None));
+    app.draft.as_mut().unwrap().select(None);
+    render(&app, "page_grid");
+}
+
+#[test]
 fn dragging_shows_where_things_go() {
     let mut app = app();
     let id = app.draft.as_ref().unwrap().page().placements[4].component;
@@ -320,6 +353,15 @@ fn dragging_shows_where_things_go() {
 #[test]
 fn colors_and_dialogs_draw() {
     let mut app = app();
+    for (index, hue) in (0_u8..12).map(|step| (usize::from(step % 6), f32::from(step) * 30.0)) {
+        select(&mut app, index);
+        let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+        let field = match hue {
+            hue if hue < 180.0 => Field::OnBackground(id),
+            _ => Field::OnForeground(id),
+        };
+        let _ = app.update(Message::PickColor(field, Hsv::new(hue, 0.6, 0.8)));
+    }
     select(&mut app, 3);
     let id = app.draft.as_ref().unwrap().selected().unwrap().id;
     let blue = Hsv::new(215.0, 0.6, 0.8);
@@ -602,11 +644,23 @@ fn keys_draw_with_and_without_permission() {
     let _ = app.update(Message::Record(Some(id.into())));
     render(&app, "recording");
     let text = Kind::Text {
-        text: "Kind regards".to_owned(),
+        text: "Thank you for your message, I will answer it tomorrow.\nKind regards".to_owned(),
         enter: true,
     };
     edit(&mut app, Edit::Create(text, None));
     render(&app, "typing");
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    let _ = app.update(Message::OpenScript(Field::Text(id)));
+    render(&app, "typing-dialog");
+    let step = Step::Text {
+        text: "Kind regards".to_owned(),
+        enter: false,
+    };
+    edit(
+        &mut app,
+        Edit::Create(Kind::Sequence { steps: vec![step] }, None),
+    );
+    render(&app, "typing-step");
 }
 
 #[test]
@@ -631,6 +685,25 @@ fn a_status_command_draws() {
     let _ = app.update(Message::Typed(Field::StatusScript(id), typed));
     app.status.phones[0].knows = ["on".to_owned()].into();
     render(&app, "newstatus");
+}
+
+#[test]
+fn a_long_command_wraps_and_gets_more_room() {
+    let mut app = app();
+    let script = "for lamp in kitchen desk; do\n  curl -fsS -X POST -H 'Content-Type: \
+                  application/json' -d '{\"on\": true}' \"http://$lamp.local/api/state\"\ndone";
+    let command = Kind::Command {
+        script: script.to_owned(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: None,
+    };
+    edit(&mut app, Edit::AddPage);
+    edit(&mut app, Edit::Create(command, None));
+    render(&app, "script");
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    let _ = app.update(Message::OpenScript(Field::Script(id)));
+    render(&app, "script-dialog");
 }
 
 #[test]
@@ -661,6 +734,10 @@ fn apps_and_outputs_are_listed() {
     });
     edit(&mut app, Edit::Create(Kind::Output { device }, None));
     render(&app, "output");
+    let id = app.draft.as_ref().unwrap().selected().unwrap().id;
+    let green = Hsv::from_rgb([0x2e, 0x7d, 0x32]);
+    let _ = app.update(Message::PickColor(Field::OnBackground(id), green));
+    render(&app, "output-on");
 }
 
 #[test]
@@ -687,4 +764,40 @@ fn steps_draw() {
     let hold = vec![Step::Page { page: None }, Step::Mute];
     edit(&mut app, Edit::Change(Component { hold, ..website }, None));
     render(&app, "hold");
+}
+
+#[test]
+fn a_click_into_a_long_command_puts_the_cursor_there() {
+    let mut app = app();
+    let script = "echo ".to_owned() + &"abcdefghi ".repeat(20);
+    let command = Kind::Command {
+        script: script.clone(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: None,
+    };
+    edit(&mut app, Edit::AddPage);
+    edit(&mut app, Edit::Create(command, None));
+    let messages: Vec<Message> = {
+        let _one = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+        let size = iced::Size::new(1280.0, 840.0);
+        let mut simulator = Simulator::with_size(iced::Settings::default(), size, app.view());
+        // The start of the second line.
+        simulator.point_at(Point::new(999.0, 175.0));
+        let _ = simulator.simulate(iced_test::simulator::click());
+        let _ = simulator.typewrite("XY");
+        let left = simulator.tap_key(Key::Named(Named::Escape));
+        assert_eq!(left, iced::event::Status::Captured, "it stays selected");
+        simulator.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    let Kind::Command { script: typed, .. } = &app.draft.as_ref().unwrap().selected().unwrap().kind
+    else {
+        panic!("it is a command");
+    };
+    let at = typed.find("XY").expect("it was typed at one place");
+    assert!((15..40).contains(&at), "the second line begins at {at}");
+    assert_eq!(typed.replace("XY", ""), script);
 }

@@ -1,13 +1,14 @@
 //! What a command runs, and what tells how things are.
 
+use iced::Element;
 use iced::widget::{Column, Row, column};
-use iced::{Element, Font};
 use temoto_deck::{Component, Kind, Shell, StatusCommand, StatusShown};
 use temoto_ui::icon::Icon;
 use temoto_ui::space;
 use temoto_ui::widget::pill;
 
 use super::inspector::{change, with_kind};
+use super::script::EXAMPLE;
 use crate::editor::app::{App, Message};
 use crate::editor::draft::{Draft, Field};
 use crate::editor::style;
@@ -74,25 +75,17 @@ impl<'a> Parts<'a> {
     }
 
     fn changed(self) -> Message {
-        self.changed_in(None)
-    }
-
-    fn changed_in(self, field: Option<Field>) -> Message {
-        self.with(self.script.clone(), self.status.cloned(), field)
+        self.with_status(self.status.cloned())
     }
 
     fn with_status(self, status: Option<StatusCommand>) -> Message {
-        self.with(self.script.clone(), status, None)
-    }
-
-    fn with(self, script: String, status: Option<StatusCommand>, field: Option<Field>) -> Message {
         let kind = Kind::Command {
-            script,
+            script: self.script.clone(),
             confirm: self.confirm,
             shell: self.shell,
             status,
         };
-        change(with_kind(self.component, kind), field)
+        change(with_kind(self.component, kind), None)
     }
 }
 
@@ -103,15 +96,6 @@ impl App {
     ) -> Option<Element<'a, Message>> {
         let palette = self.palette;
         let parts = Parts::of(component)?;
-        let field = Some(Field::Script(component.id));
-        let command = style::input(
-            "notify-send Hello",
-            parts.script,
-            false,
-            palette,
-            move |script| parts.with(script, parts.status.cloned(), field),
-        )
-        .font(Font::MONOSPACE);
         let shells = SHELLS.map(|(shell, name, _)| {
             let choose = Parts { shell, ..parts }.changed();
             pill(name, shell == parts.shell, palette, choose)
@@ -124,7 +108,7 @@ impl App {
             move |confirm| Parts { confirm, ..parts }.changed(),
         );
         let content = column![
-            style::field("Command", command, palette),
+            self.script_field("Command", Field::Script(component.id), EXAMPLE),
             style::field("Runs in", Row::from_iter(shells), palette)
                 .push(hint.map(|(.., hint)| style::note(*hint, palette))),
             ask,
@@ -179,7 +163,6 @@ impl App {
     ) -> Column<'a, Message> {
         let palette = self.palette;
         let field = Field::StatusScript(parts.component.id);
-        let script = self.typed_in(field).unwrap_or(&status.script);
         let (example, hint) = match status.shows {
             StatusShown::OnOff => (
                 "systemctl is-active -q bluetooth",
@@ -187,22 +170,12 @@ impl App {
             ),
             StatusShown::Text => ("date +%V", "The first line that this command prints."),
         };
-        let use_it = (script != status.script).then(|| {
-            parts.with_status(Some(StatusCommand {
-                script: script.to_owned(),
-                ..status.clone()
-            }))
+        let take = self.is_script_unused(field).then(|| {
+            let label = "Use it (Ctrl+Enter)";
+            let message = Some(Message::UseScript(field));
+            style::action(Icon::Done, label, palette.accent, palette, message)
         });
-        let input = style::input(example, script, false, palette, move |text| {
-            Message::Typed(field, text)
-        })
-        .on_submit_maybe(use_it.clone())
-        .font(Font::MONOSPACE);
-        let take = use_it.map(|message| {
-            let label = "Use it (Enter)";
-            style::action(Icon::Done, label, palette.accent, palette, Some(message))
-        });
-        style::field("Status command", input, palette)
+        self.script_field("Status command", field, example)
             .push(take)
             .push(style::note(hint, palette))
     }

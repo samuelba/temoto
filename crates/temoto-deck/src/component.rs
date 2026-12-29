@@ -51,6 +51,8 @@ pub enum Kind {
     Clock {
         seconds: bool,
         date: bool,
+        #[serde(default)]
+        face: ClockFace,
     },
     Countdown {
         seconds: u32,
@@ -116,6 +118,15 @@ pub struct OutputDevice {
     /// What the sound server calls it.
     pub id: String,
     pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ClockFace {
+    #[default]
+    Digital,
+    Analog,
+    /// As in the stations of the Swiss railways.
+    Station,
 }
 
 /// What runs a command.
@@ -190,6 +201,20 @@ impl Kind {
         }
     }
 
+    /// Whether it can be on or off, and is filled while it is on.
+    pub const fn is_switch(&self) -> bool {
+        matches!(
+            self,
+            Self::Command {
+                status: Some(StatusCommand {
+                    shows: StatusShown::OnOff,
+                    ..
+                }),
+                ..
+            } | Self::Output { device: Some(_) }
+        )
+    }
+
     /// The size a component gets when it is first put on a page.
     pub fn default_size(&self) -> Size {
         let (width, height) = match self {
@@ -217,6 +242,9 @@ pub struct Style {
     pub icon: Option<IconSource>,
     pub background: Option<Rgb>,
     pub foreground: Option<Rgb>,
+    /// In place of the accent, while what it switches is on.
+    pub on_background: Option<Rgb>,
+    pub on_foreground: Option<Rgb>,
     /// The backgrounds of a temperature, in no order.
     pub heat: Vec<Heat>,
 }
@@ -358,6 +386,41 @@ mod tests {
         };
         assert_eq!(style.heated(unit.celsius(160.4), unit), None);
         assert!(style.heated(unit.celsius(160.6), unit).is_some());
+    }
+
+    #[test]
+    fn only_what_is_on_or_off_is_a_switch() {
+        let command = |shows: Option<StatusShown>| Kind::Command {
+            script: "toggle".into(),
+            confirm: false,
+            shell: Shell::Plain,
+            status: shows.map(|shows| StatusCommand {
+                script: "check".into(),
+                shows,
+                every: 5,
+            }),
+        };
+        assert!(command(Some(StatusShown::OnOff)).is_switch());
+        assert!(!command(Some(StatusShown::Text)).is_switch());
+        assert!(!command(None).is_switch());
+        let device = OutputDevice {
+            id: "desk".into(),
+            name: "Desk".into(),
+        };
+        let output = |device| Kind::Output { device };
+        assert!(output(Some(device)).is_switch());
+        assert!(!output(None).is_switch());
+    }
+
+    #[test]
+    fn a_clock_saved_before_there_were_hands_stays_digital() {
+        let saved = "Clock(seconds: true, date: false)";
+        let clock = Kind::Clock {
+            seconds: true,
+            date: false,
+            face: ClockFace::Digital,
+        };
+        assert_eq!(ron::from_str::<Kind>(saved).unwrap(), clock);
     }
 
     #[test]

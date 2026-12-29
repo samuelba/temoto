@@ -9,7 +9,7 @@ use super::board::{self, Dragged, Target};
 use super::draft::{Draft, Edit, Field, Note};
 use super::geometry::{Room, Sides, moved, stretched};
 use super::source;
-use super::tile::parse_duration;
+use super::tile::{Pose, parse_duration};
 
 impl App {
     pub fn edit(&mut self, edit: Edit) -> Task<Message> {
@@ -97,7 +97,7 @@ impl App {
         let Some(draft) = &self.draft else {
             return Task::none();
         };
-        let grid = draft.profile().grid;
+        let grid = draft.grid();
         let placed = self.placed();
         let (id, area) = match placed.as_slice() {
             [] => return Task::none(),
@@ -255,7 +255,7 @@ impl App {
             Carried::Yours(id) => &draft.deck().component(*id)?.kind,
         };
         let is_shown = matches!(carry.what, Carried::Yours(id) if self.shows(id));
-        let grid = draft.profile().grid;
+        let grid = draft.grid();
         let size = grid.scaled(kind.default_size());
         let spot = draft.page().spot_around(grid, column, row, size);
         Some(match spot {
@@ -309,13 +309,14 @@ impl App {
         Some(Edit::Change(Component { style, ..component }, Some(field)))
     }
 
-    /// The background that is being set, to show the component as warm as that. What is typed
-    /// comes first, as opening a color ends the typing.
-    pub fn heat_shown(&self) -> Option<(ComponentId, usize)> {
+    /// How to show a component while one of its colors is set, so that the color is seen. What is
+    /// typed comes first, as opening a color ends the typing.
+    pub fn posed(&self) -> Option<(ComponentId, Pose)> {
         let color = self.color.map(|(field, _)| field);
         let typed = self.typed.as_ref().map(|(field, _)| *field);
         match typed.or(color)? {
-            Field::Heat(id, index) | Field::HeatFrom(id, index) => Some((id, index)),
+            Field::Heat(id, index) | Field::HeatFrom(id, index) => Some((id, Pose::Heated(index))),
+            Field::OnBackground(id) | Field::OnForeground(id) => Some((id, Pose::On)),
             _ => None,
         }
     }
@@ -369,6 +370,14 @@ impl App {
         let style = match field {
             Field::Background(_) => with_background(component.style, color),
             Field::Foreground(_) => with_foreground(component.style, color),
+            Field::OnBackground(_) => Style {
+                on_background: color,
+                ..component.style
+            },
+            Field::OnForeground(_) => Style {
+                on_foreground: color,
+                ..component.style
+            },
             Field::Heat(_, index) => with_heat(&component.style, index, |heat| {
                 color.map(|background| Heat { background, ..heat })
             })?,

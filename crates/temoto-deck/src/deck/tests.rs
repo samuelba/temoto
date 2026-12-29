@@ -162,6 +162,75 @@ fn a_smaller_grid_sends_what_does_not_fit_back_to_the_library() {
 }
 
 #[test]
+fn a_page_with_its_own_grid_changes_no_other_page() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        volume,
+        mic,
+    } = fixture();
+    let (deck, other) = deck.add_page(profile, "").unwrap();
+    let corner = Area::new(3, 5, 1, 1);
+    let deck = deck.place(profile, page, mic, corner).unwrap();
+    let deck = deck.place(profile, other, mic, corner).unwrap();
+
+    let small = Grid::new(3, 3).unwrap();
+    let left: Vec<_> = deck.profiles[0].pages[0].outside(small).collect();
+    assert_eq!(left.len(), 1);
+    let own = deck.set_page_grid(profile, page, Some(small)).unwrap();
+    own.validate().unwrap();
+    let shown = &own.profiles[0];
+    assert_eq!(shown.pages[0].placements.len(), 1);
+    assert_eq!(shown.pages[0].placements[0].component, volume);
+    assert_eq!(shown.pages[1], deck.profiles[0].pages[1]);
+    assert_eq!(shown.grid_of(&shown.pages[0]), small);
+    assert_eq!(shown.grid_of(&shown.pages[1]), deck.profiles[0].grid);
+    assert_eq!(
+        own.place(profile, page, mic, corner),
+        Err(GridError::Outside.into())
+    );
+
+    let large = Grid::new(8, 8).unwrap();
+    let wide = own.set_page_grid(profile, page, Some(large)).unwrap();
+    let wide = wide
+        .place(profile, page, mic, Area::new(7, 7, 1, 1))
+        .unwrap();
+    wide.validate().unwrap();
+    assert_eq!(wide.displaced_by(profile, small), [(other, mic)]);
+    let set = wide
+        .set_grid(profile, small, Orientation::Portrait)
+        .unwrap();
+    assert_eq!(set.profiles[0].pages[0], wide.profiles[0].pages[0]);
+    assert!(set.profiles[0].pages[1].placements.is_empty());
+
+    let again = set.set_page_grid(profile, page, None).unwrap();
+    again.validate().unwrap();
+    assert_eq!(again.profiles[0].pages[0].placements.len(), 1);
+}
+
+#[test]
+fn the_own_grid_of_a_page_turns_too() {
+    let Fixture {
+        page,
+        deck,
+        profile,
+        mic,
+        ..
+    } = fixture();
+    let own = Grid::new(2, 9).unwrap();
+    let deck = deck.set_page_grid(profile, page, Some(own)).unwrap();
+    let deck = deck
+        .place(profile, page, mic, Area::new(1, 8, 1, 1))
+        .unwrap();
+    let turned = deck.turn(profile, Orientation::Landscape).unwrap();
+    turned.validate().unwrap();
+    let grid = turned.profiles[0].pages[0].grid;
+    assert_eq!(grid, Some(Grid::new(9, 2).unwrap()));
+    assert_eq!(turned.turn(profile, Orientation::Portrait).unwrap(), deck);
+}
+
+#[test]
 fn free_spots_skip_what_is_taken() {
     let Fixture { deck, .. } = fixture();
     let (page, grid) = (&deck.profiles[0].pages[0], deck.profiles[0].grid);

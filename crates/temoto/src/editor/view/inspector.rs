@@ -3,13 +3,15 @@
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
 use iced::{Alignment, Element, Font, Length};
 use temoto_deck::{
-    Component, Heat, IconSource, Kind, MAX_TEXT, Metric, Rgb, Style, TemperatureUnit, VolumeControl,
+    ClockFace, Component, Heat, IconSource, Kind, MAX_TEXT, Metric, Rgb, Style, TemperatureUnit,
+    VolumeControl,
 };
 use temoto_ui::hsv::Hsv;
 use temoto_ui::icon::Icon;
 use temoto_ui::widget::{ghost, pill, small_icon_button};
-use temoto_ui::{readable_on, space};
+use temoto_ui::{Palette, readable_on, space};
 
+use super::colors::swatch;
 use super::keys::{NO_PASSWORDS, PUT_TOGETHER};
 use crate::editor::app::{App, Message};
 use crate::editor::draft::{Edit, Field};
@@ -24,6 +26,12 @@ const VOLUME_CONTROLS: [(VolumeControl, &str); 4] = [
     (VolumeControl::Down, "Down"),
     (VolumeControl::Up, "Up"),
 ];
+const CLOCK_FACES: [(ClockFace, &str); 3] = [
+    (ClockFace::Digital, "Digital"),
+    (ClockFace::Analog, "Analog"),
+    (ClockFace::Station, "Railway"),
+];
+const STATION_CREDIT: &str = "Design by Hans Hilfiker. © by Mondaine & SBB CFF FFS.";
 const TIMES: [(u32, &str); 5] = [
     (60, "1"),
     (300, "5"),
@@ -98,7 +106,7 @@ impl App {
             .push(self.heat_view(component))
             .push(self.actions_view(component))
             .spacing(space::L);
-        style::scroll(container(content).padding(space::L), palette).into()
+        style::scroll(content, palette).into()
     }
 
     fn kind_view<'a>(&'a self, component: &'a Component) -> Option<Element<'a, Message>> {
@@ -130,19 +138,11 @@ impl App {
                 style::field("Goes to", list, palette).into()
             }
             Kind::Media { player } => self.player_view(component, player.as_ref()),
-            Kind::Clock { seconds, date } => {
-                let (seconds, date) = (*seconds, *date);
-                column![
-                    style::switch("Show seconds", seconds, palette, move |seconds| set(
-                        Kind::Clock { seconds, date }
-                    )),
-                    style::switch("Show the date", date, palette, move |date| set(
-                        Kind::Clock { seconds, date }
-                    )),
-                ]
-                .spacing(space::S)
-                .into()
-            }
+            Kind::Clock {
+                seconds,
+                date,
+                face,
+            } => self.clock_view(component, *seconds, *date, *face),
             Kind::Countdown {
                 seconds,
                 notify,
@@ -167,7 +167,7 @@ impl App {
             }
             Kind::Text { text, enter } => {
                 let typed = self.text_view(component, slot, text, *enter);
-                style::field("Types", typed, palette)
+                column![typed]
                     .push(style::note(NO_PASSWORDS, palette))
                     .push(self.key_access_view())
                     .spacing(space::S)
@@ -180,6 +180,40 @@ impl App {
                 options,
             } => self.metric_view(component, metric, *view, options),
         })
+    }
+
+    fn clock_view<'a>(
+        &'a self,
+        component: &'a Component,
+        seconds: bool,
+        date: bool,
+        face: ClockFace,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        let set = move |seconds, date, face| {
+            let kind = Kind::Clock {
+                seconds,
+                date,
+                face,
+            };
+            change(with_kind(component, kind), None)
+        };
+        let faces = CLOCK_FACES
+            .map(|(each, name)| pill(name, each == face, palette, set(seconds, date, each)));
+        let too_old = (face != ClockFace::Digital).then(|| self.too_old_view("dials"));
+        column![
+            style::field("Face", Row::from_iter(faces), palette)
+                .push((face == ClockFace::Station).then(|| style::note(STATION_CREDIT, palette)))
+                .push(too_old.flatten()),
+            style::switch("Show seconds", seconds, palette, move |seconds| set(
+                seconds, date, face
+            )),
+            style::switch("Show the date", date, palette, move |date| set(
+                seconds, date, face
+            )),
+        ]
+        .spacing(space::S)
+        .into()
     }
 
     fn player_view<'a>(
@@ -374,7 +408,7 @@ impl App {
             Field::Background(component.id),
             Field::Foreground(component.id),
         );
-        style::field(
+        let colors = style::field(
             "Colors",
             column![
                 self.color_view("Background", background, style.background, phone.surface[0]),
@@ -382,7 +416,39 @@ impl App {
             ]
             .spacing(space::XS),
             self.palette,
+        );
+        let while_on = component
+            .kind
+            .is_switch()
+            .then(|| self.on_colors_view(component, phone));
+        column![colors, while_on].spacing(space::L).into()
+    }
+
+    /// The colors of a component while what it switches is on.
+    fn on_colors_view<'a>(
+        &'a self,
+        component: &'a Component,
+        phone: Palette,
+    ) -> Element<'a, Message> {
+        let style = &component.style;
+        let usual = style
+            .on_background
+            .map_or(phone.on_accent, |background| readable_on(color(background)));
+        let (background, foreground) = (
+            Field::OnBackground(component.id),
+            Field::OnForeground(component.id),
+        );
+        let has_own = style.on_background.is_some() || style.on_foreground.is_some();
+        style::field(
+            "Colors while it is on",
+            column![
+                self.color_view("Background", background, style.on_background, phone.accent),
+                self.color_view("Text and icon", foreground, style.on_foreground, usual),
+            ]
+            .spacing(space::XS),
+            self.palette,
         )
+        .push(has_own.then(|| self.too_old_view("on_colors")).flatten())
         .into()
     }
 
@@ -448,12 +514,7 @@ impl App {
             open.is_none()
                 .then(|| (background, Hsv::from_rgb(channels))),
         );
-        let swatch = container("").width(22).height(22).style(style::boxed(
-            color(heat.background),
-            palette.muted.scale_alpha(0.6),
-            6.0,
-        ));
-        let swatch = button(swatch)
+        let swatch = button(swatch(color(heat.background), palette))
             .padding(space::XS)
             .on_press(toggle)
             .style(ghost(palette, None));
@@ -498,7 +559,7 @@ impl App {
         column![line].push(picker).spacing(space::XS).into()
     }
 
-    pub(super) fn typed_in(&self, field: Field) -> Option<&str> {
+    pub fn typed_in(&self, field: Field) -> Option<&str> {
         let (typed, text) = self.typed.as_ref()?;
         (*typed == field).then_some(text.as_str())
     }

@@ -5,9 +5,11 @@ import dev.samuelba.temoto.core.model.Area
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.Face
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.Grid
 import dev.samuelba.temoto.core.model.Icon
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.Orientation
@@ -22,15 +24,16 @@ import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.core.model.VolumeControl
 
 internal fun FromDesktop.Layout.toModel() = Layout(
-    columns = columns.coerceAtLeast(1),
-    rows = rows.coerceAtLeast(1),
+    grid = WireGrid(columns, rows).toModel(),
     orientation = when (orientation) {
         WireOrientation.PORTRAIT -> Orientation.PORTRAIT
         WireOrientation.LANDSCAPE -> Orientation.LANDSCAPE
     },
     isLight = light,
     accent = Rgb.parse(accent),
-    pages = pages.map { page -> Page(PageId(page.id), page.name, page.components.map { it.toModel() }) },
+    pages = pages.map { page ->
+        Page(PageId(page.id), page.name, page.components.map { it.toModel() }, page.grid?.toModel())
+    },
 )
 
 private fun WirePlaced.toModel() = Placed(
@@ -42,6 +45,8 @@ private fun WirePlaced.toModel() = Placed(
         icon = face.icon?.let { Icon(PictureId(it.blob), it.tint) },
         background = face.background?.let(Rgb::parse),
         foreground = face.foreground?.let(Rgb::parse),
+        onBackground = face.onBackground?.let(Rgb::parse),
+        onForeground = face.onForeground?.let(Rgb::parse),
     ),
 )
 
@@ -56,7 +61,15 @@ private fun WireControl.toModel(): Control = when (this) {
     )
     WireControl.Microphone -> Control.Microphone
     WireControl.Media -> Control.Media
-    is WireControl.Clock -> Control.Clock(withSeconds = seconds, withDate = date)
+    is WireControl.Clock -> Control.Clock(
+        withSeconds = seconds,
+        withDate = date,
+        dial = when (dial) {
+            null -> null
+            WireDial.PLAIN -> Dial.PLAIN
+            WireDial.STATION -> Dial.STATION
+        },
+    )
     is WireControl.Countdown -> Control.Countdown(seconds)
     is WireControl.Stopwatch -> Control.Stopwatch(withMillis = millis)
     is WireControl.Page -> Control.Page(page?.let(::PageId))
@@ -129,3 +142,5 @@ internal fun WireRefusal.toModel() = when (this) {
     WireRefusal.DECLINED -> Refusal.DECLINED
     WireRefusal.BUSY -> Refusal.BUSY
 }
+
+private fun WireGrid.toModel() = Grid(columns.coerceAtLeast(1), rows.coerceAtLeast(1))

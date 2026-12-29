@@ -1,7 +1,7 @@
 //! Lists of things that one press does, one after the other.
 
 use iced::widget::{Column, Row, column, container, row, text};
-use iced::{Alignment, Element, Font, Length};
+use iced::{Alignment, Element, Length};
 use temoto_deck::{Component, Kind, MAX_STEPS, Shell, Step};
 use temoto_ui::icon::Icon;
 use temoto_ui::widget::{pill, small_icon_button};
@@ -10,6 +10,7 @@ use temoto_ui::{radius, space};
 use super::command::SHELLS;
 use super::inspector::change;
 use super::keys::NO_PASSWORDS;
+use super::script::EXAMPLE;
 use crate::editor::app::{App, Message};
 use crate::editor::draft::Field;
 use crate::editor::steps::{self, Press, Slot, StepAt, presses_keys};
@@ -163,11 +164,7 @@ impl App {
         shell: Shell,
     ) -> Element<'a, Message> {
         let palette = self.palette;
-        let input = style::input("notify-send Hello", script, false, palette, move |script| {
-            let field = slot.field(Field::Script(component.id));
-            let step = Step::Command { script, shell };
-            change(slot.filled(component, step), Some(field))
-        });
+        let field = slot.field(Field::Script(component.id));
         let shells = SHELLS.map(|(each, name, _)| {
             let script = script.to_owned();
             let step = Step::Command {
@@ -177,7 +174,14 @@ impl App {
             let choose = change(slot.filled(component, step), None);
             pill(name, each == shell, palette, choose)
         });
-        column![input.font(Font::MONOSPACE), Row::from_iter(shells)]
+        let foot = row![
+            Row::from_iter(shells).width(Length::Fill),
+            self.enlarge_button(field),
+        ]
+        .align_y(Alignment::Center);
+        Column::new()
+            .push(self.script_input(field, EXAMPLE))
+            .push(foot)
             .spacing(space::XS)
             .into()
     }

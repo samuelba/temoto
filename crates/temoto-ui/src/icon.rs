@@ -51,6 +51,7 @@ icons! {
     Download => "download",
     Import => "file-input",
     Export => "file-output",
+    Enlarge => "maximize-2",
 }
 
 impl Icon {

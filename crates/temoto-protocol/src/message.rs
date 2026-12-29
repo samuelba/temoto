@@ -217,7 +217,16 @@ pub struct Page {
     /// Stays the same when pages are reordered.
     pub id: u32,
     pub name: String,
+    /// That of the layout unless set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<Grid>,
     pub components: Vec<Placed>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Grid {
+    pub columns: u8,
+    pub rows: u8,
 }
 
 /// A component where it goes on its page.
@@ -248,6 +257,11 @@ pub struct Face {
     pub background: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreground: Option<String>,
+    /// In place of the accent, while the component is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_background: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_foreground: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +283,9 @@ pub enum Control {
     Clock {
         seconds: bool,
         date: bool,
+        /// Shows hands in place of digits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dial: Option<Dial>,
     },
     Countdown {
         seconds: u32,
@@ -304,6 +321,14 @@ pub enum VolumeControl {
     Up,
     Down,
     Mute,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dial {
+    Plain,
+    /// As in the stations of the Swiss railways.
+    Station,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

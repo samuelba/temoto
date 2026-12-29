@@ -1,8 +1,8 @@
 //! Turns a profile of the deck into what a phone draws. What a component runs stays here.
 
 use temoto_deck::{
-    Component, Deck, IconSource, Kind, MAX_TEXT, Metric, MetricOptions, MetricView, Orientation,
-    PageId, Profile, Rgb, SpaceShown, VolumeControl, Website,
+    ClockFace, Component, Deck, IconSource, Kind, MAX_TEXT, Metric, MetricOptions, MetricView,
+    Orientation, PageId, Profile, Rgb, SpaceShown, VolumeControl, Website,
 };
 use temoto_protocol as protocol;
 use temoto_system::icons::GLOBE;
@@ -21,6 +21,10 @@ pub fn layout(deck: &Deck, profile: &Profile, looks: &impl Looks) -> protocol::L
     let pages = profile.pages.iter().map(|page| protocol::Page {
         id: page.id.0,
         name: page.name.clone(),
+        grid: page.grid.map(|grid| protocol::Grid {
+            columns: grid.columns(),
+            rows: grid.rows(),
+        }),
         components: page
             .placements
             .iter()
@@ -73,9 +77,18 @@ fn control(component: &Component, profile: &Profile) -> protocol::Control {
         },
         Kind::Microphone => protocol::Control::Microphone,
         Kind::Media { .. } => protocol::Control::Media,
-        Kind::Clock { seconds, date } => protocol::Control::Clock {
+        Kind::Clock {
+            seconds,
+            date,
+            face,
+        } => protocol::Control::Clock {
             seconds: *seconds,
             date: *date,
+            dial: match face {
+                ClockFace::Digital => None,
+                ClockFace::Analog => Some(protocol::Dial::Plain),
+                ClockFace::Station => Some(protocol::Dial::Station),
+            },
         },
         Kind::Countdown { seconds, .. } => protocol::Control::Countdown { seconds: *seconds },
         Kind::Stopwatch => protocol::Control::Stopwatch { millis: false },
@@ -128,6 +141,8 @@ fn face(component: &Component, profile: &Profile, looks: &impl Looks) -> protoco
         icon,
         background: style.background.map(|color| color.to_string()),
         foreground: style.foreground.map(|color| color.to_string()),
+        on_background: style.on_background.map(|color| color.to_string()),
+        on_foreground: style.on_foreground.map(|color| color.to_string()),
     }
 }
 
@@ -356,12 +371,15 @@ mod tests {
             label: Some("Sums".into()),
             icon: Some(IconSource::Library("play".into())),
             background: Some(Rgb([1, 2, 3])),
+            on_background: Some(Rgb([4, 5, 6])),
             ..Style::default()
         };
         let styled = shown(app(), style.clone()).face;
         assert_eq!(styled.label.as_deref(), Some("Sums"));
         assert!(styled.icon.unwrap().tint);
         assert_eq!(styled.background.as_deref(), Some("#010203"));
+        assert_eq!(styled.on_background.as_deref(), Some("#040506"));
+        assert_eq!(styled.on_foreground, None);
         let hidden = Style {
             hide_label: true,
             icon: Some(IconSource::File("/gone.png".into())),
@@ -370,6 +388,38 @@ mod tests {
         let hidden = shown(app(), hidden).face;
         assert_eq!(hidden.label, None);
         assert!(!hidden.icon.unwrap().tint, "falls back to the app's own");
+    }
+
+    #[test]
+    fn a_clock_has_hands_unless_it_is_digital() {
+        let dial = |face| {
+            let kind = Kind::Clock {
+                seconds: true,
+                date: false,
+                face,
+            };
+            match shown(kind, Style::default()).control {
+                Control::Clock { dial, .. } => dial,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(dial(ClockFace::Digital), None);
+        assert_eq!(dial(ClockFace::Analog), Some(protocol::Dial::Plain));
+        assert_eq!(dial(ClockFace::Station), Some(protocol::Dial::Station));
+    }
+
+    #[test]
+    fn only_a_page_with_its_own_grid_has_one() {
+        let grid = Grid::new(4, 6).unwrap();
+        let (deck, profile) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
+        let (deck, page) = deck.add_page(profile, "").unwrap();
+        let own = Grid::new(2, 3).unwrap();
+        let deck = deck.set_page_grid(profile, page, Some(own)).unwrap();
+        let layout = layout(&deck, &deck.profiles[0], &Installed);
+        let grids: Vec<_> = layout.pages.iter().map(|page| page.grid).collect();
+        let (columns, rows) = (2, 3);
+        assert_eq!(grids, [None, Some(protocol::Grid { columns, rows })]);
+        assert_eq!((layout.columns, layout.rows), (4, 6));
     }
 
     #[test]

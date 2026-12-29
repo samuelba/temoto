@@ -72,7 +72,7 @@ impl App {
 
     fn phone<'a>(&'a self, draft: &'a Draft, screen: Screen, scale: f32) -> Element<'a, Message> {
         let palette = phone_palette(draft.profile().theme);
-        let cells = Cells::new(screen, draft.profile().grid, scale);
+        let cells = Cells::new(screen, draft.grid(), scale);
         let preview = self.drag.map(|dragged| (dragged, draft.arranged(dragged)));
         let targets = match &preview {
             Some((dragged, result)) => self.drag_targets(*dragged, result.is_ok()),
@@ -84,11 +84,11 @@ impl App {
             .and_then(|(_, result)| result.as_ref().ok())
             .and_then(|deck| deck.profile(draft.profile().id)?.page(page.id))
             .unwrap_or(page);
-        let heat = self.heat_shown();
+        let posed = self.posed();
         let tiles = shown.placements.iter().filter_map(|placement| {
             let component = draft.deck().component(placement.component)?;
             let size = cells.size(placement.area);
-            let heat = heat.filter(|(id, _)| *id == component.id);
+            let pose = posed.filter(|(id, _)| *id == component.id);
             let tile = tile(
                 component,
                 draft.profile(),
@@ -96,7 +96,7 @@ impl App {
                 palette,
                 size,
                 scale,
-                heat.map(|(_, index)| index),
+                pose.map(|(_, pose)| pose),
             );
             Some((cells.bounds(placement.area), tile))
         });

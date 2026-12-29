@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use temoto_deck::{
-    Area, Deck, DeckError, Grid, IconSource, Key, Kind, Metric, MetricView, Modifier, Orientation,
-    PageId, ProfileId, Shortcut, Style, VolumeControl,
+    Area, ClockFace, Deck, DeckError, Grid, IconSource, Key, Kind, Metric, MetricView, Modifier,
+    Orientation, PageId, ProfileId, Shortcut, Style, VolumeControl,
 };
 
 /// The columns and rows that the areas below are for, on a phone that is held upright.
@@ -65,6 +65,7 @@ fn keys(
 const CLOCK: Kind = Kind::Clock {
     seconds: false,
     date: true,
+    face: ClockFace::Digital,
 };
 const MEDIA: Kind = Kind::Media { player: None };
 const NEXT_OUTPUT: Kind = Kind::Output { device: None };

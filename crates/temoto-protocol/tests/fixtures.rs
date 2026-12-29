@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use temoto_protocol::{
-    ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Face, FromDesktop, FromPhone,
-    Gesture, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _, Orientation, Page, Pair,
-    Placed, Progress, Refusal, Secret, State, VERSION, View, VolumeControl,
+    ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Dial, Face, FromDesktop,
+    FromPhone, Gesture, Grid, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _,
+    Orientation, Page, Pair, Placed, Progress, Refusal, Secret, State, VERSION, View,
+    VolumeControl,
 };
 
 fn from_phone() -> Vec<FromPhone> {
@@ -158,6 +159,7 @@ fn controls() -> Vec<Control> {
         Control::Clock {
             seconds: true,
             date: false,
+            dial: None,
         },
         Control::Countdown { seconds: 300 },
         Control::Stopwatch { millis: false },
@@ -176,6 +178,16 @@ fn controls() -> Vec<Control> {
         Control::Gauge { view: View::Bar },
         Control::Gauge { view: View::Graph },
         Control::PhoneBattery { view: View::Bar },
+        Control::Clock {
+            seconds: true,
+            date: true,
+            dial: Some(Dial::Plain),
+        },
+        Control::Clock {
+            seconds: true,
+            date: false,
+            dial: Some(Dial::Station),
+        },
     ]
 }
 
@@ -190,6 +202,8 @@ fn from_desktop() -> Vec<FromDesktop> {
             }),
             background: Some("#1d2027".into()),
             foreground: Some("#e6e8ee".into()),
+            on_background: Some("#2f6fed".into()),
+            on_foreground: Some("#ffffff".into()),
         },
         Face::default(),
     ];
@@ -232,11 +246,16 @@ fn from_desktop() -> Vec<FromDesktop> {
                 Page {
                     id: 100,
                     name: "Main".into(),
+                    grid: None,
                     components,
                 },
                 Page {
                     id: 101,
                     name: String::new(),
+                    grid: Some(Grid {
+                        columns: 3,
+                        rows: 5,
+                    }),
                     components: vec![],
                 },
             ],
@@ -409,12 +428,18 @@ fn the_largest_layout_fits_a_message() {
                 tint: false,
             }),
             background: color.clone(),
-            foreground: color,
+            foreground: color.clone(),
+            on_background: color.clone(),
+            on_foreground: color,
         },
     };
     let page = Page {
         id: u32::MAX,
         name: text,
+        grid: Some(Grid {
+            columns: 64,
+            rows: 64,
+        }),
         components: vec![placed; 256],
     };
     let layout = FromDesktop::Layout(Layout {

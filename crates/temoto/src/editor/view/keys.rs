@@ -1,13 +1,14 @@
 //! What a component presses or types, and the user's permission for it.
 
-use iced::widget::{Column, Row, column};
-use iced::{Element, Task};
-use temoto_deck::{Component, MAX_TYPED, Modifier, Shortcut, Step};
+use iced::widget::{Column, Row, column, row};
+use iced::{Alignment, Element, Task};
+use temoto_deck::{Component, Modifier, Shortcut, Step};
 use temoto_ui::icon::Icon;
 use temoto_ui::space;
 use temoto_ui::widget::{pill, primary_button, secondary_button};
 
 use super::inspector::change;
+use super::script::EXAMPLE_TEXT;
 use crate::editor::app::{App, Message};
 use crate::editor::draft::Field;
 use crate::editor::keys::{self, Recorded};
@@ -62,19 +63,26 @@ impl App {
         enter: bool,
     ) -> Element<'a, Message> {
         let palette = self.palette;
-        let input = style::input("Kind regards", text, false, palette, move |text| {
-            let text = text.chars().take(MAX_TYPED).collect();
-            let field = slot.field(Field::Text(component.id));
-            change(
-                slot.filled(component, Step::Text { text, enter }),
-                Some(field),
-            )
-        });
+        let field = slot.field(Field::Text(component.id));
+        let has_lines = text.contains('\n');
         let press = style::switch("Press Enter after it", enter, palette, move |enter| {
             let text = text.to_owned();
             change(slot.filled(component, Step::Text { text, enter }), None)
         });
-        column![input, press].spacing(space::S).into()
+        let content = if slot.step.is_none() {
+            column![self.script_field("Types", field, EXAMPLE_TEXT), press]
+        } else {
+            let foot = row![press, self.enlarge_button(field)]
+                .spacing(space::S)
+                .align_y(Alignment::Center);
+            Column::new()
+                .push(self.script_input(field, EXAMPLE_TEXT))
+                .push(foot)
+        };
+        content
+            .push(has_lines.then(|| style::note("Every new line presses Enter.", palette)))
+            .spacing(space::S)
+            .into()
     }
 
     /// Nothing once keys can be pressed.

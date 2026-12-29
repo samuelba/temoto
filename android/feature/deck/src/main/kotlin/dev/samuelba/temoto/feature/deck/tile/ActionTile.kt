@@ -34,7 +34,7 @@ internal fun ActionTile(
     val status = state?.status ?: ActionStatus.IDLE
     val palette = LocalPalette.current
     val shown = if (state?.isOn == true) {
-        face.copy(background = palette.accent, foreground = palette.onAccent)
+        face.copy(background = face.onBackground, foreground = face.onForeground)
     } else {
         face
     }

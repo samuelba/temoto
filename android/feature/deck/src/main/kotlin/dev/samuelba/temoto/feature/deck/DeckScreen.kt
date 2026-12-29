@@ -61,7 +61,6 @@ import dev.samuelba.temoto.core.designsystem.LocalPalette
 import dev.samuelba.temoto.core.designsystem.TemotoTheme
 import dev.samuelba.temoto.core.designsystem.rememberAskToRing
 import dev.samuelba.temoto.core.designsystem.rememberFeel
-import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.Orientation
@@ -134,12 +133,11 @@ internal fun DeckScreen(
         return
     }
     TemotoTheme(isLight = layout.isLight, accent = layout.accent?.toColor()) {
-        val dimAfter = if (state.settings.keepScreenOn) state.settings.dimAfter else DimAfter.NEVER
         val isNeeded = state.isRinging || state.confirming != null || state.timed != null || state.isAskingToRing ||
             state.isChoosingDesktop
         var wakes by remember { mutableIntStateOf(0) }
         val wakeOnTurn by rememberUpdatedState(state.settings.wakeOnTurn)
-        Dimming(dimAfter, state.settings.clockAfter, isNeeded, wakes, onDimmed) {
+        Dimming(state.settings, isNeeded, wakes, onDimmed) {
             key(layout.desktop) {
                 Deck(state, layout, turns, { if (wakeOnTurn) wakes++ }, onEvent, onPair, onGetApp, onSettings)
             }

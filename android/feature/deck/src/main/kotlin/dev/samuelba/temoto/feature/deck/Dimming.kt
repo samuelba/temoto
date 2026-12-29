@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,14 +24,20 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import dev.samuelba.temoto.core.model.ClockAfter
+import dev.samuelba.temoto.core.designsystem.LocalPalette
+import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.DimAfter
+import dev.samuelba.temoto.core.model.Settings
+import dev.samuelba.temoto.feature.deck.tile.DialColors
+import dev.samuelba.temoto.feature.deck.tile.DialPicture
+import dev.samuelba.temoto.feature.deck.tile.StationRed
 import dev.samuelba.temoto.feature.deck.tile.rememberTimeFormat
 import dev.samuelba.temoto.feature.deck.tile.secondsFrom
 import kotlinx.coroutines.delay
@@ -45,31 +52,36 @@ private const val DARKNESS = 0.6f
 /** Bright enough to be read at the lowest brightness, and no brighter. */
 private val ClockColor = Color(0xFF9A9A9A)
 
+/** How much is left of the color of the second hand, for the same reason. */
+private const val CLOCK_ACCENT = 0.7f
+private val DialSize = 180.dp
+
 private enum class Rest { NONE, DIM, CLOCK }
 
 /**
  * Darkens [content] when it was not touched for a while, and later leaves only a clock of it, unless [isNeeded]. The
- * touch that wakes it up does nothing else. It also wakes up when [wakes] changes.
+ * touch that wakes it up does nothing else, except with [Settings.touchWhileDim] while the content can still be seen. It also
+ * wakes up when [wakes] changes.
  */
 @Composable
 internal fun Dimming(
-    after: DimAfter,
-    clockAfter: ClockAfter,
+    settings: Settings,
     isNeeded: Boolean,
     wakes: Int,
     onDimmed: (Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val after = if (settings.keepScreenOn) settings.dimAfter else DimAfter.NEVER
     var touches by remember { mutableIntStateOf(0) }
     var rest by remember { mutableStateOf(Rest.NONE) }
     val tell by rememberUpdatedState(onDimmed)
-    LaunchedEffect(after, clockAfter, isNeeded, touches, wakes) {
+    LaunchedEffect(after, settings.clockAfter, isNeeded, touches, wakes) {
         rest = Rest.NONE
         val untilDim = after.minutes
         if (untilDim == null || isNeeded) return@LaunchedEffect
         delay(untilDim.minutes)
         rest = Rest.DIM
-        val untilClock = clockAfter.minutes ?: return@LaunchedEffect
+        val untilClock = settings.clockAfter.minutes ?: return@LaunchedEffect
         delay((untilClock - untilDim).minutes)
         rest = Rest.CLOCK
     }
@@ -100,24 +112,31 @@ internal fun Dimming(
                 if (darkness > 0) drawRect(Color.Black, alpha = darkness)
             },
         ) { content() }
-        if (rest != Rest.NONE) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
-        if (rest == Rest.CLOCK) RestingClock()
+        val isAwake = rest == Rest.NONE || (rest == Rest.DIM && settings.touchWhileDim)
+        if (!isAwake) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
+        if (rest == Rest.CLOCK) RestingClock(settings.clockDial)
     }
 }
 
 /** The time, at another place every minute. */
 @Composable
-private fun RestingClock() {
+private fun RestingClock(dial: Dial?) {
     val time = rememberTimeFormat(withSeconds = false)
+    val accent = if (dial == Dial.STATION) StationRed else LocalPalette.current.accent
+    val colors = DialColors(ClockColor, lerp(Color.Black, accent, CLOCK_ACCENT))
     val minute = secondsFrom(phase = 0, every = MINUTE) / MINUTE
     Crossfade(minute, Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), tween(1_000), "clock") { shown ->
         val (x, y) = clockPlace(shown)
         Box(Modifier.fillMaxSize(), BiasAlignment(2 * x - 1, 2 * y - 1)) {
-            Text(
-                time.format(Instant.ofEpochMilli(shown * MINUTE).atZone(ZoneId.systemDefault())),
-                color = ClockColor,
-                style = MaterialTheme.typography.displaySmall,
-            )
+            if (dial == null) {
+                Text(
+                    time.format(Instant.ofEpochMilli(shown * MINUTE).atZone(ZoneId.systemDefault())),
+                    color = ClockColor,
+                    style = MaterialTheme.typography.displaySmall,
+                )
+            } else {
+                DialPicture(dial, colors, withSeconds = true, Modifier.size(DialSize))
+            }
         }
     }
 }

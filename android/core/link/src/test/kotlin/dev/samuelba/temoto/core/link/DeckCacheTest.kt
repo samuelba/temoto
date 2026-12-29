@@ -35,7 +35,7 @@ class DeckCacheTest {
         kept.keep(icon, Picture(byteArrayOf(1)))
         kept.keep(other, Picture(byteArrayOf(2)))
         kept.keep(layout(5), setOf(icon))
-        assertEquals(5, cache.of("a1").layout()?.columns)
+        assertEquals(5, cache.of("a1").layout()?.grid?.columns)
         assertArrayEquals(byteArrayOf(1), cache.of("a1").icons().getValue(icon).png)
         assertEquals(setOf(icon), cache.of("a1").icons().keys)
     }
@@ -59,6 +59,6 @@ class DeckCacheTest {
         listOf("a1", "b2").forEach { cache.of(it).keep(layout(4), emptySet()) }
         cache.keepOnly(setOf("b2"))
         assertNull(cache.of("a1").layout())
-        assertEquals(4, cache.of("b2").layout()?.columns)
+        assertEquals(4, cache.of("b2").layout()?.grid?.columns)
     }
 }

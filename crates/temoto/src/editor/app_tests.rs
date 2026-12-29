@@ -3,8 +3,11 @@ use temoto_deck::{
     Step, Style, TemperatureUnit,
 };
 
+use iced::widget::text_editor::{Action, Motion};
+
 use super::*;
 use crate::editor::steps::{Press, StepAt};
+use crate::editor::tile::Pose;
 use crate::editor::view::pickers::COLUMNS;
 use crate::starter;
 
@@ -91,6 +94,40 @@ fn going_back_to_the_usual_color_is_undone_by_itself() {
     assert_eq!(background(&app), blue);
     let _ = app.update(Message::Undo);
     assert_eq!(background(&app), None, "picking is one step");
+}
+
+#[test]
+fn a_switch_is_shown_on_while_its_color_for_that_is_set() {
+    let mut app = app();
+    let id = select(&mut app, 0);
+    let blue = Hsv::new(215.0, 0.6, 0.8);
+    let _ = app.update(Message::PickColor(Field::Background(id), blue));
+    assert_eq!(app.posed(), None);
+    let _ = app.update(Message::PickColor(Field::OnBackground(id), blue));
+    assert_eq!(app.posed(), Some((id, Pose::On)));
+    let _ = app.update(Message::Typed(Field::OnForeground(id), "010203".to_owned()));
+    assert_eq!(app.posed(), Some((id, Pose::On)));
+    let style = &draft(&app).selected().unwrap().style;
+    assert_eq!(style.on_background, style.background);
+    assert_eq!(style.on_foreground, Some(Rgb([1, 2, 3])));
+    let _ = app.update(Message::ClearColor(Field::OnBackground(id)));
+    let style = &draft(&app).selected().unwrap().style;
+    assert_eq!(style.on_background, None);
+    assert!(style.background.is_some() && style.on_foreground.is_some());
+}
+
+#[test]
+fn a_color_in_use_is_taken_over_exactly() {
+    let mut app = app();
+    let violet = Rgb([0x7a, 0x4f, 0xd1]);
+    let first = Field::Background(select(&mut app, 0));
+    let _ = app.update(Message::Typed(first, violet.to_string()));
+    let second = Field::Background(select(&mut app, 1));
+    let used = draft(&app).used_colors(second);
+    assert_eq!(used, [violet]);
+    let _ = app.update(Message::Typed(second, used[0].to_string()));
+    assert_eq!(background(&app), Some(violet));
+    assert!(app.color.is_some(), "the picker follows and stays open");
 }
 
 #[test]
@@ -314,16 +351,16 @@ fn a_background_of_a_temperature_is_set_in_the_unit_of_the_profile() {
         ..draft(&app).selected().unwrap().clone()
     };
     let _ = app.update(Message::Edit(Box::new(Edit::Change(component, None))));
-    assert_eq!(app.heat_shown(), None);
+    assert_eq!(app.posed(), None);
     let fahrenheit = TemperatureUnit::Fahrenheit;
     let _ = app.update(Message::Edit(Box::new(Edit::SetTemperature(fahrenheit))));
     let (from, color) = (Field::HeatFrom(id, 1), Field::Heat(id, 1));
     let other = Field::Heat(id, 0);
     let _ = app.update(Message::OpenColor(Some((other, Hsv::new(0.0, 0.5, 0.5)))));
-    assert_eq!(app.heat_shown(), Some((id, 0)));
+    assert_eq!(app.posed(), Some((id, Pose::Heated(0))));
     let _ = app.update(Message::Typed(from, "20".to_owned()));
     let _ = app.update(Message::Typed(from, "200".to_owned()));
-    assert_eq!(app.heat_shown(), Some((id, 1)));
+    assert_eq!(app.posed(), Some((id, Pose::Heated(1))));
     let hot = heat(&app)[1];
     assert_eq!(fahrenheit.shown(hot.celsius()), 200.0);
     let _ = app.update(Message::Typed(from, "hot".to_owned()));
@@ -340,7 +377,7 @@ fn a_background_of_a_temperature_is_set_in_the_unit_of_the_profile() {
     assert_eq!(heat(&app), [warm, recolored]);
     let _ = app.update(Message::ClearColor(Field::Heat(id, 0)));
     assert_eq!(heat(&app), [recolored]);
-    assert_eq!(app.heat_shown(), None);
+    assert_eq!(app.posed(), None);
     let _ = app.update(Message::Undo);
     let _ = app.update(Message::Undo);
     assert_eq!(heat(&app), [warm, hot], "typing is one step");
@@ -449,14 +486,127 @@ fn a_status_command_does_not_count_while_it_is_typed() {
     let _ = app.update(Message::Edit(Box::new(Edit::Create(command, None))));
     let id = draft(&app).selected().unwrap().id;
     let before = draft(&app).deck().clone();
-    let typed = Message::Typed(Field::StatusScript(id), "rm -rf /".to_owned());
-    let _ = app.update(typed);
+    let field = Field::StatusScript(id);
+    write(&mut app, field, "; false");
     assert_eq!(*draft(&app).deck(), before, "half a command must never run");
+    let _ = app.update(Message::OpenScript(field));
+    write(&mut app, field, " || true");
+    assert_eq!(*draft(&app).deck(), before);
+    press(&mut app, Named::Escape);
+    assert!(app.is_script_unused(field), "closing keeps what was typed");
+    let _ = app.update(Message::UseScript(field));
+    let Kind::Command { status, .. } = &draft(&app).selected().unwrap().kind else {
+        panic!("it is a command");
+    };
+    assert_eq!(status.as_ref().unwrap().script, "true; false || true");
+    assert!(!app.is_script_unused(field));
+}
+
+fn write(app: &mut App, field: Field, text: &str) {
+    for letter in text.chars() {
+        act(app, field, Action::Edit(text_editor::Edit::Insert(letter)));
+    }
+}
+
+fn act(app: &mut App, field: Field, action: Action) {
+    let _ = app.update(Message::Write(field, action));
+}
+
+fn script_of(app: &App) -> &str {
+    match &draft(app).selected().unwrap().kind {
+        Kind::Command { script, .. } => script,
+        kind => panic!("{kind:?} is no command"),
+    }
+}
+
+fn add_command(app: &mut App, script: &str) -> Field {
+    let kind = Kind::Command {
+        script: script.to_owned(),
+        confirm: false,
+        shell: Shell::Plain,
+        status: None,
+    };
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let _ = app.update(Message::Edit(Box::new(Edit::Create(kind, None))));
+    Field::Script(draft(app).selected().unwrap().id)
+}
+
+#[test]
+fn the_cursor_stays_where_a_command_is_typed() {
+    let mut app = app();
+    let field = add_command(&mut app, "echo world");
+    for _ in 0.."world".len() {
+        act(&mut app, field, Action::Move(Motion::Left));
+    }
+    write(&mut app, field, "hello ");
+    assert_eq!(script_of(&app), "echo hello world");
+    let _ = app.update(Message::Undo);
+    assert_eq!(script_of(&app), "echo world", "typing is one step");
+    write(&mut app, field, "!");
+    assert_eq!(script_of(&app), "echo world!", "the field follows");
+}
+
+#[test]
+fn a_command_is_written_in_a_dialog() {
+    let mut app = app();
+    let field = add_command(&mut app, "cd /tmp");
+    let _ = app.update(Message::OpenScript(field));
+    let pasted = "\r\nls\r\n".to_owned().into();
+    act(
+        &mut app,
+        field,
+        Action::Edit(text_editor::Edit::Paste(pasted)),
+    );
+    write(&mut app, field, "pwd");
+    assert_eq!(script_of(&app), "cd /tmp\nls\npwd");
+    command(&mut app, "z");
+    assert_eq!(script_of(&app), "cd /tmp");
+    command(&mut app, "y");
+    let _ = app.update(Message::UseScript(field));
+    assert!(app.dialog.is_none());
+    write(&mut app, field, "!");
+    assert_eq!(script_of(&app), "cd /tmp\nls\npwd!", "both show the same");
+
+    let _ = app.update(Message::OpenScript(field));
+    let _ = app.update(Message::Select(None));
+    assert!(app.dialog.is_none(), "its command is no longer shown");
+}
+
+#[test]
+fn a_command_among_the_steps_is_written() {
+    let mut app = app();
+    let script = |script: &str| Step::Command {
+        script: script.to_owned(),
+        shell: Shell::Own,
+    };
+    let steps = vec![script("one"), Step::Mute, script("two")];
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let create = Edit::Create(Kind::Sequence { steps }, None);
+    let _ = app.update(Message::Edit(Box::new(create)));
+    let id = draft(&app).selected().unwrap().id;
+    let press = Press::Tap;
+    write(&mut app, Field::Step(id, StepAt { press, index: 2 }), "!");
+    let steps = draft(&app).selected().unwrap().kind.steps();
+    assert_eq!(steps, [script("one"), Step::Mute, script("two!")]);
 }
 
 fn command(app: &mut App, letter: &str) {
     let key = Key::Character(letter.into());
     let _ = app.update(Message::Key(key, Modifiers::COMMAND));
+}
+
+#[test]
+fn ctrl_q_closes_the_window_even_with_a_dialog_open() {
+    let mut app = app();
+    let work = |app: &mut App, modifiers| {
+        let key = Key::Character("q".into());
+        app.update(Message::Key(key, modifiers)).units()
+    };
+    assert_eq!(work(&mut app, Modifiers::empty()), 0);
+    assert_eq!(work(&mut app, Modifiers::COMMAND), 1);
+    let _ = app.update(Message::NewPage);
+    assert!(app.dialog.is_some());
+    assert_eq!(work(&mut app, Modifiers::COMMAND), 1);
 }
 
 #[test]
@@ -589,4 +739,50 @@ fn a_page_starts_from_a_template_chosen_with_the_keys() {
     press(&mut app, Named::Enter);
     assert!(draft(&app).page().placements.is_empty());
     assert_eq!(draft(&app).page_index(), count);
+}
+
+#[test]
+fn a_text_to_type_is_written_in_several_lines() {
+    let mut app = app();
+    let kind = Kind::Text {
+        text: "Regards".to_owned(),
+        enter: true,
+    };
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let _ = app.update(Message::Edit(Box::new(Edit::Create(kind, None))));
+    let field = Field::Text(draft(&app).selected().unwrap().id);
+    let _ = app.update(Message::OpenScript(field));
+    act(&mut app, field, Action::Edit(text_editor::Edit::Enter));
+    write(&mut app, field, "Sam");
+    let typed = |text: &str| Kind::Text {
+        text: text.to_owned(),
+        enter: true,
+    };
+    let kind = |app: &App| draft(app).selected().unwrap().kind.clone();
+    assert_eq!(kind(&app), typed("Regards\nSam"));
+    command(&mut app, "z");
+    assert_eq!(kind(&app), typed("Regards"));
+}
+
+#[test]
+fn a_text_that_gets_too_long_keeps_its_end_and_the_cursor() {
+    let mut app = app();
+    let text = "a".repeat(temoto_deck::MAX_TYPED - 2) + "z";
+    let steps = vec![Step::Text { text, enter: false }];
+    let _ = app.update(Message::Edit(Box::new(Edit::AddPage)));
+    let create = Edit::Create(Kind::Sequence { steps }, None);
+    let _ = app.update(Message::Edit(Box::new(create)));
+    let id = draft(&app).selected().unwrap().id;
+    let press = Press::Tap;
+    let field = Field::Step(id, StepAt { press, index: 0 });
+    act(&mut app, field, Action::Move(Motion::DocumentStart));
+    write(&mut app, field, "b");
+    assert_eq!(app.toast, None);
+    write(&mut app, field, "c");
+    assert!(app.toast.as_ref().unwrap().is_error);
+    act(&mut app, field, Action::Edit(text_editor::Edit::Delete));
+    write(&mut app, field, "d");
+    let steps = draft(&app).selected().unwrap().kind.steps();
+    let text = "bd".to_owned() + &"a".repeat(temoto_deck::MAX_TYPED - 3) + "z";
+    assert_eq!(steps, [Step::Text { text, enter: false }]);
 }

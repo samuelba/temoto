@@ -50,6 +50,7 @@ import dev.samuelba.temoto.core.designsystem.TemotoTheme
 import dev.samuelba.temoto.core.designsystem.rememberAskToRing
 import dev.samuelba.temoto.core.domain.Bell.Readiness
 import dev.samuelba.temoto.core.model.ClockAfter
+import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.DimAfter
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.isNewerVersionThan
@@ -144,14 +145,27 @@ internal fun SettingsScreen(
                 ) { onEvent(SettingsEvent.KeepScreenOnChanged(it)) }
                 if (state.settings.keepScreenOn) {
                     Line(stringResource(R.string.settings_dim), hint = stringResource(R.string.settings_dim_hint))
-                    MinutesChoice(DimAfter.entries, state.settings.dimAfter, DimAfter::minutes) {
+                    PillChoice(DimAfter.entries, state.settings.dimAfter, { minutes(it.minutes) }) {
                         onEvent(SettingsEvent.DimAfterChanged(it))
                     }
                 }
                 if (state.settings.keepScreenOn && state.settings.dimAfter != DimAfter.NEVER) {
+                    Choice(
+                        stringResource(R.string.settings_touch),
+                        stringResource(R.string.settings_touch_hint),
+                        state.settings.touchWhileDim,
+                    ) { onEvent(SettingsEvent.TouchWhileDimChanged(it)) }
                     Line(stringResource(R.string.settings_clock), hint = stringResource(R.string.settings_clock_hint))
-                    MinutesChoice(ClockAfter.entries, state.settings.clockAfter, ClockAfter::minutes) {
+                    PillChoice(ClockAfter.entries, state.settings.clockAfter, { minutes(it.minutes) }) {
                         onEvent(SettingsEvent.ClockAfterChanged(it))
+                    }
+                    if (state.settings.clockAfter != ClockAfter.NEVER) {
+                        val dial = state.settings.clockDial
+                        val credit = stringResource(R.string.settings_dial_credit).takeIf { dial == Dial.STATION }
+                        Line(stringResource(R.string.settings_dial), hint = credit)
+                        PillChoice(listOf(null) + Dial.entries, dial, { nameOf(it) }) {
+                            onEvent(SettingsEvent.ClockDialChanged(it))
+                        }
                     }
                     Choice(
                         stringResource(R.string.settings_wake),
@@ -247,7 +261,7 @@ private fun DesktopChoice(desktops: List<PairedDesktop>, chosen: PairedDesktop?,
     }
 
 @Composable
-private fun <T> MinutesChoice(all: List<T>, chosen: T, minutesOf: (T) -> Int?, onChange: (T) -> Unit) = FlowRow(
+private fun <T> PillChoice(all: List<T>, chosen: T, nameOf: @Composable (T) -> String, onChange: (T) -> Unit) = FlowRow(
     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).selectableGroup(),
     Arrangement.spacedBy(8.dp),
     Arrangement.spacedBy(8.dp),
@@ -255,7 +269,6 @@ private fun <T> MinutesChoice(all: List<T>, chosen: T, minutesOf: (T) -> Int?, o
     val palette = LocalPalette.current
     all.forEach { choice ->
         val isChosen = choice == chosen
-        val minutes = minutesOf(choice)
         Box(
             Modifier
                 .heightIn(min = 48.dp)
@@ -266,7 +279,7 @@ private fun <T> MinutesChoice(all: List<T>, chosen: T, minutesOf: (T) -> Int?, o
             Alignment.Center,
         ) {
             Text(
-                if (minutes == null) stringResource(R.string.settings_dim_never) else stringResource(R.string.settings_dim_minutes, minutes),
+                nameOf(choice),
                 color = if (isChosen) palette.onAccent else palette.text,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
@@ -274,6 +287,19 @@ private fun <T> MinutesChoice(all: List<T>, chosen: T, minutesOf: (T) -> Int?, o
         }
     }
 }
+
+@Composable
+private fun minutes(count: Int?) =
+    if (count == null) stringResource(R.string.settings_dim_never) else stringResource(R.string.settings_dim_minutes, count)
+
+@Composable
+private fun nameOf(dial: Dial?) = stringResource(
+    when (dial) {
+        null -> R.string.settings_dial_digital
+        Dial.PLAIN -> R.string.settings_dial_plain
+        Dial.STATION -> R.string.settings_dial_station
+    },
+)
 
 @Composable
 private fun ForgetDialog(desktop: String, onEvent: (SettingsEvent) -> Unit) = AlertDialog(

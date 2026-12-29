@@ -22,7 +22,7 @@ internal val WireJson = Json {
 }
 
 /** What this app can do beyond the first version of the protocol. A newer desktop asks for no more than that. */
-internal val KNOWS = setOf("hold", "on", "text", "turn")
+internal val KNOWS = setOf("dials", "grids", "hold", "on", "on_colors", "text", "turn")
 
 @Serializable
 internal sealed interface FromPhone {
@@ -174,7 +174,15 @@ internal enum class WireOrientation {
 }
 
 @Serializable
-internal data class WirePage(val id: Long, val name: String, val components: List<WirePlaced>)
+internal data class WirePage(
+    val id: Long,
+    val name: String,
+    val components: List<WirePlaced>,
+    val grid: WireGrid? = null,
+)
+
+@Serializable
+internal data class WireGrid(val columns: Int, val rows: Int)
 
 @Serializable
 internal data class WirePlaced(val id: Long, val area: WireArea, val control: WireControl, val face: WireFace)
@@ -188,6 +196,8 @@ internal data class WireFace(
     val icon: WireIcon? = null,
     val background: String? = null,
     val foreground: String? = null,
+    @SerialName("on_background") val onBackground: String? = null,
+    @SerialName("on_foreground") val onForeground: String? = null,
 )
 
 @Serializable
@@ -209,7 +219,7 @@ internal sealed interface WireControl {
 
     @Serializable
     @SerialName("clock")
-    data class Clock(val seconds: Boolean, val date: Boolean) : WireControl
+    data class Clock(val seconds: Boolean, val date: Boolean, val dial: WireDial? = null) : WireControl
 
     @Serializable
     @SerialName("countdown")
@@ -247,6 +257,12 @@ internal enum class WireVolumeControl {
     @SerialName("up") UP,
     @SerialName("down") DOWN,
     @SerialName("mute") MUTE,
+}
+
+@Serializable
+internal enum class WireDial {
+    @SerialName("plain") PLAIN,
+    @SerialName("station") STATION,
 }
 
 @Serializable

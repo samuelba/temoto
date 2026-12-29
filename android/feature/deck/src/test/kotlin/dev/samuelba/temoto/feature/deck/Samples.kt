@@ -4,6 +4,7 @@ import dev.samuelba.temoto.core.model.Area
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.Control
 import dev.samuelba.temoto.core.model.Face
+import dev.samuelba.temoto.core.model.Grid
 import dev.samuelba.temoto.core.model.Icon
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.Orientation
@@ -28,8 +29,7 @@ internal fun placed(
 )
 
 internal fun layout(vararg components: Placed, columns: Int = 4, rows: Int = 7, isLight: Boolean = false) = Layout(
-    columns,
-    rows,
+    Grid(columns, rows),
     Orientation.PORTRAIT,
     isLight,
     accent = Rgb(0xE4572E),

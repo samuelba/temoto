@@ -1,6 +1,6 @@
 //! What several selected components have in common.
 
-use iced::widget::{Column, column, container, row, text};
+use iced::widget::{Column, column, row, text};
 use iced::{Alignment, Element, Length};
 use temoto_ui::icon::Icon;
 use temoto_ui::space;
@@ -39,7 +39,7 @@ impl App {
             .push(self.group_colors_view(draft))
             .push(self.group_actions_view(draft))
             .spacing(space::L);
-        style::scroll(container(content).padding(space::L), palette).into()
+        style::scroll(content, palette).into()
     }
 
     fn group_colors_view<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {

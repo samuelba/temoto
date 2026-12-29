@@ -102,11 +102,12 @@ are left alone.
 
 ### The phone's screen
 
-The screen stays on while the deck is shown, and dims after five minutes without a touch. The next
-touch only wakes it up, and so does a countdown that ends. After half an hour, only a clock is left
-on a black screen, at another place every minute. The deck also moves by a hair every minute, so
-that nothing burns in. It wakes up when the computer turns the page, such as to that of the app you
-use. The settings of the app change all of that, or leave the screen to the phone.
+The screen stays on while the deck is shown, and dims after five minutes without a touch. The dimmed
+deck reacts to the first touch. After half an hour, only a clock is left on a black screen, at
+another place every minute, and the next touch only wakes the deck up. The deck also moves by a hair
+every minute, so that nothing burns in. It wakes up when a countdown ends, and when the computer
+turns the page, such as to that of the app you use. The settings of the app change all of that and
+the face of the clock, or leave the screen to the phone.
 
 ### Countdowns while the app is closed
 
@@ -132,13 +133,14 @@ minutes late. The settings of the app say what is missing.
 | **Type text** | Types a text into the window in front, and Enter after it if you like. |
 | **Several steps** | Does [several things](#several-steps-and-long-presses) with one press. |
 | **Go to page** | Turns to another page, without swiping. |
-| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away: the phone remembers its deck. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. The phone [rings too](#countdowns-while-the-app-is-closed). Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. |
+| **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away: the phone remembers its deck. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. The phone [rings too](#countdowns-while-the-app-is-closed). Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. The clock has digits or hands. |
 | **System** | Load, memory and temperature of CPU and GPU, RAM, swap or both, the speed of the network in MB/s or Mbit/s, what all disks or one of them read and write, the used or free space of a disk, a fan of the computer or the graphics card, and the batteries of the computer, the phone and Bluetooth devices, as a value, a bar or a graph. Two values at once have two colors: ↓ received and ↑ sent, R read and W written. Temperatures are in °C or °F, and can change the background once it gets warm. |
 
 Drag components onto the page, move them, and pull their edges to resize them. Every component can
 have its own label, icon and colours. Icons come from the app or the website, from
 [Lucide](https://lucide.dev), or from your own SVG or PNG. What you take off a page stays under
 **Yours**. Click with Shift or Ctrl to select several, and move, colour or delete them together.
+The colours that your deck uses already are below every colour picker, to use them again.
 
 Copies are independent: changing one leaves the other alone. Ctrl+C and Ctrl+V also take components
 to another page or profile, arranged as they were if there is room. A page and a profile have
@@ -149,6 +151,9 @@ which you change like any other. The keys on the page for coding are those of VS
 
 A profile holds pages, a grid, the way the phone is held and a dark or light look. Each phone shows
 one profile, so a tablet can have its own. Connected phones follow every change at once.
+
+All pages have the grid of their profile. **Grid of this page** gives a single page more or fewer
+columns and rows, and leaves the others as they are.
 
 ### Pages that follow your apps
 
@@ -194,6 +199,9 @@ A command starts in your home folder, and you choose what runs it:
 | **Your shell** | Your login shell as in a terminal, so aliases, functions and `PATH` from `.bashrc` or the like work. |
 | **Terminal** | The same in a new terminal window, which stays open until you press Enter. For commands that print something or ask. |
 
+A command can have several lines. The button next to its name opens a dialog with more room to
+write.
+
 **Try it** runs the command from the editor. When one fails, there or from the phone, the end of its
 error output is shown below it. The phone only says that it failed.
 
@@ -202,7 +210,8 @@ error output is shown below it. The phone only says that it failed.
 Under **Shows**, give a second command that finds out what the button is about:
 
 - **On or off** fills the button while that command ends with 0, such as
-  `systemctl is-active -q bluetooth`.
+  `systemctl is-active -q bluetooth`. It gets the accent, or the **Colors while it is on** that you
+  choose.
 - **A text** shows the first line that it prints, such as `date +%V` for the week.
 
 It runs by itself: every few seconds or minutes, as you choose, and after every press. It only does
@@ -218,6 +227,9 @@ remembers that. This takes the RemoteDesktop portal, which GNOME, KDE Plasma and
 To choose a shortcut, click it and press the keys. The desktop keeps some to itself, such as those
 with Super, so there are switches for the modifiers and a list of other keys, up to F24. A shortcut
 is kept by the place of its key, so it stays the same key when you change the layout.
+
+A text can have several lines, and every new line presses Enter. In many chat apps that sends what is
+typed so far.
 
 Texts are saved as you typed them, and whoever holds the phone can type them. Do not put passwords
 there.
@@ -251,7 +263,9 @@ settings.
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+F | Search the components |
 | ↑ ↓ and Enter | Choose an app or icon while you search |
+| Ctrl+Enter | Use a status command that you typed, or close the dialog of a command or text |
 | Esc | Close a dialog, or select nothing |
+| Ctrl+Q | Close the window |
 
 ## The background service
 

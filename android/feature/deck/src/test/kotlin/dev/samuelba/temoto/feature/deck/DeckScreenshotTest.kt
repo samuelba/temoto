@@ -9,9 +9,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -44,9 +48,12 @@ import dev.samuelba.temoto.core.model.Battery
 import dev.samuelba.temoto.core.model.ComponentId
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.Dial
 import dev.samuelba.temoto.core.model.DimAfter
+import dev.samuelba.temoto.core.model.Face
 import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.Grid
 import dev.samuelba.temoto.core.model.Layout
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
@@ -61,6 +68,7 @@ import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.feature.deck.tile.LocalNow
+import dev.samuelba.temoto.feature.deck.tile.StationNight
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -235,8 +243,13 @@ class DeckScreenshotTest {
         compose.mainClock.advanceTimeBy(1_000)
     }
 
-    private fun shootAfter(name: String, minutes: Int, onDimmed: (Boolean) -> Unit) {
-        show(state(layout(*home)), onDimmed = onDimmed)
+    private fun shootAfter(
+        name: String,
+        minutes: Int,
+        settings: Settings = Settings(),
+        onDimmed: (Boolean) -> Unit,
+    ) {
+        show(state(layout(*home)).copy(settings = settings), onDimmed = onDimmed)
         compose.mainClock.advanceTimeBy(minutes * 60_000L + 2_000)
         save(name)
     }
@@ -264,6 +277,48 @@ class DeckScreenshotTest {
     @Test
     @Config(qualifiers = "w393dp-h640dp-xhdpi")
     fun `low rows`() = shoot("phone_low_rows", state(layout(*rows)))
+
+    private val dials = arrayOf(
+        placed(71, Control.Clock(withSeconds = true, withDate = true, Dial.PLAIN), Area(0, 0, 4, 2)),
+        placed(72, Control.Clock(withSeconds = true, withDate = false, Dial.PLAIN), Area(0, 2, 1, 1)),
+        placed(73, Control.Clock(withSeconds = true, withDate = false, Dial.STATION), Area(1, 2, 1, 1)),
+        placed(74, Control.Clock(withSeconds = false, withDate = true, Dial.PLAIN), Area(2, 2, 2, 1)),
+        placed(75, Control.Clock(withSeconds = true, withDate = true, Dial.STATION), Area(0, 3, 3, 3)),
+        placed(76, Control.Clock(withSeconds = true, withDate = true, Dial.STATION), Area(0, 6, 4, 1)),
+    )
+
+    @Test
+    fun `clocks with hands`() {
+        val time = now + 36_000
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalNow provides { time }) {
+                DeckScreen(state(layout(*dials)), events::add, {}, {}, {})
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        save("phone_dials")
+        val shown = DateTimeFormatter.ofPattern("h:mm").format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
+        compose.onAllNodesWithContentDescription(shown, substring = true).assertCountEquals(dials.size)
+        val (mark, plate) = stationColors()
+        assertEquals(StationNight, plate)
+        assertTrue("light marks", mark.luminance() > 0.7f)
+    }
+
+    /** That of the mark at the top of the largest one, and that next to it. */
+    private fun stationColors(): Pair<Color, Color> {
+        val large = SemanticsMatcher("is large") { it.size.width == it.size.height && it.size.width > 400 }
+        val pixels = compose.onNode(hasContentDescription(":", substring = true) and large).captureToImage().toPixelMap()
+        fun at(x: Float, y: Float) = pixels[(pixels.width * x).toInt(), (pixels.height * y).toInt()]
+        return at(0.5f, 0.09f) to at(0.6f, 0.115f)
+    }
+
+    @Test
+    fun `clocks with hands in large letters`() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        shoot("phone_dials_large", state(layout(*dials, isLight = true)))
+        assertEquals(Color.Black to Color.White, stationColors())
+    }
 
     @Test
     fun light() = shoot("phone_light", state(layout(*home, isLight = true)))
@@ -344,6 +399,18 @@ class DeckScreenshotTest {
     @Test
     @Config(qualifiers = PHONE_TURNED)
     fun `phone turned`() = shoot("phone_turned", state(layout(*home)))
+
+    @Test
+    fun `a page with its own grid`() {
+        val usual = layout()
+        val corner = placed(81, Control.Microphone, Area(2, 1, 1, 1), "Corner", "monitor")
+        val page = usual.pages.first().copy(components = listOf(corner), grid = Grid(columns = 3, rows = 2))
+        shoot("phone_page_grid", state(usual.copy(pages = listOf(page))))
+        val corners = compose.onNodeWithText("Corner").fetchSemanticsNode().boundsInRoot.center
+        val screen = compose.onRoot().fetchSemanticsNode().size
+        assertTrue("in the last column of three", corners.x > screen.width * 0.7f)
+        assertTrue("in the second row of two", corners.y in screen.height * 0.6f..screen.height * 0.85f)
+    }
 
     @Test
     @Config(qualifiers = PHONE_TURNED)
@@ -441,22 +508,31 @@ class DeckScreenshotTest {
 
     @Test
     fun `buttons show what they switch`() {
+        val green = Face("Door", onBackground = Rgb(0x2E7D32), onForeground = Rgb(0xFFF59D))
+        val inGreen = placed(55, Control.Button(false), Area(1, 1, 1, 1)).copy(face = green)
         val buttons = arrayOf(
             placed(51, Control.Button(false), Area(0, 0, 1, 1), "Lamp", "monitor"),
             placed(52, Control.Button(false), Area(1, 0, 1, 1), "Heater", "monitor"),
             placed(53, Control.Button(false), Area(2, 0, 2, 1), "Outside", "monitor"),
             placed(54, Control.Button(false), Area(0, 1, 1, 1), "Week", "monitor"),
+            inGreen,
         )
         val states = mapOf(
             51L to ComponentState.Action(ActionStatus.DONE, isOn = true),
             52L to ComponentState.Action(ActionStatus.IDLE, isOn = false),
             53L to ComponentState.Action(ActionStatus.IDLE, text = "21 °C"),
+            55L to ComponentState.Action(ActionStatus.IDLE, isOn = true),
             54L to ComponentState.Action(ActionStatus.IDLE, text = "a line that is too long for its tile"),
         ).mapKeys { (id, _) -> ComponentId(id) }
         shoot("phone_status", state(layout(*buttons)).copy(states = states))
         fun says(name: String, state: String) = compose.onNodeWithContentDescription(name)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
         says("Lamp", "Done, On")
+        fun colorOf(name: String) = compose.onNodeWithContentDescription(name).captureToImage().run {
+            toPixelMap()[width / 2, height / 10]
+        }
+        assertEquals(Color(0xFF2E7D32), colorOf("Door"))
+        assertEquals("the accent", Color(0xFFE4572E), colorOf("Lamp"))
         says("Heater", "Off")
         says("Outside", "21 °C")
     }
@@ -543,12 +619,24 @@ class DeckScreenshotTest {
     }
 
     @Test
-    fun `the touch that wakes up the deck does nothing else`() {
+    fun `the first touch on a dimmed deck does something`() {
         var isDim = false
         shootAfter("phone_dim", minutes = 5) { isDim = it }
         assertTrue(isDim)
         events.clear()
-        compose.onRoot().performTouchInput { click(center) }
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertFalse(isDim)
+        assertEquals(listOf(DeckEvent.Touched(home[1], Gesture.Next)), events)
+    }
+
+    @Test
+    fun `the touch that wakes up the deck does nothing else, if the user wants that`() {
+        var isDim = false
+        shootAfter("phone_dim", minutes = 5, Settings(touchWhileDim = false)) { isDim = it }
+        assertTrue(isDim)
+        events.clear()
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
         compose.mainClock.advanceTimeBy(1_000)
         assertFalse(isDim)
         assertEquals(emptyList<DeckEvent>(), events)
@@ -600,6 +688,23 @@ class DeckScreenshotTest {
         assertFalse(isDim)
         assertEquals("the touch only wakes it up", emptyList<DeckEvent>(), events)
         save("phone_awake")
+    }
+
+    @Test
+    fun `the clock that is left can have hands`() = restsWith(Dial.PLAIN)
+
+    @Test
+    fun `the clock that is left can be that of a station`() = restsWith(Dial.STATION)
+
+    private fun restsWith(dial: Dial) {
+        shootAfter("phone_clock_${dial.name.lowercase()}", minutes = 30, Settings(clockDial = dial)) {}
+        val time = DateTimeFormatter.ofPattern("h:mm").format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
+        compose.onNodeWithContentDescription(time, substring = true).assertExists()
+        events.clear()
+        compose.onNodeWithContentDescription("Next").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals("the touch only wakes it up", emptyList<DeckEvent>(), events)
+        compose.onNodeWithContentDescription(time, substring = true).assertDoesNotExist()
     }
 
     @Test

@@ -50,7 +50,7 @@ impl App {
                 Some(Message::IconChosen(IconSource::Library(name)))
             }
             Dialog::Pages(chooser) => page_starts().nth(chooser.at).map(Message::PageChosen),
-            Dialog::Devices(_) => None,
+            Dialog::Devices(_) | Dialog::Script(..) => None,
         }
     }
 
