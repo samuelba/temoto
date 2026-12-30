@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation as Along
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -188,6 +189,8 @@ private fun Deck(
     val onDesktops = { onEvent(DeckEvent.DesktopsAsked) }.takeIf { state.desktops.size > 1 }
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.background).safeDrawingPadding().wandering()) {
         val isWide = maxWidth > maxHeight
+        val along = if (isWide) Along.Vertical else Along.Horizontal
+        val strip = if (loop.canTurn) Modifier.pageNumber(pager, loop).turnsPages(along, turn) else Modifier
         val content = @Composable { modifier: Modifier ->
             // The pager itself would tell a screen reader of all its slots.
             val counted = modifier.semantics { collectionInfo = CollectionInfo(rowCount = 1, columnCount = loop.pages.size) }
@@ -204,10 +207,11 @@ private fun Deck(
                 Column(
                     Modifier.width(BAR).fillMaxHeight().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     StatusIcon(state.status, onDesktops)
-                    Column(Modifier.pageNumber(pager, loop), Arrangement.spacedBy(8.dp)) { Dots(pager, loop) }
+                    Box(strip.weight(1f).fillMaxWidth(), Alignment.Center) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Dots(pager, loop) }
+                    }
                     SettingsButton(onSettings)
                 }
             }
@@ -216,11 +220,12 @@ private fun Deck(
                 content(Modifier.weight(1f).fillMaxWidth())
                 Row(
                     Modifier.height(BAR).fillMaxWidth().padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StatusIcon(state.status, onDesktops)
-                    Row(Modifier.pageNumber(pager, loop), Arrangement.spacedBy(8.dp)) { Dots(pager, loop) }
+                    Box(strip.weight(1f).fillMaxHeight(), Alignment.Center) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Dots(pager, loop) }
+                    }
                     SettingsButton(onSettings)
                 }
             }

@@ -664,14 +664,12 @@ fn nudge_unless_typing(by: (i16, i16), resizes: bool) -> Task<Message> {
     })
 }
 
-/// Brings the window to the front. On Wayland that takes the activation token of whatever the
-/// user clicked; without one the window asks for focus itself.
+/// Brings the window to the front. On Wayland that takes an activation token, best the one of
+/// whatever the user clicked.
 pub fn raise(token: Option<String>) -> Task<Message> {
     window::latest().and_then(move |id| {
-        let Some(token) = token.clone() else {
-            return window::gain_focus(id);
-        };
-        window::run(id, move |window| activation::activate(window, &token)).then(move |done| {
+        let token = token.clone();
+        window::run(id, move |window| activation::activate(window, token)).then(move |done| {
             if done {
                 Task::none()
             } else {

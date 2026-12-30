@@ -1,16 +1,25 @@
 package dev.samuelba.temoto.feature.deck
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.Page
 import dev.samuelba.temoto.core.model.PageId
@@ -39,11 +48,13 @@ class PageLoopTest {
         state = DeckUiState(status = LinkStatus.Connected(Way.USB), layout = layout().copy(pages = pages))
     }
 
-    private fun show(vararg ids: Long) {
+    private fun show(vararg ids: Long, direction: LayoutDirection = LayoutDirection.Ltr) {
         setPages(*ids)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            DeckScreen(state, { if (it is DeckEvent.PageShown) shown += it.page.value }, {}, {}, {}, turns)
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                DeckScreen(state, { if (it is DeckEvent.PageShown) shown += it.page.value }, {}, {}, {}, turns)
+            }
         }
         settle()
     }
@@ -63,6 +74,11 @@ class PageLoopTest {
 
     private fun previous() {
         compose.onRoot().performTouchInput { swipeRight() }
+        settle()
+    }
+
+    private fun onDots(touch: TouchInjectionScope.() -> Unit) {
+        compose.onNodeWithContentDescription("Page", substring = true).performTouchInput(touch)
         settle()
     }
 
@@ -99,7 +115,6 @@ class PageLoopTest {
         show(1)
         next()
         previous()
-        assertAt(1, 1)
         assertEquals(listOf(1L), shown)
     }
 
@@ -140,5 +155,53 @@ class PageLoopTest {
         settle()
         assertAt(2, 3)
         assertEquals(2L, shown.last())
+    }
+
+    @Test
+    fun `a swipe along the dots turns one page`() {
+        show(1, 2, 3)
+        onDots { swipeLeft() }
+        assertAt(2, 3)
+        repeat(2) { onDots { swipeRight() } }
+        assertAt(3, 3)
+        assertEquals(listOf(1L, 2L, 1L, 3L), shown)
+    }
+
+    @Test
+    @Config(qualifiers = "w851dp-h393dp-land-xhdpi")
+    fun `a swipe along the dots at the side turns one page`() {
+        show(1, 2, 3)
+        onDots { swipeUp() }
+        assertAt(2, 3)
+        repeat(2) { onDots { swipeDown() } }
+        assertAt(3, 3)
+        assertEquals(listOf(1L, 2L, 1L, 3L), shown)
+    }
+
+    @Test
+    fun `a tap beside the dots turns to that side`() {
+        show(1, 2, 3)
+        onDots { click(Offset(width * 0.9f, centerY)) }
+        assertAt(2, 3)
+        repeat(2) { onDots { click(Offset(width * 0.1f, centerY)) } }
+        assertAt(3, 3)
+    }
+
+    @Test
+    fun `the dots go the other way where people write from right to left`() {
+        show(1, 2, 3, direction = LayoutDirection.Rtl)
+        onDots { swipeRight() }
+        assertAt(2, 3)
+        onDots { click(Offset(width * 0.1f, centerY)) }
+        assertAt(3, 3)
+    }
+
+    @Test
+    fun `the dots of a single page do nothing`() {
+        show(1)
+        compose.onNodeWithContentDescription("Page", substring = true).assertDoesNotExist()
+        compose.onRoot().performTouchInput { click(Offset(width * 0.7f, height - 20.dp.toPx())) }
+        settle()
+        assertEquals(listOf(1L), shown)
     }
 }
