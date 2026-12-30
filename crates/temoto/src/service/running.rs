@@ -22,6 +22,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 use tokio::time::{Instant, sleep};
 
+pub use following::Front;
 use following::{Followed, Settling};
 
 use super::countdowns::{self, Alert, Countdowns, Over, since_boot};
@@ -82,7 +83,7 @@ struct Service {
     phones: HashMap<ConnectionId, Connected>,
     /// Also of phones that lost their connection for a moment.
     followed: HashMap<Fingerprint, Followed>,
-    settling: Settling,
+    settling: Settling<Front>,
     world: World,
     pictures: Pictures,
     covers: Covers,
@@ -180,7 +181,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         service.world.locked = *locked.borrow_and_update();
         service.world.pointer = keys.borrow_and_update().pointer == KeyAccess::Allowed;
         service.let_go();
-        service.see(&focused.borrow_and_update());
+        let front = service.see(&focused.borrow_and_update());
         service.world.actions = service.programs.statuses().clone();
         service.load_covers();
         service.follow();
@@ -201,7 +202,7 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
             Ok(()) = sound.changed() => {}
             Ok(()) = players.changed() => {}
             Ok(()) = locked.changed() => {}
-            Ok(()) = focused.changed() => {}
+            Ok(()) = following::changed(&mut focused, &service.deck, &front) => {}
             Ok(()) = updates.changed() => {}
             Ok(()) = keys.changed() => {}
             Ok(()) = website_icons.changed() => service.draw(),

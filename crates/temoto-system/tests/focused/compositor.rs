@@ -67,6 +67,7 @@ pub enum State {
 enum Order {
     Open(String, Vec<u8>),
     Set(String, Vec<u8>),
+    Title(String, String),
     Close(String),
 }
 
@@ -96,6 +97,10 @@ impl Compositor {
         self.order(Order::Set(app.to_owned(), bytes(states)));
     }
 
+    pub fn set_title(&self, app: &str, title: &str) {
+        self.order(Order::Title(app.to_owned(), title.to_owned()));
+    }
+
     pub fn close(&self, app: &str) {
         self.order(Order::Close(app.to_owned()));
     }
@@ -112,6 +117,7 @@ fn bytes(states: &[State]) -> Vec<u8> {
 
 struct Window {
     app: String,
+    title: String,
     states: Vec<u8>,
     standard: Option<ExtForeignToplevelHandleV1>,
     cosmic: Option<ZcosmicToplevelHandleV1>,
@@ -125,6 +131,17 @@ impl Window {
         }
         if let Some(window) = &self.wlroots {
             window.state(self.states.clone());
+            window.done();
+        }
+    }
+
+    fn tell_title(&self) {
+        if let Some(window) = &self.standard {
+            window.title(self.title.clone());
+            window.done();
+        }
+        if let Some(window) = &self.wlroots {
+            window.title(self.title.clone());
             window.done();
         }
     }
@@ -185,6 +202,7 @@ impl Desktop {
             Order::Open(app, states) => {
                 let mut window = Window {
                     app,
+                    title: String::new(),
                     states,
                     standard: None,
                     cosmic: None,
@@ -198,6 +216,12 @@ impl Desktop {
                 let window = windows.find(|window| window.app == app).unwrap();
                 window.states = states;
                 window.tell_state();
+            }
+            Order::Title(app, title) => {
+                let mut windows = self.windows.iter_mut();
+                let window = windows.find(|window| window.app == app).unwrap();
+                window.title = title;
+                window.tell_title();
             }
             Order::Close(app) => {
                 for window in self.windows.extract_if(.., |window| window.app == app) {
@@ -215,8 +239,8 @@ impl Desktop {
                 .unwrap();
             list.toplevel(&told);
             told.app_id(window.app.clone());
-            told.done();
             window.standard = Some(told);
+            window.tell_title();
         }
         if let Some(manager) = &self.wlroots {
             let client = manager.client().unwrap();
@@ -226,6 +250,7 @@ impl Desktop {
             manager.toplevel(&told);
             told.app_id(window.app.clone());
             window.wlroots = Some(told);
+            window.tell_title();
             window.tell_state();
         }
     }

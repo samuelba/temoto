@@ -106,8 +106,9 @@ impl Pictures {
                 .chain(component.style.icon.clone())
         });
         let pages = deck.profiles.iter().flat_map(|profile| &profile.pages);
-        let followed = pages.flat_map(|page| &page.apps).cloned();
-        self.draw(sources.chain(followed.map(IconSource::App)).collect())
+        let followed = pages.flat_map(|page| &page.apps);
+        let followed = followed.map(|app| IconSource::App(app.id.clone()));
+        self.draw(sources.chain(followed).collect())
     }
 
     pub fn draw_apps(&mut self) -> Task<Drawn> {

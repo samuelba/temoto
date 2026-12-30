@@ -9,11 +9,11 @@ use temoto_deck::{
 };
 use temoto_protocol::{ActionStatus, BlobId, ComponentState, Pair, Progress, State};
 use temoto_system::audio::{Level, Sound};
-use temoto_system::focused::Focused;
 use temoto_system::launch::Found;
 use temoto_system::media::Players;
 use temoto_system::metrics::Reading;
 
+use super::running::Front;
 use super::watching::Watch;
 
 /// Everything that was heard and measured last.
@@ -32,8 +32,7 @@ pub struct World {
     pub locked: bool,
     /// Whether the user allowed touchpads to move the pointer.
     pub pointer: bool,
-    /// The app that is used right now.
-    pub front: Focused,
+    pub front: Front,
 }
 
 impl World {

@@ -19,7 +19,10 @@ fn a_sideways_page_for_coding() {
     edit(&mut app, Edit::Turn(Orientation::Landscape));
     edit(&mut app, Edit::RenameProfile("Sideways".to_owned()));
     let _ = app.update(Message::PageChosen(Some(Template::Coding)));
-    edit(&mut app, Edit::FollowApps(vec!["code".to_owned()]));
+    edit(
+        &mut app,
+        Edit::FollowApps(vec!["code".to_owned().into()], None),
+    );
     render(&app, "docs-sideways");
 }
 

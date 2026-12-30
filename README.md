@@ -164,6 +164,13 @@ unless you turned to another one yourself.
 
 ![The editor with a page for coding on a phone held sideways, which follows Visual Studio Code](docs/screenshots/editor-sideways.webp)
 
+**Only some windows of an app (experimental):** type a part of the window title below an app, and the
+page is only for windows with that title. The title of a browser is that of its open tab, so a page
+for Chrome with `YouTube` shows while you watch a video, and not on other websites. Upper and lower
+case are the same. If several pages fit, the one with the longest title wins, then the first page.
+Websites choose their titles themselves: a search for YouTube has that word in it too, and a page
+stops following when a website changes its title.
+
 This needs a desktop that tells which app is in front: COSMIC, or one with the protocol
 `wlr-foreign-toplevel-management`, such as Sway and Hyprland. GNOME and KDE Plasma do not tell, so
 the setting is hidden there.

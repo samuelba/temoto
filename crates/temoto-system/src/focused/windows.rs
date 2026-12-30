@@ -25,11 +25,19 @@ use super::cosmic::client::zcosmic_toplevel_info_v1::ZcosmicToplevelInfoV1;
 #[derive(Debug, Default)]
 struct Window {
     app: String,
+    title: String,
     is_active: bool,
     is_minimized: bool,
     /// Higher the later it came to the front.
     turn: u64,
     detail: Option<ZcosmicToplevelHandleV1>,
+}
+
+/// What the window in front calls its app, and its own title.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Front {
+    pub app: String,
+    pub title: String,
 }
 
 #[derive(Debug, Default)]
@@ -57,15 +65,17 @@ impl Windows {
         })
     }
 
-    /// What the window in front calls its app. It stays in front while a panel or a launcher has
-    /// the keyboard.
-    pub fn front(&self) -> Option<String> {
+    /// A window stays in front while a panel or a launcher has the keyboard.
+    pub fn front(&self) -> Option<Front> {
         let last = self
             .open
             .values()
             .filter(|window| window.turn > 0 && !window.app.is_empty())
             .max_by_key(|window| (window.is_active, window.turn))?;
-        (last.is_active || !last.is_minimized).then(|| last.app.clone())
+        (last.is_active || !last.is_minimized).then(|| Front {
+            app: last.app.clone(),
+            title: last.title.clone(),
+        })
     }
 
     fn change(&mut self, id: &ObjectId, change: impl FnOnce(&mut Window)) {
@@ -144,6 +154,7 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for Windows {
         let id = window.id();
         match event {
             handle::Event::AppId { app_id } => windows.change(&id, |window| window.app = app_id),
+            handle::Event::Title { title } => windows.change(&id, |window| window.title = title),
             handle::Event::State { state } => {
                 let is_active = has(&state, handle::State::Activated.into());
                 let is_minimized = has(&state, handle::State::Minimized.into());
@@ -197,6 +208,7 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for Windows {
         let id = window.id();
         match event {
             listed::Event::AppId { app_id } => windows.change(&id, |window| window.app = app_id),
+            listed::Event::Title { title } => windows.change(&id, |window| window.title = title),
             listed::Event::Closed => {
                 windows.close(&id);
                 window.destroy();

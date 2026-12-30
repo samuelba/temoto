@@ -2,9 +2,7 @@
 
 use iced::widget::{Column, column, row, text};
 use iced::{Alignment, Element, Length};
-use temoto_deck::{
-    Grid, IconSource, MAX_APPS, MAX_PAGES, Orientation, Page, TemperatureUnit, Theme,
-};
+use temoto_deck::{Grid, IconSource, MAX_APPS, MAX_PAGES, Orientation, TemperatureUnit, Theme};
 use temoto_ui::icon::Icon;
 use temoto_ui::widget::{pill, secondary_button, small_icon_button};
 use temoto_ui::{Palette, SHU, space};
@@ -16,6 +14,8 @@ use crate::editor::draft::{Draft, Edit, Field};
 use crate::editor::{style, transfer};
 
 const OTHER_GRIDS: &str = "Pages with a grid of their own keep it.";
+const TITLES: &str = "Experimental: type a part of a window title, such as YouTube for a browser, to \
+                      follow only windows with that title.";
 
 fn edit(edit: Edit) -> Message {
     Message::Edit(Box::new(edit))
@@ -79,7 +79,7 @@ impl App {
             column![moves, changes]
         ]
         .push(full)
-        .push(self.status.knows_front.then(|| self.followed_view(page)))
+        .push(self.status.knows_front.then(|| self.followed_view(draft)))
         .spacing(space::M)
         .into()
     }
@@ -106,34 +106,63 @@ impl App {
     }
 
     /// The apps that phones turn to this page for.
-    fn followed_view<'a>(&'a self, page: &'a Page) -> Element<'a, Message> {
+    fn followed_view<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
         let palette = self.palette;
-        let app = |id: &String| {
-            let others = page.apps.iter().filter(|other| *other != id);
-            let without = edit(Edit::FollowApps(others.cloned().collect()));
-            let name = self.pictures.app_name(id).unwrap_or_else(|| id.clone());
-            row![
-                self.pictures
-                    .show(&IconSource::App(id.clone()), 20.0, palette.text),
-                text(name)
-                    .size(style::TEXT)
-                    .wrapping(text::Wrapping::None)
-                    .width(Length::Fill),
-                small_icon_button(Icon::Remove, "Remove", palette, Some(without)),
-            ]
-            .spacing(space::S)
-            .align_y(Alignment::Center)
-            .into()
-        };
-        let apps = Column::with_children(page.apps.iter().map(app)).spacing(space::XS);
+        let page = draft.page();
+        let apps = (0..page.apps.len()).map(|index| self.followed_app(draft, index));
+        let apps = Column::with_children(apps).spacing(space::M);
         let add = (page.apps.len() < MAX_APPS)
             .then(|| secondary_button("Add an app…", palette, Message::ChooseApp(AppFor::Page)));
         let hint = "Phones turn here while one of these apps is in front, and back afterwards.";
-        let too_old = (!page.apps.is_empty()).then(|| self.too_old_view("turn"));
+        let has_apps = !page.apps.is_empty();
+        let too_old = has_apps.then(|| self.too_old_view("turn"));
         style::field("Follows apps", apps, palette)
+            .push(has_apps.then(|| style::note(TITLES, palette)))
             .push(add)
             .push(style::note(hint, palette))
             .push(too_old.flatten())
+            .into()
+    }
+
+    fn followed_app<'a>(&'a self, draft: &'a Draft, index: usize) -> Element<'a, Message> {
+        let palette = self.palette;
+        let page = draft.page();
+        let app = &page.apps[index];
+        let others = page.apps.iter().enumerate();
+        let others = others.filter(|(other, _)| *other != index);
+        let without = others.map(|(_, other)| other.clone()).collect();
+        let name = self.pictures.app_name(&app.id);
+        let name = row![
+            self.pictures
+                .show(&IconSource::App(app.id.clone()), 20.0, palette.text),
+            text(name.unwrap_or_else(|| app.id.clone()))
+                .size(style::TEXT)
+                .wrapping(text::Wrapping::None)
+                .width(Length::Fill),
+            small_icon_button(
+                Icon::Remove,
+                "Remove",
+                palette,
+                Some(edit(Edit::FollowApps(without, None)))
+            ),
+        ];
+        let title = app.title.as_deref().unwrap_or_default();
+        let title = style::input("Any window title", title, false, palette, move |title| {
+            let mut apps = page.apps.clone();
+            apps[index] = apps[index].clone().with_title(cut(&title));
+            let field = Field::AppTitle(page.id, index);
+            edit(Edit::FollowApps(apps, Some(field)))
+        });
+        let profile = draft.profile();
+        let before = profile.followed_before(page.id, app);
+        let before = before.and_then(|before| profile.page_name(before));
+        let before = before.map(|name| {
+            let text = format!("“{name}” follows this too and comes first.");
+            style::note(text, palette)
+        });
+        column![name.spacing(space::S).align_y(Alignment::Center), title]
+            .push(before)
+            .spacing(space::XS)
             .into()
     }
 

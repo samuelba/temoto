@@ -6,8 +6,8 @@ mod copies;
 use std::collections::BTreeSet;
 
 use temoto_deck::{
-    Area, Component, ComponentId, Deck, DeckError, Grid, GridError, Kind, Orientation, Page,
-    PageId, Profile, ProfileId, Size, Style, TemperatureUnit, Theme,
+    Area, Component, ComponentId, Deck, DeckError, FollowedApp, Grid, GridError, Kind, Orientation,
+    Page, PageId, Profile, ProfileId, Size, Style, TemperatureUnit, Theme,
 };
 
 pub use copies::Clip;
@@ -53,6 +53,8 @@ pub enum Field {
     HeatFrom(ComponentId, usize),
     Accent(ProfileId),
     PageName(PageId),
+    /// The title wanted of an app that a page follows, by its place among them.
+    AppTitle(PageId, usize),
     ProfileName(ProfileId),
 }
 
@@ -77,7 +79,7 @@ pub enum Edit {
     AddPageFrom(Template),
     RenamePage(String),
     /// The apps that phones turn to the shown page for.
-    FollowApps(Vec<String>),
+    FollowApps(Vec<FollowedApp>, Option<Field>),
     /// Without a grid, the page has that of the profile.
     SetPageGrid(Option<Grid>),
     MovePage(usize),
@@ -286,7 +288,10 @@ impl Draft {
     /// Makes a change, and says what the user should know about it.
     pub fn edit(&mut self, edit: Edit) -> Result<Option<Note>, DeckError> {
         let field = match &edit {
-            Edit::Change(_, field) | Edit::ChangeAll(_, field) | Edit::SetTheme(_, field) => *field,
+            Edit::Change(_, field)
+            | Edit::ChangeAll(_, field)
+            | Edit::FollowApps(_, field)
+            | Edit::SetTheme(_, field) => *field,
             Edit::RenamePage(_) => Some(Field::PageName(self.place.page)),
             Edit::RenameProfile(_) => Some(Field::ProfileName(self.place.profile)),
             _ => None,
@@ -349,7 +354,7 @@ impl Draft {
                 (deck, self.on(page), None)
             }
             Edit::RenamePage(name) => stay(deck.rename_page(profile, page, name)?),
-            Edit::FollowApps(apps) => stay(deck.set_page_apps(profile, page, &apps)?),
+            Edit::FollowApps(apps, _) => stay(deck.set_page_apps(profile, page, &apps)?),
             Edit::SetPageGrid(grid) => {
                 let displaced = self.page().outside(grid.unwrap_or(self.profile().grid));
                 let note = displaced_note(displaced.count());

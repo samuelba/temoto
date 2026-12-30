@@ -1,7 +1,6 @@
 //! What the editor and the command line see of the service.
 
 use temoto_link::hub::{Phone, Transport};
-use temoto_system::focused::Focused;
 
 use super::{Service, chosen};
 use crate::service::request::{Comparing, PhoneStatus, Status, Way};
@@ -52,7 +51,7 @@ impl Service {
             playing: self.world.sound.apps.keys().cloned().collect(),
             keys: access.keys,
             pointer: access.pointer,
-            knows_front: self.world.front != Focused::Unknown,
+            knows_front: self.world.front.is_some(),
             website_icons: *self.websites.changes().borrow(),
         }
     }

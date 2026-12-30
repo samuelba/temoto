@@ -73,6 +73,24 @@ fn typing_is_undone_in_one_step() {
 }
 
 #[test]
+fn a_typed_window_title_is_undone_in_one_step() {
+    let mut draft = empty();
+    let browser = FollowedApp::from("chrome".to_owned());
+    let follow = |title: &str, field| {
+        let app = browser.clone().with_title(title.to_owned());
+        Edit::FollowApps(vec![app], field)
+    };
+    draft.edit(follow("", None)).unwrap();
+    let field = Some(Field::AppTitle(draft.page().id, 0));
+    for title in ["Y", "Yo", "You"] {
+        draft.edit(follow(title, field)).unwrap();
+    }
+    assert_eq!(draft.page().apps[0].title.as_deref(), Some("You"));
+    draft.undo();
+    assert_eq!(draft.page().apps, [browser]);
+}
+
+#[test]
 fn an_edit_without_effect_is_no_step() {
     let mut draft = draft();
     let id = draft.page().placements[0].component;

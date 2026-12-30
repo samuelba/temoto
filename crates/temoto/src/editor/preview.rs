@@ -9,9 +9,9 @@ use iced::Point;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::simulator::Simulator;
 use temoto_deck::{
-    Area, ClockFace, Component, Grid, Heat, Kind, Metric, MetricOptions, MetricView, Modifier,
-    Orientation, OutputDevice, Rgb, Shell, Shortcut, SpaceShown, SpeedUnit, StatusCommand,
-    StatusShown, Step, Style, TemperatureUnit, Theme, Touchpad,
+    Area, ClockFace, Component, FollowedApp, Grid, Heat, Kind, Metric, MetricOptions, MetricView,
+    Modifier, Orientation, OutputDevice, Rgb, Shell, Shortcut, SpaceShown, SpeedUnit,
+    StatusCommand, StatusShown, Step, Style, TemperatureUnit, Theme, Touchpad,
 };
 use temoto_link::hub::UsbPhone;
 use temoto_system::audio::Output;
@@ -579,8 +579,12 @@ fn a_page_shows_the_apps_it_follows() {
         icon: None,
     });
     let _ = app.update(Message::AppsFound(found.to_vec()));
-    let apps = found.map(|app| app.id).to_vec();
-    edit(&mut app, Edit::FollowApps(apps));
+    let [browser, player] = found.map(|app| FollowedApp::from(app.id));
+    edit(&mut app, Edit::FollowApps(vec![browser.clone()], None));
+    edit(&mut app, Edit::AddPage);
+    let video = browser.clone().with_title("YouTube".to_owned());
+    let apps = vec![video, browser, player];
+    edit(&mut app, Edit::FollowApps(apps, None));
     render(&app, "followed");
 }
 

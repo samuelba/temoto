@@ -232,9 +232,13 @@ fn a_page_follows_the_apps_that_were_chosen() {
         press(&mut app, Named::Enter);
         assert!(app.dialog.is_none());
     }
-    assert_eq!(draft(&app).page().apps, ["org.Files", "org.Firefox"]);
+    let followed = |app: &App| -> Vec<String> {
+        let apps = draft(app).page().apps.iter();
+        apps.map(|app| app.id.clone()).collect()
+    };
+    assert_eq!(followed(&app), ["org.Files", "org.Firefox"]);
     let _ = app.update(Message::Undo);
-    assert_eq!(draft(&app).page().apps, ["org.Files"]);
+    assert_eq!(followed(&app), ["org.Files"]);
 }
 
 #[test]
