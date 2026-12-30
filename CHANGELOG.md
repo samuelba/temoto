@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.0](https://github.com/samuelba/temoto/compare/v0.7.0...v0.8.0) (2026-12-30)
+
+
+### Features
+
+* turn pages with a swipe or a tap on the dots (@samuelba) ([ff81ca7](https://github.com/samuelba/temoto/commit/ff81ca7f0ef1103809a2762eb01efaf1ebc348c3))
+
+
+### Bug Fixes
+
+* bring the open window to the front without an activation token (@samuelba) ([dfb2173](https://github.com/samuelba/temoto/commit/dfb2173f7e70158bfd67f015e43ef7d5e2014aad))
+
 ## [0.7.0](https://github.com/samuelba/temoto/compare/v0.6.0...v0.7.0) (2026-12-30)
 
 
