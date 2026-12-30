@@ -3,7 +3,8 @@
 //! On Wayland a launcher hands the app it starts a token in `XDG_ACTIVATION_TOKEN` and shows a
 //! busy cursor until a window is activated with it. iced has no way to use one, so Temoto joins
 //! the window's own Wayland connection and asks the compositor itself. A second launch passes its
-//! token on over D-Bus.
+//! token on over D-Bus. One from a terminal has none, so the open window asks for one: COSMIC grants
+//! it, and other desktops may only point the window out.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -13,8 +14,12 @@ use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop};
+use wayland_protocols::xdg::activation::v1::client::xdg_activation_token_v1::{
+    self, XdgActivationTokenV1,
+};
 use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 
+use super::APP_ID;
 use super::launch::ACTIVATION_TOKEN;
 
 /// The token this program was started with, if any.
@@ -24,15 +29,18 @@ pub fn from_env() -> Option<String> {
         .filter(|token| !token.is_empty())
 }
 
-/// Asks the compositor to bring `window` to the front with `token`. False when it cannot be
-/// asked: not on Wayland, or without the activation protocol.
-pub fn activate(window: &dyn iced::window::Window, token: &str) -> bool {
+/// Asks the compositor to bring `window` to the front with `token`, or with one of its own. False
+/// when it cannot be asked: not on Wayland, or without the activation protocol.
+pub fn activate(window: &dyn iced::window::Window, token: Option<String>) -> bool {
     request(window, token)
         .inspect_err(|error| tracing::debug!(%error, "cannot activate the window with a token"))
         .is_ok()
 }
 
-struct State;
+#[derive(Default)]
+struct State {
+    token: Option<String>,
+}
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
     fn event(
@@ -48,12 +56,27 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
 
 delegate_noop!(State: ignore XdgActivationV1);
 
+impl Dispatch<XdgActivationTokenV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &XdgActivationTokenV1,
+        event: xdg_activation_token_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_activation_token_v1::Event::Done { token } = event {
+            state.token = Some(token);
+        }
+    }
+}
+
 /// The compositor's activation protocol, bound on a joined display.
 struct Joined {
     display: usize,
     connection: Connection,
     activation: XdgActivationV1,
-    _queue: EventQueue<State>,
+    queue: EventQueue<State>,
 }
 
 impl Joined {
@@ -68,23 +91,38 @@ impl Joined {
             display,
             connection,
             activation,
-            _queue: queue,
+            queue,
         })
+    }
+
+    fn token(&mut self, surface: &WlSurface) -> Result<String, String> {
+        let asked = self
+            .activation
+            .get_activation_token(&self.queue.handle(), ());
+        asked.set_app_id(APP_ID.to_owned());
+        asked.set_surface(surface);
+        asked.commit();
+        let mut state = State::default();
+        let answered = self.queue.roundtrip(&mut state);
+        asked.destroy();
+        answered.map_err(|error| error.to_string())?;
+        state.token.ok_or_else(|| "no token was given".to_owned())
     }
 }
 
 /// Joined once, on the first activation, and kept for the next.
 static JOINED: Mutex<Option<Joined>> = Mutex::new(None);
 
-fn request(window: &dyn iced::window::Window, token: &str) -> Result<(), String> {
+fn request(window: &dyn iced::window::Window, token: Option<String>) -> Result<(), String> {
     let display = display(window).ok_or("not on Wayland")?;
     let mut kept = JOINED.lock().unwrap_or_else(PoisonError::into_inner);
-    let joined = match kept.take() {
+    let mut joined = match kept.take() {
         Some(joined) if joined.display == display => joined,
         _ => Joined::new(display)?,
     };
     let surface = surface(window, &joined.connection)?;
-    joined.activation.activate(token.to_owned(), &surface);
+    let token = token.map_or_else(|| joined.token(&surface), Ok)?;
+    joined.activation.activate(token, &surface);
     joined
         .connection
         .flush()
