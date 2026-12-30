@@ -84,10 +84,22 @@ pub struct Known {
     pub asked: u32,
     /// The token that opens the next session without asking.
     pub token: Option<String>,
+    /// The app that got the token, as it is worth nothing to any other.
+    pub token_of: Option<String>,
+    /// What programs said they are, by their name on the bus.
+    pub apps: HashMap<String, String>,
     /// Such as `+29` for a key that went down, or `-0x61` for a letter that went up.
     pub keys: Vec<String>,
     pub session: Option<OwnedObjectPath>,
     pub sessions: u32,
+}
+
+impl Known {
+    /// Every connection that does not say what it is counts as another app.
+    fn app(&self, header: &Header<'_>) -> String {
+        let sender = header.sender().unwrap().to_string();
+        self.apps.get(&sender).cloned().unwrap_or(sender)
+    }
 }
 
 /// The portal while it runs.
@@ -106,6 +118,8 @@ impl Portal {
         let connection = bus.connect().await;
         let desktop = RemoteDesktop(known.clone());
         connection.object_server().at(PATH, desktop).await.unwrap();
+        let registry = Registry(known.clone());
+        connection.object_server().at(PATH, registry).await.unwrap();
         connection.request_name(NAME).await.unwrap();
         Self { known, connection }
     }
@@ -130,7 +144,7 @@ impl Portal {
             .unwrap();
     }
 
-    /// Quits, and gives what it knew.
+    /// Quits, and gives what it knew except for who is who.
     pub async fn quit(self) -> Known {
         self.connection.release_name(NAME).await.unwrap();
         self.connection
@@ -138,7 +152,30 @@ impl Portal {
             .remove::<RemoteDesktop, _>(PATH)
             .await
             .unwrap();
-        std::mem::take(&mut *self.known.lock().unwrap())
+        Known {
+            apps: HashMap::new(),
+            ..std::mem::take(&mut *self.known.lock().unwrap())
+        }
+    }
+}
+
+struct Registry(Arc<Mutex<Known>>);
+
+#[interface(name = "org.freedesktop.host.portal.Registry")]
+impl Registry {
+    fn register(
+        &self,
+        app: String,
+        _options: Options,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        let sender = header.sender().unwrap().to_string();
+        let mut known = self.0.lock().unwrap();
+        if known.apps.contains_key(&sender) {
+            return Err(fdo::Error::Failed("it said so already".into()));
+        }
+        known.apps.insert(sender, app);
+        Ok(())
     }
 }
 
@@ -223,8 +260,9 @@ impl RemoteDesktop {
         {
             let mut known = self.0.lock().unwrap();
             let token = text(&options, "restore_token");
+            let is_same_app = known.token_of.take() == Some(known.app(&header));
             // A token works once.
-            if token.is_none() || known.token.take() != token {
+            if token.is_none() || known.token.take() != token || !is_same_app {
                 known.asked += 1;
                 known.token = None;
             } else {
@@ -247,6 +285,7 @@ impl RemoteDesktop {
             let is_allowed = known.token.is_some() || !known.refuses;
             let token = is_allowed.then(|| format!("token-{}", known.sessions));
             known.token.clone_from(&token);
+            known.token_of = Some(known.app(&header));
             token
         };
         let Some(token) = token else {

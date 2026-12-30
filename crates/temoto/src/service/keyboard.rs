@@ -2,10 +2,12 @@
 
 use temoto_deck::Shortcut;
 use temoto_system::keys::{self, End, Session};
+use temoto_system::portal;
 use tokio::sync::{mpsc, oneshot, watch};
 use zbus::Connection;
 
 use super::request::{Answer, KeyAccess};
+use crate::desktop::APP_ID;
 use crate::storage::Storage;
 
 const NOT_ALLOWED: &str = "Temoto may not press keys yet, allow it in its window";
@@ -124,8 +126,16 @@ impl Worker {
         }
     }
 
+    /// The token is only good for the app that got it.
+    async fn introduce(&self) {
+        if let Err(error) = portal::register(&self.bus, APP_ID).await {
+            tracing::debug!(%error, "the portal knows Temoto already, or has to guess");
+        }
+    }
+
     /// Finds out whether the desktop has what it takes.
     async fn look(&mut self) {
+        self.introduce().await;
         match keys::is_available(&self.bus).await {
             Ok(true) => self.settle(true),
             Ok(false) => {}
@@ -159,6 +169,8 @@ impl Worker {
             return Ok(());
         }
         self.access.send_replace(KeyAccess::Asking);
+        // Again, as the portal may have been restarted since.
+        self.introduce().await;
         let opened = Session::open(&self.bus, self.token.as_deref()).await;
         let result = match opened {
             Ok(Some((session, token))) => {

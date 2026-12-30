@@ -7,6 +7,8 @@ use std::process::{Command, Stdio};
 
 use temoto_system::launch::LaunchError;
 
+use super::APP_ID;
+
 /// Lets the window that a click opens come to the front.
 pub const ACTIVATION_TOKEN: &str = "XDG_ACTIVATION_TOKEN";
 
@@ -47,12 +49,7 @@ pub fn replace() -> io::Error {
 
 /// Starts the service so that it outlives whoever starts it.
 pub async fn serve() -> Result<(), LaunchError> {
-    temoto_system::launch::start(
-        "service",
-        [program()?.into_os_string(), "serve".into()],
-        None,
-    )
-    .await
+    temoto_system::launch::start(APP_ID, [program()?.into_os_string(), "serve".into()], None).await
 }
 
 #[cfg(test)]
