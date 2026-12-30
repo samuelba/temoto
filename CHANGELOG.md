@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/samuelba/temoto/compare/v0.6.0...v0.7.0) (2026-12-30)
+
+
+### Features
+
+* control the mouse with a touchpad (@samuelba) ([d235519](https://github.com/samuelba/temoto/commit/d2355194550a09bf32e2818995335f1cf2106b06))
+
+
+### Bug Fixes
+
+* keep the permission to press keys after an update or a reboot (@samuelba) ([0298da5](https://github.com/samuelba/temoto/commit/0298da5008e39e8519b0c82e5e2e92e7c73c3dbc))
+* update zbus for RUSTSEC-2026-0740 (@samuelba) ([b8d66a6](https://github.com/samuelba/temoto/commit/b8d66a64584185c4f41d9563a323e7e6a827cbee))
+
 ## [0.6.0](https://github.com/samuelba/temoto/compare/v0.5.0...v0.6.0) (2026-12-29)
 
 
