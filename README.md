@@ -250,7 +250,8 @@ A **Touchpad** can be as large as a whole page. Your fingers do what they do on 
 
 In its settings you choose how fast the pointer is and which way it scrolls, and add a left and a
 right button along the bottom. As a swipe on the touchpad does not turn the page, it has small
-arrows for that in its top corners, which you can turn off.
+arrows for that in its top corners, which you can turn off. On every page you can also swipe along the
+dots at the edge of the screen, or tap on either side of them.
 
 The first time, press **Allow** in its settings and agree in the desktop's dialog, also if Temoto may
 press keys already: the desktop asks about the pointer separately. This takes the same RemoteDesktop
