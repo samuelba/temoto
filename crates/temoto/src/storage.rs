@@ -286,7 +286,7 @@ fn or_default<T: Default + DeserializeOwned>(file: &Path) -> T {
 
 #[cfg(test)]
 mod tests {
-    use temoto_deck::{Grid, Orientation};
+    use temoto_deck::{FollowedApp, Grid, Orientation};
 
     use super::*;
 
@@ -360,6 +360,23 @@ mod tests {
         let backups = storage.backups().all();
         assert_eq!(backups.len(), 1, "from before it was broken");
         assert!(Backups::read(&backups[0]).is_ok());
+    }
+
+    #[test]
+    fn followed_apps_are_kept_with_and_without_a_title() {
+        let folder = tempfile::tempdir().unwrap();
+        let storage = Storage::at(folder.path());
+        let grid = Grid::new(4, 6).unwrap();
+        let (deck, profile) = Deck::new("Phone", grid, Orientation::Portrait).unwrap();
+        let page = deck.profiles[0].pages[0].id;
+        let any = FollowedApp::from("chrome".to_owned());
+        let video = any.clone().with_title("YouTube".to_owned());
+        let deck = deck.set_page_apps(profile, page, &[any, video]).unwrap();
+        storage.save_deck(&deck).unwrap();
+        assert_eq!(storage.deck().unwrap(), StoredDeck::Read(deck.clone()));
+        let sent = serde_json::to_string(&deck).unwrap();
+        assert!(sent.contains(r#""apps":["chrome",{"#), "{sent}");
+        assert_eq!(serde_json::from_str::<Deck>(&sent).unwrap(), deck);
     }
 
     #[test]

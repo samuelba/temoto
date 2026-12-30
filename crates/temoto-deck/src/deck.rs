@@ -1,6 +1,7 @@
 //! The whole deck, and every change the editor can make to it.
 
 mod copies;
+mod followed;
 mod pages;
 
 use std::collections::{HashMap, HashSet};
@@ -12,7 +13,8 @@ use crate::grid::{Area, Grid, GridError};
 use crate::keys::{MAX_TYPED, Shortcut};
 use crate::steps::{MAX_STEPS, MAX_WAIT, Step};
 use crate::temperature::TemperatureUnit;
-use pages::check_apps;
+pub use followed::FollowedApp;
+use followed::check_apps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -79,9 +81,9 @@ pub struct Page {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<Grid>,
     pub placements: Vec<Placement>,
-    /// The IDs of the apps that phones turn to this page for, while one of them is in front.
+    /// The apps that phones turn to this page for, while one of them is in front.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub apps: Vec<String>,
+    pub apps: Vec<FollowedApp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,7 +110,7 @@ pub enum DeckError {
     LastProfile,
     #[error("a profile has at most {MAX_PAGES} pages")]
     TooManyPages,
-    #[error("a page follows at most {MAX_APPS} apps, each of them once")]
+    #[error("a page follows at most {MAX_APPS} apps, each of them once or with different titles")]
     BadApps,
     #[error("a page shows at most {MAX_SHOWN} components")]
     PageFull,

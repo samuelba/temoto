@@ -16,7 +16,7 @@ use wayland_client::globals::{BindError, GlobalError, registry_queue_init};
 use wayland_client::{ConnectError, Connection, DispatchError, EventQueue};
 
 use crate::apps;
-use windows::Windows;
+use windows::{Front, Windows};
 
 const AGAIN: Duration = Duration::from_secs(5);
 
@@ -27,8 +27,11 @@ pub enum Focused {
     Unknown,
     /// None of the windows.
     Nothing,
-    /// The ID of its desktop file, or what the window says when there is none.
-    App(String),
+    App {
+        /// That of its desktop file, or what the window says when there is none.
+        id: String,
+        title: String,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -97,12 +100,21 @@ async fn watch_windows(
     socket.set_nonblocking(true)?;
     let socket = tokio::net::UnixStream::from_std(socket)?;
     let mut shown = None;
+    let mut known: Option<(String, String)> = None;
     loop {
         queue.dispatch_pending(&mut windows)?;
         let front = windows.front();
         if shown.as_ref() != Some(&front) {
             publish.send_replace(match front.clone() {
-                Some(name) => Focused::App(app_of(name).await?),
+                Some(Front { app, title }) => {
+                    // Titles change far more often than apps.
+                    let id = match known.take().filter(|(name, _)| *name == app) {
+                        Some((_, id)) => id,
+                        None => app_of(app.clone()).await?,
+                    };
+                    known = Some((app, id.clone()));
+                    Focused::App { id, title }
+                }
                 None => Focused::Nothing,
             });
             shown = Some(front);

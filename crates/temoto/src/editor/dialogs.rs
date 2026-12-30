@@ -5,7 +5,7 @@ use iced::advanced::widget::operate;
 use iced::advanced::widget::operation::focusable::unfocus;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::operation::{self, AbsoluteOffset};
-use temoto_deck::{Component, ComponentId, IconSource, Step, Style};
+use temoto_deck::{Component, ComponentId, FollowedApp, IconSource, Step, Style};
 
 use super::app::{App, Chooser, Dialog, Link, Message, choose_file};
 use super::devices::{self, Devices};
@@ -186,10 +186,11 @@ impl App {
             return Task::none();
         };
         let mut apps = draft.page().apps.clone();
+        let app = FollowedApp::from(app);
         if !apps.contains(&app) {
             apps.push(app);
         }
-        self.edit(Edit::FollowApps(apps))
+        self.edit(Edit::FollowApps(apps, None))
     }
 
     fn set_icon(&mut self, of: ComponentId, icon: IconSource) -> Task<Message> {

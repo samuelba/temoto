@@ -1,23 +1,61 @@
 //! Phones turn to the page of the app in front, and back once it no longer is.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
-use temoto_deck::PageId;
+use temoto_deck::{Deck, PageId, ProfileId};
 use temoto_system::focused::Focused;
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::{Service, profile};
+
+/// The page that each profile has for the window in front, if any. Nothing if the desktop does not
+/// tell which one is.
+pub type Front = Option<BTreeMap<ProfileId, PageId>>;
+
+fn front_of(deck: &Deck, focused: &Focused) -> Front {
+    match focused {
+        Focused::Unknown => None,
+        Focused::Nothing => Some(BTreeMap::new()),
+        Focused::App { id, title } => {
+            let profiles = deck.profiles.iter();
+            let wanted = profiles.filter_map(|each| Some((each.id, each.page_for(id, title)?)));
+            Some(wanted.collect())
+        }
+    }
+}
+
+/// Waits until other pages are wanted. Some windows change their title all the time.
+pub(super) async fn changed(
+    focused: &mut watch::Receiver<Focused>,
+    deck: &Deck,
+    seen: &Front,
+) -> Result<(), watch::error::RecvError> {
+    loop {
+        focused.changed().await?;
+        if front_of(deck, &focused.borrow_and_update()) != *seen {
+            return Ok(());
+        }
+    }
+}
 
 /// Desktops may focus another app for a moment on the way to the chosen one.
 const SETTLES_AFTER: Duration = Duration::from_millis(400);
 
 /// What is in front, but not yet for long enough to count.
-#[derive(Debug, Default)]
-pub(super) struct Settling(Option<(Focused, Instant)>);
+#[derive(Debug)]
+pub(super) struct Settling<T>(Option<(T, Instant)>);
 
-impl Settling {
+impl<T> Default for Settling<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T: Clone + PartialEq> Settling<T> {
     /// Changes `front` to `now` once that stayed the same for a while.
-    pub(super) fn settle(&mut self, front: &mut Focused, now: &Focused, at: Instant) {
+    pub(super) fn settle(&mut self, front: &mut T, now: &T, at: Instant) {
         if front == now {
             self.0 = None;
             return;
@@ -70,24 +108,24 @@ fn next(
 }
 
 impl Service {
-    pub(super) fn see(&mut self, front: &Focused) {
+    /// Says which pages are wanted right now, even if not yet for long enough.
+    pub(super) fn see(&mut self, focused: &Focused) -> Front {
+        let front = front_of(&self.deck, focused);
         let now = Instant::now();
-        self.settling.settle(&mut self.world.front, front, now);
+        self.settling.settle(&mut self.world.front, &front, now);
+        front
     }
 
     /// Does nothing for phones that are where they should be.
     pub(super) fn follow(&mut self) {
-        let front = match &self.world.front {
-            Focused::App(app) => Some(app),
-            Focused::Nothing | Focused::Unknown => None,
-        };
         for connected in self.phones.values_mut() {
             let phone = connected.phone.fingerprint;
             let Some(shown) = connected.page.filter(|_| connected.can_turn()) else {
                 continue;
             };
             let profile = profile(&self.deck, &self.devices, phone);
-            let wanted = front.and_then(|app| profile.page_for(app));
+            let front = self.world.front.as_ref();
+            let wanted = front.and_then(|pages| pages.get(&profile.id)).copied();
             let (followed, turn) = next(self.followed.get(&phone).copied(), shown, wanted);
             match followed {
                 Some(followed) => self.followed.insert(phone, followed),
@@ -151,17 +189,13 @@ mod tests {
 
     /// What counts as in front after each app, which is seen after that many tenths of the time it
     /// takes to settle.
-    fn settled(seen: &[(u32, &str)]) -> Vec<String> {
+    fn settled(seen: &[(u32, &'static str)]) -> Vec<&'static str> {
         let start = Instant::now();
-        let (mut settling, mut front) = (Settling::default(), Focused::App("home".to_owned()));
+        let (mut settling, mut front) = (Settling::default(), "home");
         let mut settled = Vec::new();
         for (tenths, app) in seen {
-            let now = Focused::App((*app).to_owned());
-            settling.settle(&mut front, &now, start + SETTLES_AFTER * *tenths / 10);
-            let Focused::App(app) = &front else {
-                unreachable!("only apps are seen");
-            };
-            settled.push(app.clone());
+            settling.settle(&mut front, app, start + SETTLES_AFTER * *tenths / 10);
+            settled.push(front);
         }
         settled
     }

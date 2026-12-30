@@ -1,23 +1,13 @@
 //! The pages of a profile: where components fit on them, and the changes to the pages themselves.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
 
 use super::{
-    Deck, DeckError, MAX_APPS, MAX_PAGES, MAX_SHOWN, Page, PageId, Placement, Profile, ProfileId,
-    check_text,
+    Deck, DeckError, FollowedApp, MAX_PAGES, MAX_SHOWN, Page, PageId, Placement, ProfileId,
+    check_apps, check_text,
 };
 use crate::component::ComponentId;
 use crate::grid::{Area, Grid, GridError, Size};
-
-pub(super) fn check_apps(apps: &[String]) -> Result<(), DeckError> {
-    let mut known = HashSet::new();
-    let is_new = |app: &String| !app.is_empty() && known.insert(app.clone());
-    if apps.len() > MAX_APPS || !apps.iter().all(is_new) {
-        return Err(DeckError::BadApps);
-    }
-    Ok(())
-}
 
 impl Page {
     pub(super) fn empty(id: PageId, name: impl Into<String>) -> Self {
@@ -189,14 +179,6 @@ impl Page {
     }
 }
 
-impl Profile {
-    /// The page that follows an app.
-    pub fn page_for(&self, app: &str) -> Option<PageId> {
-        let follows = |page: &&Page| page.apps.iter().any(|followed| followed == app);
-        self.pages.iter().find(follows).map(|page| page.id)
-    }
-}
-
 impl Deck {
     pub fn add_page(
         &self,
@@ -286,23 +268,16 @@ impl Deck {
         })
     }
 
-    /// Lets phones turn to a page while one of these apps is in front. Other pages of the profile
-    /// no longer follow them.
+    /// Lets phones turn to a page while one of these apps is in front.
     pub fn set_page_apps(
         &self,
         id: ProfileId,
         page: PageId,
-        apps: &[String],
+        apps: &[FollowedApp],
     ) -> Result<Self, DeckError> {
         check_apps(apps)?;
-        self.edit_profile(id, |profile| {
-            profile.page(page).ok_or(DeckError::NoPage)?;
-            for other in &mut profile.pages {
-                other.apps.retain(|app| !apps.contains(app));
-                if other.id == page {
-                    other.apps = apps.to_vec();
-                }
-            }
+        self.edit_page(id, page, |_, page| {
+            page.apps = apps.to_vec();
             Ok(())
         })
     }

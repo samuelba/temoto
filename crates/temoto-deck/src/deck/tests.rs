@@ -718,7 +718,7 @@ fn an_added_profile_gets_a_number_if_its_name_is_taken() {
 }
 
 #[test]
-fn a_page_follows_apps_that_no_other_page_follows() {
+fn pages_follow_apps() {
     let Fixture {
         deck,
         profile,
@@ -726,25 +726,26 @@ fn a_page_follows_apps_that_no_other_page_follows() {
         ..
     } = fixture();
     let (deck, media) = deck.add_page(profile, "Media").unwrap();
-    let apps =
-        |names: &[&str]| -> Vec<String> { names.iter().map(|&name| name.to_owned()).collect() };
+    let apps = |names: &[&str]| -> Vec<FollowedApp> {
+        names.iter().map(|&name| name.to_owned().into()).collect()
+    };
     let follow = |deck: &Deck, page, names| deck.set_page_apps(profile, page, &apps(names));
-    let deck = follow(&deck, page, &["firefox", "gimp"]).unwrap();
+    let deck = follow(&deck, page, &["gimp"]).unwrap();
     let deck = follow(&deck, media, &["firefox"]).unwrap();
-    let pages = |deck: &Deck, app| deck.profile(profile).unwrap().page_for(app);
+    let pages = |deck: &Deck, app| deck.profile(profile).unwrap().page_for(app, "");
     assert_eq!(pages(&deck, "firefox"), Some(media));
     assert_eq!(pages(&deck, "gimp"), Some(page));
     assert_eq!(pages(&deck, "vlc"), None);
 
     assert_eq!(follow(&deck, media, &["a", "a"]), Err(DeckError::BadApps));
     assert_eq!(follow(&deck, media, &[""]), Err(DeckError::BadApps));
-    let many: Vec<String> = (0..=MAX_APPS).map(|n| n.to_string()).collect();
+    let many: Vec<FollowedApp> = (0..=MAX_APPS).map(|n| n.to_string().into()).collect();
     let too_many = deck.set_page_apps(profile, media, &many);
     assert_eq!(too_many, Err(DeckError::BadApps));
 
     let (both, added) = deck.with_profiles_of(&deck.only(profile).unwrap()).unwrap();
     let copy = both.profile(added).unwrap();
-    assert_eq!(copy.page_for("firefox"), Some(copy.pages[1].id));
+    assert_eq!(copy.page_for("firefox", ""), Some(copy.pages[1].id));
     let mut broken = deck.clone();
     broken.profiles[0].pages[0].apps = apps(&["a", "a"]);
     assert_eq!(broken.validate(), Err(DeckError::BadApps));

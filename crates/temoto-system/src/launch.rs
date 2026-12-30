@@ -15,6 +15,7 @@ use temoto_deck::{Shell, Website};
 use tokio::process::Command;
 use tokio::time::timeout;
 
+use crate::activation;
 use crate::apps::in_a_terminal;
 pub use look::{Found, look};
 
@@ -59,7 +60,8 @@ pub async fn run(script: &str, shell: Shell) -> Result<(), LaunchError> {
         }
     };
     let (errors, input) = std::io::pipe()?;
-    let mut command = command("command", said::keeping(program), None)?;
+    let token = activation::token().await;
+    let mut command = command("command", said::keeping(program), None, token.as_deref())?;
     let mut child = command
         .stdin(errors)
         .stdout(Stdio::piped())
@@ -96,7 +98,8 @@ pub async fn start<A: AsRef<OsStr>>(
     program: impl IntoIterator<Item = A>,
     folder: Option<PathBuf>,
 ) -> Result<(), LaunchError> {
-    let mut child = command(name, program, folder)?.spawn()?;
+    let token = activation::token().await;
+    let mut child = command(name, program, folder, token.as_deref())?.spawn()?;
     let Ok(ended) = timeout(STARTS_WITHIN, child.wait()).await else {
         tokio::spawn(async move { child.wait().await });
         return Ok(());
@@ -112,6 +115,7 @@ fn command<A: AsRef<OsStr>>(
     name: &str,
     program: impl IntoIterator<Item = A>,
     folder: Option<PathBuf>,
+    token: Option<&str>,
 ) -> io::Result<Command> {
     let program = program.into_iter().map(|part| part.as_ref().to_owned());
     let whole: Vec<OsString> = match *SCOPES {
@@ -128,6 +132,7 @@ fn command<A: AsRef<OsStr>>(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0);
+    activation::pass_on(&mut command, token);
     to_home(&mut command, folder);
     Ok(command)
 }

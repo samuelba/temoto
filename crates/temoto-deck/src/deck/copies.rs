@@ -72,7 +72,7 @@ impl Deck {
         Ok(id)
     }
 
-    /// Adds a copy of a page behind it. The apps stay with the page that follows them already.
+    /// Adds a copy of a page behind it. Only the original follows its apps.
     pub fn duplicate_page(&self, id: ProfileId, page: PageId) -> Result<(Self, PageId), DeckError> {
         let profile = self.profile(id).ok_or(DeckError::NoProfile)?;
         let index = profile.pages.iter().position(|each| each.id == page);
@@ -145,7 +145,7 @@ mod tests {
         let deck = deck.update_component(held.clone()).unwrap();
         let area = Area::new(1, 1, 2, 1);
         let deck = deck.place(profile, page, button, area).unwrap();
-        let apps = ["editor".to_owned()];
+        let apps = ["editor".to_owned().into()];
         let deck = deck.set_page_apps(profile, page, &apps).unwrap();
         let grid = Some(Grid::new(5, 2).unwrap());
         let deck = deck.set_page_grid(profile, page, grid).unwrap();
