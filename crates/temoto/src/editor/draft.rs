@@ -519,8 +519,18 @@ fn lost(text: impl Into<String>) -> Note {
     Note::Lost(text.into())
 }
 
-/// Whoever made the file also chose what its commands do, and what it types.
 fn imported(deck: &Deck) -> String {
+    let mut kinds = deck.library.iter().map(|component| &component.kind);
+    let has_touchpad = kinds.any(|kind| matches!(kind, Kind::Touchpad(_)));
+    let mut told = imported_deeds(deck);
+    if has_touchpad {
+        told.push_str(" With its touchpad, a phone can click anything on this computer.");
+    }
+    told
+}
+
+/// Whoever made the file also chose what its commands do, and what it types.
+fn imported_deeds(deck: &Deck) -> String {
     let count = |is: fn(&Kind) -> bool| {
         let kinds = deck.library.iter().flat_map(Component::deeds);
         kinds.filter(is).count()

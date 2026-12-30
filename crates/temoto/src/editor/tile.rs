@@ -11,7 +11,8 @@ use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Padding, Radians, Size, font,
 };
 use temoto_deck::{
-    ClockFace, Component, IconSource, Kind, Profile, Rgb, TemperatureUnit, Theme, VolumeControl,
+    ClockFace, Component, IconSource, Kind, Profile, Rgb, TemperatureUnit, Theme, Touchpad,
+    VolumeControl,
 };
 use temoto_ui::widget::mix;
 use temoto_ui::{Palette, Scheme, readable_on};
@@ -155,6 +156,7 @@ impl Face<'_> {
             | Kind::Output { .. }
             | Kind::Page { .. } => self.tile(self.picture_and_text(self.label.clone(), None)),
             Kind::Media { .. } => media::media(self),
+            Kind::Touchpad(touchpad) => self.touchpad(*touchpad),
             Kind::Clock {
                 seconds,
                 date,
@@ -358,6 +360,41 @@ impl Face<'_> {
             [0.0, 18.0]
         };
         self.tile_on(content, Background::Gradient(fill.into()), padding)
+    }
+
+    /// The arrows show even if there is only one page yet.
+    fn touchpad<'a, Message: 'a>(&self, touchpad: Touchpad) -> Element<'a, Message> {
+        let gap = || Space::new().width(Length::Fill);
+        let arrow = |arrow| self.line(arrow, 24.0, self.quiet(), MEDIUM);
+        let arrows = touchpad.pages.then(|| {
+            row![arrow("‹"), gap(), arrow("›")]
+                .padding([0.0, self.px(14.0)])
+                .height(self.px(40.0))
+                .align_y(Alignment::Center)
+        });
+        let line = self.palette.border;
+        let edge = move |_: &_| container::Style {
+            background: Some(Background::Color(line)),
+            ..container::Style::default()
+        };
+        let one = self.px(1.0).max(1.0);
+        let buttons = touchpad.buttons.then(|| {
+            let between = container(Space::new()).width(one).height(Length::Fill);
+            column![
+                container(Space::new())
+                    .width(Length::Fill)
+                    .height(one)
+                    .style(edge),
+                row![gap(), between.style(edge), gap()].height(self.px(52.0)),
+            ]
+        });
+        let middle = container(self.picture_and_text(self.label.clone(), None));
+        self.tile(
+            Column::new()
+                .push(arrows)
+                .push(middle.center(Length::Fill))
+                .push(buttons),
+        )
     }
 
     fn clock<'a, Message: 'a>(&self, seconds: bool, date: bool) -> Element<'a, Message> {

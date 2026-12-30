@@ -107,10 +107,53 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "MetricOptions::is_usual")]
         options: MetricOptions,
     },
+    /// Moves the pointer of the computer.
+    Touchpad(Touchpad),
 }
 
 fn yes() -> bool {
     true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Touchpad {
+    pub speed: PointerSpeed,
+    /// Whether the page follows the fingers when they scroll, as on a phone.
+    pub natural: bool,
+    /// Whether it shows a left and a right button.
+    pub buttons: bool,
+    /// Whether it shows arrows that turn the page.
+    pub pages: bool,
+}
+
+impl Default for Touchpad {
+    fn default() -> Self {
+        Self {
+            speed: PointerSpeed::default(),
+            natural: true,
+            buttons: false,
+            pages: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum PointerSpeed {
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+}
+
+impl PointerSpeed {
+    pub const fn factor(self) -> f32 {
+        match self {
+            Self::Slow => 0.6,
+            Self::Normal => 1.0,
+            Self::Fast => 1.7,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +270,7 @@ impl Kind {
                 view: MetricView::Graph,
                 ..
             } => (2, 1),
+            Self::Touchpad(_) => (4, 3),
             _ => (1, 1),
         };
         Size { width, height }
@@ -421,6 +465,19 @@ mod tests {
             face: ClockFace::Digital,
         };
         assert_eq!(ron::from_str::<Kind>(saved).unwrap(), clock);
+    }
+
+    #[test]
+    fn a_touchpad_saved_with_fewer_settings_gets_the_usual_ones() {
+        let saved = "Touchpad((speed: Fast))";
+        let touchpad = Touchpad {
+            speed: PointerSpeed::Fast,
+            ..Touchpad::default()
+        };
+        let read = ron::from_str::<Kind>(saved).unwrap();
+        assert_eq!(read, Kind::Touchpad(touchpad));
+        let written = ron::to_string(&read).unwrap();
+        assert_eq!(ron::from_str::<Kind>(&written).unwrap(), read);
     }
 
     #[test]

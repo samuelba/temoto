@@ -92,6 +92,9 @@ sealed interface Control {
     data class Gauge(val view: GaugeView) : Control
     data class PhoneBattery(val view: GaugeView) : Control
 
+    /** Moves the computer's pointer. It can have a left and a right button, and arrows that turn the page. */
+    data class Touchpad(val hasButtons: Boolean, val hasPages: Boolean) : Control
+
     /** Something that only a newer app can draw. */
     data object Unknown : Control
 }
@@ -115,4 +118,25 @@ sealed interface Gesture {
 
     /** A long press, for a button that takes it. */
     data object Hold : Gesture
+
+    /** To the right and down, in dp, and further the faster the finger is. */
+    data class Move(val x: Float, val y: Float) : Gesture
+
+    /** How far two fingers went to the right and down, in dp. */
+    data class Scroll(val x: Float, val y: Float) : Gesture
+
+    /** In steps of a mouse wheel, above 0 to see things larger. */
+    data class Zoom(val steps: Int) : Gesture
+    data class Click(val button: PointerButton) : Gesture
+
+    /** Holds a button down until [Release]. */
+    data class Press(val button: PointerButton) : Gesture
+    data object Release : Gesture
+
+    /** Three fingers went that way. */
+    data class Swipe(val to: Side) : Gesture
 }
+
+enum class PointerButton { LEFT, RIGHT, MIDDLE }
+
+enum class Side { LEFT, RIGHT, UP, DOWN }

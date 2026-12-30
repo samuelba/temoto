@@ -174,6 +174,7 @@ impl App {
                     .into()
             }
             Kind::Sequence { .. } => self.sequence_view(component),
+            Kind::Touchpad(touchpad) => self.touchpad_view(component, *touchpad),
             Kind::System {
                 metric,
                 view,

@@ -2,8 +2,11 @@ package dev.samuelba.temoto.core.link.wire
 
 import dev.samuelba.temoto.core.model.ComponentState
 import dev.samuelba.temoto.core.model.Control
+import dev.samuelba.temoto.core.model.Gesture
+import dev.samuelba.temoto.core.model.PointerButton
 import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Rgb
+import dev.samuelba.temoto.core.model.Side
 import dev.samuelba.temoto.core.model.ValuePair
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
@@ -51,11 +54,26 @@ class FixturesTest {
     }
 
     @Test
+    fun `what a touchpad says is what the desktop hears`() {
+        val said = check("from_phone.json", FromPhone.serializer()).mapNotNull { (it as? FromPhone.Touched)?.gesture }
+        val meant = listOf(
+            Gesture.Click(PointerButton.LEFT),
+            Gesture.Press(PointerButton.LEFT),
+            Gesture.Release,
+            Gesture.Swipe(Side.LEFT),
+        )
+        assertTrue("$said", said.containsAll(meant.map { it.toWire() }))
+        assertEquals(WireGesture.Move(4096f, 0f), Gesture.Move(1e9f, Float.NaN).toWire())
+    }
+
+    @Test
     fun `what the desktop says matches the fixtures`() {
         val messages = check("from_desktop.json", FromDesktop.serializer())
         assertEquals(PROTOCOL_VERSION, (messages.first() as FromDesktop.Welcome).version)
         val layout = messages.filterIsInstance<FromDesktop.Layout>().single()
         assertEquals("Grüezi", layout.pages.first().components.first().face.label)
+        val touchpads = layout.toModel().components.mapNotNull { it.control as? Control.Touchpad }
+        assertEquals(listOf(Control.Touchpad(hasButtons = true, hasPages = false)), touchpads)
         assertTrue(layout.pages.last().components.isEmpty())
         val states = messages.filterIsInstance<FromDesktop.States>().flatMap { it.states }
         val heated = states.mapNotNull { (it.state.toModel(NOW) as? ComponentState.Gauge)?.background }

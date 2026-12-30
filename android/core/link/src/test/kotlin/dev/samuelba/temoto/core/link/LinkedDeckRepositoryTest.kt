@@ -29,6 +29,7 @@ import dev.samuelba.temoto.core.model.Way
 import dev.samuelba.temoto.core.testing.FakeDesktopRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -56,6 +57,10 @@ class LinkedDeckRepositoryTest {
     private val kept by lazy { folder.newFolder() }
     private val icon = "ab".repeat(16)
 
+    private object SleepyRadio : Radio {
+        override fun stayAwake(isNeeded: Boolean) = Unit
+    }
+
     private class TestCable(@Volatile var open: (() -> StreamSocket)? = null) : Cable {
         override fun isPlugged() = open != null
         override fun open() = open?.invoke()
@@ -72,7 +77,7 @@ class LinkedDeckRepositoryTest {
 
     private fun PairedDesktop.repository(cable: Cable = TestCable(), discovery: Discovery = Discovery { flowOf(emptyList()) }) =
         FakeDesktopRepository(this).let {
-            it to LinkedDeckRepository(it, Connector(cable, discovery, TestCard(phone)), DeckCache(kept)) { NOW }
+            it to LinkedDeckRepository(it, Connector(cable, discovery, TestCard(phone)), DeckCache(kept), { NOW }, SleepyRadio)
         }
 
     private fun FakeDesktop.paired(vararg addresses: dev.samuelba.temoto.core.model.Address = arrayOf(address)) =
@@ -116,6 +121,29 @@ class LinkedDeckRepositoryTest {
             assertEquals(FromPhone.Touched(1, WireGesture.Set(1f)), heard.next())
             assertEquals("desk", desktops.desktop.value?.name)
             assertEquals("0", desktops.desktop.value?.version)
+        }
+        desktop.close()
+    }
+
+    @Test
+    fun `keeps the link busy once a finger moved the pointer`() {
+        val heard = Heard<FromPhone>()
+        val desktop = FakeDesktop(folder.identity("desktop")) {
+            hear()
+            welcome()
+            say(layout())
+            while (true) heard.add(hearAnything())
+        }
+        val (_, deck) = desktop.paired().repository()
+        deck.connected {
+            deck.layout.first { it != null }
+            delay(500)
+            while (!heard.isEmpty()) heard.next()
+            val start = System.nanoTime()
+            assertTrue(deck.touch(ComponentId(1), Gesture.Move(1f, 0f)))
+            assertEquals(FromPhone.Touched(1, WireGesture.Move(1f, 0f)), heard.next())
+            repeat(3) { assertEquals(FromPhone.Alive, heard.next()) }
+            assertTrue("soon after", System.nanoTime() - start < 2_000_000_000)
         }
         desktop.close()
     }

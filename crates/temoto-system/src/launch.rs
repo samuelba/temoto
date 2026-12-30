@@ -140,7 +140,8 @@ fn to_home(command: &mut Command, folder: Option<PathBuf>) {
 }
 
 /// A scope of its own keeps a program running when Temoto's service is stopped, and lets the
-/// system account for it by itself.
+/// system account for it by itself. Desktops read the app from the unit's name, which may only have
+/// letters and digits after the last dash.
 fn scope(name: &str, scopes: Scopes) -> Vec<OsString> {
     static STARTED: AtomicU32 = AtomicU32::new(0);
     let count = STARTED.fetch_add(1, Ordering::Relaxed);
@@ -153,7 +154,7 @@ fn scope(name: &str, scopes: Scopes) -> Vec<OsString> {
         .take(100)
         .collect();
     let unit = format!(
-        "--unit=app-temoto-{name}-{}-{count}.scope",
+        "--unit=app-temoto-{name}-{}x{count}.scope",
         std::process::id()
     );
     let options = [
@@ -327,6 +328,8 @@ mod tests {
     fn odd_names_make_valid_units() {
         let options = scope("a/b c-é", Scopes::Plain);
         let unit = options[6].to_str().unwrap();
-        assert!(unit.starts_with("--unit=app-temoto-a_b_c__-"), "{unit}");
+        let end = unit.strip_prefix("--unit=app-temoto-a_b_c__-").unwrap();
+        let end = end.strip_suffix(".scope").unwrap();
+        assert!(end.chars().all(char::is_alphanumeric), "{unit}");
     }
 }

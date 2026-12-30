@@ -41,6 +41,7 @@ import dev.samuelba.temoto.feature.deck.tile.SliderTile
 import dev.samuelba.temoto.feature.deck.tile.StepTile
 import dev.samuelba.temoto.feature.deck.tile.StopwatchTile
 import dev.samuelba.temoto.feature.deck.tile.TileFace
+import dev.samuelba.temoto.feature.deck.tile.TouchpadTile
 import dev.samuelba.temoto.feature.deck.tile.UnknownTile
 import dev.samuelba.temoto.feature.deck.tile.tileFace
 
@@ -70,6 +71,7 @@ internal fun DeckPage(
     state: DeckUiState,
     onEvent: (DeckEvent) -> Unit,
     onGoTo: (PageId) -> Unit,
+    onTurn: ((pages: Int) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier.padding(EDGE)) {
@@ -91,6 +93,7 @@ internal fun DeckPage(
                     state,
                     onEvent,
                     onGoTo,
+                    onTurn,
                     size,
                     Modifier.absoluteOffset(grid.x(placed.area), grid.y(placed.area)).size(size),
                 )
@@ -105,6 +108,7 @@ private fun Component(
     state: DeckUiState,
     onEvent: (DeckEvent) -> Unit,
     onGoTo: (PageId) -> Unit,
+    onTurn: ((pages: Int) -> Unit)?,
     size: DpSize,
     modifier: Modifier,
 ) {
@@ -141,6 +145,15 @@ private fun Component(
             }
             GaugeTile(face, battery, control.view, state.history[placed.id].orEmpty(), modifier)
         }
+        is Control.Touchpad -> TouchpadTile(
+            face,
+            now,
+            hasButtons = control.hasButtons,
+            isReady = state.takes(control) && now is ComponentState.Action,
+            onGesture,
+            onTurn.takeIf { control.hasPages },
+            online,
+        )
         Control.Unknown -> UnknownTile(face, modifier)
         is Control.Clock -> when (val dial = control.dial) {
             null -> ClockTile(face, control, modifier)

@@ -14,6 +14,7 @@ import dev.samuelba.temoto.core.model.GaugeView
 import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PairedDesktop
+import dev.samuelba.temoto.core.model.PointerButton
 import dev.samuelba.temoto.core.model.Settings
 import dev.samuelba.temoto.core.model.VolumeControl
 import dev.samuelba.temoto.core.model.Way
@@ -134,6 +135,23 @@ class DeckViewModelTest {
             viewModel.onEvent(DeckEvent.Touched(app, Gesture.Tap))
             assertEquals(app.id to Gesture.Tap, deck.touches.last())
         }
+    }
+
+    @Test
+    fun `movement that nobody heard is not worth a word`() = test { viewModel ->
+        val touchpad = placed(7, Control.Touchpad(hasButtons = false, hasPages = true))
+        viewModel.onEvent(DeckEvent.Touched(touchpad, Gesture.Move(1f, 2f)))
+        assertEquals(listOf(touchpad.id to Gesture.Move(1f, 2f)), deck.touches)
+        deck.isLocked.value = true
+        viewModel.effects.test {
+            for (quiet in listOf(Gesture.Move(1f, 2f), Gesture.Scroll(1f, 2f), Gesture.Release)) {
+                viewModel.onEvent(DeckEvent.Touched(touchpad, quiet))
+            }
+            expectNoEvents()
+            viewModel.onEvent(DeckEvent.Touched(touchpad, Gesture.Click(PointerButton.LEFT)))
+            assertEquals(DeckEffect.Unheard, awaitItem())
+        }
+        assertEquals("nothing moves while it is locked", 1, deck.touches.size)
     }
 
     @Test

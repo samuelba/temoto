@@ -332,6 +332,21 @@
             },
             "face": {},
             "id": 20
+          },
+          {
+            "area": {
+              "column": 0,
+              "height": 1,
+              "row": 5,
+              "width": 1
+            },
+            "control": {
+              "buttons": true,
+              "pages": false,
+              "type": "touchpad"
+            },
+            "face": {},
+            "id": 21
           }
         ],
         "id": 100,

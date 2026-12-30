@@ -17,11 +17,16 @@ import dev.samuelba.temoto.core.model.Page
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PictureId
 import dev.samuelba.temoto.core.model.Placed
+import dev.samuelba.temoto.core.model.PointerButton
 import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
+import dev.samuelba.temoto.core.model.Side
 import dev.samuelba.temoto.core.model.ValuePair
 import dev.samuelba.temoto.core.model.VolumeControl
+
+/** The desktop believes no more than that. */
+private const val FURTHEST = 4096f
 
 internal fun FromDesktop.Layout.toModel() = Layout(
     grid = WireGrid(columns, rows).toModel(),
@@ -76,6 +81,7 @@ private fun WireControl.toModel(): Control = when (this) {
     is WireControl.Button -> Control.Button(mustConfirm = confirm, canHold = hold == true)
     is WireControl.Gauge -> Control.Gauge(view.toModel())
     is WireControl.PhoneBattery -> Control.PhoneBattery(view.toModel())
+    is WireControl.Touchpad -> Control.Touchpad(hasButtons = buttons, hasPages = pages)
     WireControl.Unknown -> Control.Unknown
 }
 
@@ -133,6 +139,29 @@ internal fun Gesture.toWire(): WireGesture = when (this) {
     Gesture.PlayPause -> WireGesture.PlayPause
     Gesture.Next -> WireGesture.Next
     Gesture.Hold -> WireGesture.Hold
+    is Gesture.Move -> WireGesture.Move(x.toDistance(), y.toDistance())
+    is Gesture.Scroll -> WireGesture.Scroll(x.toDistance(), y.toDistance())
+    is Gesture.Zoom -> WireGesture.Zoom(steps)
+    is Gesture.Click -> WireGesture.Click(button.toWire())
+    is Gesture.Press -> WireGesture.Press(button.toWire())
+    Gesture.Release -> WireGesture.Release
+    is Gesture.Swipe -> WireGesture.Swipe(
+        when (to) {
+            Side.LEFT -> WireSide.LEFT
+            Side.RIGHT -> WireSide.RIGHT
+            Side.UP -> WireSide.UP
+            Side.DOWN -> WireSide.DOWN
+        },
+    )
+}
+
+/** JSON has no word for what is not a number. */
+private fun Float.toDistance() = if (isNaN()) 0f else coerceIn(-FURTHEST, FURTHEST)
+
+private fun PointerButton.toWire() = when (this) {
+    PointerButton.LEFT -> WirePointerButton.LEFT
+    PointerButton.RIGHT -> WirePointerButton.RIGHT
+    PointerButton.MIDDLE -> WirePointerButton.MIDDLE
 }
 
 internal fun WireRefusal.toModel() = when (this) {

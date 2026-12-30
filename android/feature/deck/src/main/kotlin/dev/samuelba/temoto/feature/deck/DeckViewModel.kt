@@ -139,8 +139,11 @@ class DeckViewModel @Inject constructor(
 
     private fun tell(component: Placed, gesture: Gesture) {
         val isHeard = _state.value.takes(component.control) && deck.touch(component.id, gesture)
-        if (!isHeard) _effects.trySend(DeckEffect.Unheard)
+        if (!isHeard && !gesture.isQuiet()) _effects.trySend(DeckEffect.Unheard)
     }
+
+    /** What comes many times a second, or by itself. */
+    private fun Gesture.isQuiet() = this is Gesture.Move || this is Gesture.Scroll || this == Gesture.Release
 
     /** Nothing that belongs to the desktop before may stay, as the components of the two can have the same IDs. */
     private fun DeckUiState.shownAnew(desktop: String?) =

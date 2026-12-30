@@ -21,6 +21,23 @@ pub(crate) fn token() -> String {
     format!("temoto_{}_{number}", std::process::id())
 }
 
+/// Tells the portal which app this is. Otherwise it guesses from the systemd unit, and what the user
+/// allowed is lost when the program starts in another one. Once per connection is enough, until
+/// the portal restarts.
+pub async fn register(bus: &Connection, app: &str) -> zbus::Result<()> {
+    let options: Options<'_> = HashMap::new();
+    Proxy::new(
+        bus,
+        DESTINATION,
+        PATH,
+        "org.freedesktop.host.portal.Registry",
+    )
+    .await?
+    .call_method("Register", &(app, options))
+    .await?;
+    Ok(())
+}
+
 /// Calls a method of a portal, such as `FileChooser`, and waits for what the user says. `None`
 /// when that is no. What the method takes is made from the options.
 pub async fn ask<'a, B>(

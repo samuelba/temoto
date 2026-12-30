@@ -104,7 +104,7 @@ impl Desktop {
             let builder = zbus::connection::Builder::address(bus.as_str());
             builder.build().await
         };
-        let keyboard = Keyboard::start(connect, storage.clone());
+        let keyboard = Keyboard::start(connect, storage.clone(), is_locked.clone());
         let parts = Parts {
             storage,
             deck,

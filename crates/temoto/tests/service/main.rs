@@ -3,6 +3,7 @@
 
 mod desktop;
 mod following;
+mod pointing;
 #[path = "../../../temoto-system/tests/portal/mod.rs"]
 mod portal;
 mod steps;

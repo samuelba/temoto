@@ -1,7 +1,7 @@
 //! What can be added to a deck, and what things are called.
 
 use temoto_deck::{
-    ClockFace, Component, IconSource, Kind, Metric, MetricView, PageId, Shell, Shortcut,
+    ClockFace, Component, IconSource, Kind, Metric, MetricView, PageId, Shell, Shortcut, Touchpad,
     VolumeControl,
 };
 
@@ -89,6 +89,10 @@ pub fn groups() -> Vec<(&'static str, Vec<Entry>)> {
                     "actions multi macro sequence chain one after the other",
                 ),
                 entry(
+                    Kind::Touchpad(Touchpad::default()),
+                    "mouse trackpad pointer cursor click scroll zoom remote control",
+                ),
+                entry(
                     Kind::Page { page: None },
                     "switch jump open turn view swipe profile",
                 ),
@@ -171,6 +175,7 @@ pub fn name(kind: &Kind) -> &'static str {
         Kind::Shortcut(_) => "Shortcut",
         Kind::Text { .. } => "Type text",
         Kind::Sequence { .. } => "Several steps",
+        Kind::Touchpad(_) => "Touchpad",
         Kind::System { metric, .. } => metric_name(metric),
     }
 }
@@ -277,13 +282,14 @@ mod tests {
 
     #[test]
     fn searching_looks_at_names_and_descriptions() {
-        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 31);
+        assert_eq!(found("").iter().flat_map(|(_, all)| all).count(), 32);
         let names = |search| -> Vec<&str> {
             let groups = found(search);
             let entries = groups.iter().flat_map(|(_, entries)| entries);
             entries.map(|entry| name(&entry.kind)).collect()
         };
         assert_eq!(names("Script"), ["Command"]);
+        assert_eq!(names("mouse"), ["Touchpad"]);
         assert_eq!(names("gpu temp"), ["GPU temperature"]);
         assert!(names("nonsense").is_empty());
     }

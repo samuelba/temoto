@@ -1,4 +1,4 @@
-use temoto_deck::{Shell, Step};
+use temoto_deck::{Shell, Step, Touchpad};
 
 use super::*;
 use crate::starter;
@@ -206,6 +206,16 @@ fn an_import_also_tells_of_what_is_in_steps() {
         .unwrap();
     let told = draft.edit(Edit::Import(Box::new(draft.deck().clone())));
     let text = "Profile imported. Check its 2 commands before you use them.";
+    assert_eq!(told, Ok(Some(Note::Imported(text.to_owned()))));
+}
+
+#[test]
+fn an_import_tells_of_a_touchpad() {
+    let mut draft = empty();
+    let touchpad = Kind::Touchpad(Touchpad::default());
+    draft.edit(Edit::Create(touchpad, None)).unwrap();
+    let told = draft.edit(Edit::Import(Box::new(draft.deck().clone())));
+    let text = "Profile imported. With its touchpad, a phone can click anything on this computer.";
     assert_eq!(told, Ok(Some(Note::Imported(text.to_owned()))));
 }
 

@@ -11,7 +11,7 @@ use iced_test::simulator::Simulator;
 use temoto_deck::{
     Area, ClockFace, Component, Grid, Heat, Kind, Metric, MetricOptions, MetricView, Modifier,
     Orientation, OutputDevice, Rgb, Shell, Shortcut, SpaceShown, SpeedUnit, StatusCommand,
-    StatusShown, Step, Style, TemperatureUnit, Theme,
+    StatusShown, Step, Style, TemperatureUnit, Theme, Touchpad,
 };
 use temoto_link::hub::UsbPhone;
 use temoto_system::audio::Output;
@@ -764,6 +764,26 @@ fn steps_draw() {
     let hold = vec![Step::Page { page: None }, Step::Mute];
     edit(&mut app, Edit::Change(Component { hold, ..website }, None));
     render(&app, "hold");
+}
+
+#[test]
+fn a_touchpad_draws_with_and_without_permission() {
+    let mut app = app();
+    edit(&mut app, Edit::AddPage);
+    let usual = Touchpad::default();
+    edit(&mut app, Edit::Create(Kind::Touchpad(usual), None));
+    app.status.pointer = KeyAccess::NotAllowed;
+    render(&app, "touchpad");
+    app.status.pointer = KeyAccess::Allowed;
+    let touchpad = app.draft.as_ref().unwrap().selected().unwrap().clone();
+    let buttons = Touchpad {
+        buttons: true,
+        pages: false,
+        ..usual
+    };
+    let kind = Kind::Touchpad(buttons);
+    edit(&mut app, Edit::Change(Component { kind, ..touchpad }, None));
+    render(&app, "touchpad-buttons");
 }
 
 #[test]

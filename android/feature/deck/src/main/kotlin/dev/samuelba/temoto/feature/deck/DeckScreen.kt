@@ -176,6 +176,10 @@ private fun Deck(
         if (slot != null) scope.launch { pager.animateScrollToPage(slot) }
         slot != null
     }
+    val turn = { pages: Int ->
+        scope.launch { pager.animateScrollToPage(pager.targetPage + pages) }
+        Unit
+    }
     LaunchedEffect(pager) {
         snapshotFlow { currentLoop.pageAt(pager.settledPage)?.id }
             .collect { page -> if (page != null) report(DeckEvent.PageShown(page)) }
@@ -188,7 +192,10 @@ private fun Deck(
             // The pager itself would tell a screen reader of all its slots.
             val counted = modifier.semantics { collectionInfo = CollectionInfo(rowCount = 1, columnCount = loop.pages.size) }
             HorizontalPager(pager, counted, userScrollEnabled = loop.canTurn, key = loop::keyAt) { slot ->
-                loop.pageAt(slot)?.let { DeckPage(it, layout, state, onEvent, { page -> goTo(page) }, Modifier.fillMaxSize()) }
+                loop.pageAt(slot)?.let { page ->
+                    val onTurn = turn.takeIf { loop.canTurn }
+                    DeckPage(page, layout, state, onEvent, { goTo(it) }, onTurn, Modifier.fillMaxSize())
+                }
             }
         }
         if (isWide) {

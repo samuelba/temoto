@@ -22,7 +22,7 @@ internal val WireJson = Json {
 }
 
 /** What this app can do beyond the first version of the protocol. A newer desktop asks for no more than that. */
-internal val KNOWS = setOf("dials", "grids", "hold", "on", "on_colors", "text", "turn")
+internal val KNOWS = setOf("dials", "grids", "hold", "on", "on_colors", "text", "touchpad", "turn")
 
 @Serializable
 internal sealed interface FromPhone {
@@ -108,6 +108,49 @@ internal sealed interface WireGesture {
     @Serializable
     @SerialName("hold")
     data object Hold : WireGesture
+
+    @Serializable
+    @SerialName("move")
+    data class Move(val x: Float, val y: Float) : WireGesture
+
+    @Serializable
+    @SerialName("scroll")
+    data class Scroll(val x: Float, val y: Float) : WireGesture
+
+    @Serializable
+    @SerialName("zoom")
+    data class Zoom(val steps: Int) : WireGesture
+
+    @Serializable
+    @SerialName("click")
+    data class Click(val button: WirePointerButton) : WireGesture
+
+    @Serializable
+    @SerialName("press")
+    data class Press(val button: WirePointerButton) : WireGesture
+
+    @Serializable
+    @SerialName("release")
+    data object Release : WireGesture
+
+    @Serializable
+    @SerialName("swipe")
+    data class Swipe(val to: WireSide) : WireGesture
+}
+
+@Serializable
+internal enum class WirePointerButton {
+    @SerialName("left") LEFT,
+    @SerialName("right") RIGHT,
+    @SerialName("middle") MIDDLE,
+}
+
+@Serializable
+internal enum class WireSide {
+    @SerialName("left") LEFT,
+    @SerialName("right") RIGHT,
+    @SerialName("up") UP,
+    @SerialName("down") DOWN,
 }
 
 @Serializable
@@ -245,6 +288,10 @@ internal sealed interface WireControl {
     @Serializable
     @SerialName("phone_battery")
     data class PhoneBattery(val view: WireView) : WireControl
+
+    @Serializable
+    @SerialName("touchpad")
+    data class Touchpad(val buttons: Boolean, val pages: Boolean) : WireControl
 
     /** Something only a newer app can draw. */
     @Serializable

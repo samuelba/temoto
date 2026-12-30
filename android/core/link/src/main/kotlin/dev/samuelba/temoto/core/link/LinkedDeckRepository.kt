@@ -34,8 +34,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,6 +51,7 @@ internal class LinkedDeckRepository @Inject constructor(
     private val connector: Connector,
     private val cache: DeckCache,
     private val clock: Clock,
+    radio: Radio,
 ) : DeckRepository {
 
     override val status = MutableStateFlow<LinkStatus>(LinkStatus.Connecting)
@@ -64,12 +67,18 @@ internal class LinkedDeckRepository @Inject constructor(
     private val talk = MutableStateFlow<Talk?>(null)
     private val shown = MutableStateFlow<PageId?>(null)
     private var fingerprint: String? = null
+    private val pointerWatch = PointerWatch(radio) { talk.value?.stayBusy() }
 
     /** Those that run, or nothing as long as nobody has said. */
     private var countdowns: Map<ComponentId, CountdownEnd>? = null
     private val countdownsLock = Any()
 
-    override suspend fun stayConnected(): Nothing {
+    override suspend fun stayConnected(): Nothing = coroutineScope {
+        launch { pointerWatch.run(status.map { it == LinkStatus.Connected(Way.NETWORK) }) }
+        followDesktop()
+    }
+
+    private suspend fun followDesktop(): Nothing {
         desktops.desktop.distinctUntilChangedBy { it?.fingerprint }.collectLatest { desktop ->
             if (fingerprint != null && desktop?.fingerprint != fingerprint) forgetDeck()
             fingerprint = desktop?.fingerprint
@@ -86,8 +95,10 @@ internal class LinkedDeckRepository @Inject constructor(
         talk.value?.say(FromPhone.PageShown(page.value))
     }
 
-    override fun touch(component: ComponentId, gesture: Gesture): Boolean =
-        talk.value?.say(FromPhone.Touched(component.value, gesture.toWire())) ?: false
+    override fun touch(component: ComponentId, gesture: Gesture): Boolean {
+        if (gesture is Gesture.Move || gesture is Gesture.Scroll || gesture is Gesture.Press) pointerWatch.touched()
+        return talk.value?.say(FromPhone.Touched(component.value, gesture.toWire())) ?: false
+    }
 
     override fun follow(countdowns: Map<ComponentId, CountdownEnd>) {
         synchronized(countdownsLock) {

@@ -131,6 +131,7 @@ minutes late. The settings of the app say what is missing.
 | **Command** | Runs a [shell command](#commands) and shows whether it runs, worked or failed. It can ask first, and [show how things are](#showing-how-things-are), such as whether the light is on. |
 | **Shortcut** | Presses [keys](#shortcuts-and-text) on the computer, such as Ctrl + Shift + T or a media key. |
 | **Type text** | Types a text into the window in front, and Enter after it if you like. |
+| **Touchpad** | Moves the pointer of the computer, clicks, scrolls and zooms, [like that of a laptop](#touchpad). |
 | **Several steps** | Does [several things](#several-steps-and-long-presses) with one press. |
 | **Go to page** | Turns to another page, without swiping. |
 | **Clock, countdown, stopwatch** | Run on the phone, also while the computer is away: the phone remembers its deck. When a countdown ends, the computer can show a message and play a sound, even if the phone is gone by then. The phone [rings too](#countdowns-while-the-app-is-closed). Hold a countdown on the phone to set another time there; it counts until you change the time on the computer. The stopwatch can show milliseconds. The clock has digits or hands. |
@@ -234,6 +235,36 @@ typed so far.
 Texts are saved as you typed them, and whoever holds the phone can type them. Do not put passwords
 there.
 
+### Touchpad
+
+A **Touchpad** can be as large as a whole page. Your fingers do what they do on a laptop:
+
+| On the phone | On the computer |
+|---|---|
+| Move one finger | Moves the pointer, further when the finger is faster |
+| Tap with one, two or three fingers | Left, right or middle click |
+| Tap, touch again and move | Drags |
+| Move two fingers | Scrolls |
+| Pinch with two fingers | Zooms |
+| Swipe with three fingers | Goes to the workspace beside, above or below |
+
+In its settings you choose how fast the pointer is and which way it scrolls, and add a left and a
+right button along the bottom. As a swipe on the touchpad does not turn the page, it has small
+arrows for that in its top corners, which you can turn off.
+
+The first time, press **Allow** in its settings and agree in the desktop's dialog, also if Temoto may
+press keys already: the desktop asks about the pointer separately. This takes the same RemoteDesktop
+portal, which knows no pinches or swipes. So zooming is Ctrl and the mouse wheel, which most but not
+all apps understand, and workspaces are switched with the usual shortcuts of your desktop: Ctrl +
+Super and an arrow, or on GNOME Super + Alt with ← and →, and Ctrl + Alt with ↑ and ↓. If you
+changed them, three fingers do nothing or something else.
+
+The pointer is smoothest over USB. Over Wi-Fi, movements can arrive late and several at once, mostly
+right after you touch the touchpad again. The pointer then pauses for a moment and glides after your
+finger instead of jumping. To make that rare, the app asks Android to keep the phone's Wi-Fi from
+saving power while you use the touchpad and for a minute after that, and keeps the connection busy
+for ten seconds after your finger rests. Not every phone's Wi-Fi follows that fully.
+
 ### Several steps and long presses
 
 **Several steps** does up to 20 things in turn: start an app, run a command, open a website, press a
@@ -294,16 +325,21 @@ Such a press does not ask first.
   pairing. A phone that was not paired gets nothing.
 - The code to scan holds a secret that works once and for two minutes.
 - The phone never sends a command. It says which component was pressed, and the computer looks up
-  what that means. Someone with your phone can press your buttons, but not run anything else.
-  Remove a lost phone under **Phones**.
-- Temoto presses keys only after you allowed it on the computer. The desktop's token for that is in
+  what that means. Someone with your phone can press your buttons, but not run anything else, unless
+  its profile has a touchpad. Remove a lost phone under **Phones**.
+- With a **Touchpad** in its profile, a phone can click anything on the computer while the screen is
+  not locked, as if it were a mouse. Only give one to phones that you would trust with your mouse. A
+  phone without a touchpad in its profile cannot move the pointer. A new phone starts with the first
+  profile, so keep the touchpad out of that one if you pair phones of others.
+- Temoto presses keys and moves the pointer only after you allowed it on the computer. Allowing the
+  pointer allows keys as well, but not the other way round. The desktop's token for that is in
   `~/.local/share/temoto/keyboard.ron`, readable only by you.
 - While the computer's screen is locked, it starts no apps, websites or commands for a phone,
-  presses no keys, and leaves the microphone and its level as they are. The phone says that the
-  computer is locked. Volume and media still work, and the phone still shows what plays and the
-  system stats. This works on GNOME, KDE Plasma, COSMIC and other desktops that tell systemd-logind
-  about their lock screen (`LockedHint`). Some lock screens, such as swaylock, do not by themselves,
-  and then nothing is held back.
+  presses no keys, does not move the pointer, and leaves the microphone and its level as they are.
+  The phone says that the computer is locked. Volume and media still work, and the phone still shows
+  what plays and the system stats. This works on GNOME, KDE Plasma, COSMIC and other desktops that
+  tell systemd-logind about their lock screen (`LockedHint`). Some lock screens, such as swaylock, do
+  not by themselves, and then nothing is held back.
 
 ## Build from source
 

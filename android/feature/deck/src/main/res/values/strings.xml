@@ -55,6 +55,11 @@
     <string name="tile_set_time">Set the time</string>
     <string name="tile_page">Go to page</string>
     <string name="tile_page_gone">This page is gone</string>
+    <string name="tile_page_previous">Previous page</string>
+    <string name="tile_page_next">Next page</string>
+    <string name="tile_touchpad">Touchpad</string>
+    <string name="tile_touchpad_not_allowed">Allow it on the computer</string>
+    <string name="tile_touchpad_right_click">Right click</string>
     <string name="tile_hold">Do what a long press does</string>
     <string name="tile_unknown">Update the app</string>
     <string name="tile_on">On</string>

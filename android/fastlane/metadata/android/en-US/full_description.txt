@@ -6,6 +6,7 @@ Temoto needs its free desktop app on a Linux computer. You find it, and how to i
 • Volume as a slider or as buttons, and a microphone button that shows whether you are live
 • Media controls with title, artist and cover
 • Buttons that start apps, open websites, run your own commands or jump to another page
+• A touchpad that moves the computer's pointer, clicks, scrolls and zooms
 • Clock, countdown and stopwatch, which go on while the computer is away
 • Load, memory and temperature of CPU and GPU, and batteries, as a number, a bar or a graph
 
@@ -23,5 +24,5 @@ Temoto needs its free desktop app on a Linux computer. You find it, and how to i
 <b>Private</b>
 • Phone and computer talk to each other directly and encrypted
 • No account, no server in between, no ads and no tracking
-• The phone only says which button was pressed. What it does is decided on your computer
+• The phone only says what you touched. What it does is decided on your computer
 • Free and open source

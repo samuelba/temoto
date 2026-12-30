@@ -70,6 +70,103 @@
     "type": "touched"
   },
   {
+    "component": 4,
+    "gesture": {
+      "type": "move",
+      "x": 1.5,
+      "y": -2.0
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "type": "scroll",
+      "x": 0.0,
+      "y": 12.5
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "steps": -1,
+      "type": "zoom"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "button": "left",
+      "type": "click"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "button": "right",
+      "type": "click"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "button": "middle",
+      "type": "click"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "button": "left",
+      "type": "press"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "type": "release"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "to": "left",
+      "type": "swipe"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "to": "right",
+      "type": "swipe"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "to": "up",
+      "type": "swipe"
+    },
+    "type": "touched"
+  },
+  {
+    "component": 4,
+    "gesture": {
+      "to": "down",
+      "type": "swipe"
+    },
+    "type": "touched"
+  },
+  {
     "ids": [
       "abababababababababababababababab"
     ],
