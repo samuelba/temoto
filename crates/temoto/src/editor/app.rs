@@ -138,6 +138,7 @@ pub enum Message {
     Record(Option<Slot>),
     Recorded(Recorded),
     AllowKeys,
+    AllowPointer,
     Devices(devices::Message),
     CloseDialog,
     AppsFound(Vec<DesktopApp>),
@@ -357,6 +358,7 @@ impl App {
             }
             Message::Recorded(recorded) => self.recorded(recorded),
             Message::AllowKeys => self.ask(|client| async move { client.allow_keys().await }),
+            Message::AllowPointer => self.allow_pointer(),
             Message::ChooseApp(_)
             | Message::ChooseIcon(_)
             | Message::NewPage

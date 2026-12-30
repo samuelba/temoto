@@ -104,10 +104,14 @@ internal class Peer(private val socket: SSLSocket) : AutoCloseable by socket {
 
     fun hear(): FromPhone {
         while (true) {
-            val json = (frames.read() as Frame.Message).json.decodeToString()
-            val message = WireJson.decodeFromString(FromPhone.serializer(), json)
+            val message = hearAnything()
             if (message != FromPhone.Alive) return message
         }
+    }
+
+    fun hearAnything(): FromPhone {
+        val json = (frames.read() as Frame.Message).json.decodeToString()
+        return WireJson.decodeFromString(FromPhone.serializer(), json)
     }
 
     fun welcome() = say(FromDesktop.Welcome(PROTOCOL_VERSION, "0", "desk"))

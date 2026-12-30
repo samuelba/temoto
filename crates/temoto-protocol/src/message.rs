@@ -43,6 +43,36 @@ impl From<Fraction> for f32 {
     }
 }
 
+/// How far something moved, in density-independent pixels. Cut to what fits on a screen, as with
+/// [`Fraction`].
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default, Serialize, Deserialize)]
+#[serde(from = "f32", into = "f32")]
+pub struct Distance(f32);
+
+impl Distance {
+    const FARTHEST: f32 = 4096.0;
+
+    pub const fn get(self) -> f32 {
+        self.0
+    }
+}
+
+impl From<f32> for Distance {
+    fn from(value: f32) -> Self {
+        Self(if value.is_nan() {
+            0.0
+        } else {
+            value.clamp(-Self::FARTHEST, Self::FARTHEST)
+        })
+    }
+}
+
+impl From<Distance> for f32 {
+    fn from(distance: Distance) -> Self {
+        distance.0
+    }
+}
+
 /// Proves that a phone read the QR code on the desktop's screen.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -138,9 +168,52 @@ pub enum Gesture {
     Next,
     /// A long press. Only for buttons that take it.
     Hold,
+    /// A finger moved on a touchpad. This and what follows is only for touchpads.
+    Move {
+        x: Distance,
+        y: Distance,
+    },
+    /// Two fingers moved together.
+    Scroll {
+        x: Distance,
+        y: Distance,
+    },
+    /// Two fingers moved apart, or together if this is below 0.
+    Zoom {
+        steps: i32,
+    },
+    Click {
+        button: PointerButton,
+    },
+    /// Holds a button down until [`Gesture::Release`].
+    Press {
+        button: PointerButton,
+    },
+    Release,
+    /// Three fingers moved to this side.
+    Swipe {
+        to: Side,
+    },
     /// Something only a newer app does.
     #[serde(other, skip_serializing)]
     Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PointerButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Left,
+    Right,
+    Up,
+    Down,
 }
 
 /// What the desktop says.
@@ -311,6 +384,13 @@ pub enum Control {
     /// The phone's own battery, which it reads itself.
     PhoneBattery {
         view: View,
+    },
+    /// Moves the pointer of the computer.
+    Touchpad {
+        /// Whether to show a left and a right button.
+        buttons: bool,
+        /// Whether to show arrows that turn the page, as the touchpad takes the swipes.
+        pages: bool,
     },
 }
 

@@ -15,6 +15,7 @@ mod script;
 mod settings;
 mod sound;
 mod steps;
+mod touchpad;
 mod trying;
 
 use iced::widget::{Space, button, center, column, container, mouse_area, opaque, pin, row, text};

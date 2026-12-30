@@ -60,6 +60,8 @@ import dev.samuelba.temoto.core.model.LinkStatus
 import dev.samuelba.temoto.core.model.PageId
 import dev.samuelba.temoto.core.model.PairedDesktop
 import dev.samuelba.temoto.core.model.PictureId
+import dev.samuelba.temoto.core.model.Placed
+import dev.samuelba.temoto.core.model.PointerButton
 import dev.samuelba.temoto.core.model.Progress
 import dev.samuelba.temoto.core.model.Refusal
 import dev.samuelba.temoto.core.model.Rgb
@@ -767,6 +769,132 @@ class DeckScreenshotTest {
         assertEquals(0.75f, said.last(), 0.01f)
         compose.mainClock.advanceTimeBy(2_000)
         bar.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1:15 of 5:00"))
+    }
+
+    private fun touchpad(hasButtons: Boolean = false, hasPages: Boolean = true) =
+        placed(91, Control.Touchpad(hasButtons, hasPages), Area(0, 0, 4, 7), icon = "monitor")
+
+    private fun allowed(touchpad: Placed): DeckUiState = state(layout(touchpad)).run {
+        copy(states = states + (touchpad.id to ComponentState.Action(ActionStatus.IDLE)))
+    }
+
+    private fun gestures() = events.mapNotNull { (it as? DeckEvent.Touched)?.gesture }
+
+    private fun pagesShown() = events.mapNotNull { (it as? DeckEvent.PageShown)?.page }
+
+    @Test
+    fun `a finger on the touchpad moves the pointer and not the page`() {
+        shoot("phone_touchpad", allowed(touchpad()))
+        compose.onNodeWithContentDescription("Touchpad").performTouchInput {
+            swipe(centerRight.copy(x = width * 0.9f), centerLeft.copy(x = width * 0.1f), durationMillis = 300)
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertTrue("${gestures()}", gestures().isNotEmpty() && gestures().all { it is Gesture.Move && it.x <= 0f })
+        assertEquals(listOf(PageId(1)), pagesShown())
+    }
+
+    @Test
+    fun `taps on the touchpad click`() {
+        show(allowed(touchpad()))
+        val pad = compose.onNodeWithContentDescription("Touchpad")
+        pad.performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(listOf(Gesture.Press(PointerButton.LEFT), Gesture.Release), gestures())
+        events.clear()
+        pad.performTouchInput {
+            down(0, center)
+            down(1, center.copy(x = width * 0.7f))
+            advanceEventTime(50)
+            up(0)
+            up(1)
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(listOf<Gesture>(Gesture.Click(PointerButton.RIGHT)), gestures())
+    }
+
+    @Test
+    fun `a touch that Android takes away does not click`() {
+        show(allowed(touchpad()))
+        compose.onNodeWithContentDescription("Touchpad").performTouchInput {
+            down(center)
+            advanceEventTime(50)
+            cancel()
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(emptyList<Gesture>(), gestures())
+    }
+
+    @Test
+    fun `the arrows of a touchpad turn the page`() {
+        show(allowed(touchpad()))
+        compose.onNodeWithContentDescription("Next page").performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(listOf(PageId(1), PageId(2)), pagesShown())
+        assertEquals(emptyList<Gesture>(), gestures())
+    }
+
+    @Test
+    fun `a touchpad has buttons if the user wants them`() {
+        shoot("phone_touchpad_buttons", allowed(touchpad(hasButtons = true, hasPages = false)))
+        compose.onNodeWithContentDescription("Next page").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Touchpad").performTouchInput {
+            down(0, bottomRight.copy(x = width * 0.75f, y = height * 0.97f))
+            down(1, center)
+            repeat(10) {
+                advanceEventTime(16)
+                moveBy(1, Offset(10f, 0f))
+            }
+            up(1)
+            up(0)
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(Gesture.Press(PointerButton.RIGHT), gestures().first())
+        assertEquals(Gesture.Release, gestures().last())
+        assertTrue("${gestures()}", gestures().drop(1).dropLast(1).run { isNotEmpty() && all { it is Gesture.Move } })
+    }
+
+    @Test
+    fun `the button that was touched last is the one that is held`() {
+        show(allowed(touchpad(hasButtons = true)))
+        compose.onNodeWithContentDescription("Touchpad").performTouchInput {
+            val low = bottomCenter.copy(y = height * 0.97f)
+            down(0, low.copy(x = width * 0.25f))
+            down(1, low.copy(x = width * 0.75f))
+            up(0)
+            advanceEventTime(50)
+            up(1)
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        val each = listOf(PointerButton.LEFT, PointerButton.RIGHT)
+        assertEquals(each.flatMap { listOf(Gesture.Press(it), Gesture.Release) }, gestures())
+    }
+
+    @Test
+    fun `no button stays down when the touchpad goes away`() {
+        var shown by mutableStateOf(allowed(touchpad(hasButtons = true)))
+        compose.mainClock.autoAdvance = false
+        compose.setContent { DeckScreen(shown, events::add, {}, {}, {}) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithContentDescription("Touchpad").performTouchInput { down(center.copy(y = height * 0.97f)) }
+        compose.mainClock.advanceTimeBy(100)
+        shown = shown.copy(isLocked = true)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(listOf(Gesture.Press::class, Gesture.Release::class), gestures().map { it::class })
+    }
+
+    @Test
+    fun `a touchpad that is not allowed says so and lets the page turn`() {
+        shoot("phone_touchpad_not_allowed", state(layout(touchpad())).run {
+            copy(states = states + (ComponentId(91) to ComponentState.Unavailable))
+        })
+        compose.onNodeWithText("Allow it on the computer").assertExists()
+        compose.onNodeWithContentDescription("Touchpad").performTouchInput {
+            swipe(centerRight.copy(x = width * 0.9f), centerLeft.copy(x = width * 0.1f), durationMillis = 300)
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(emptyList<Gesture>(), gestures())
+        assertEquals(PageId(2), pagesShown().last())
     }
 
     @Test

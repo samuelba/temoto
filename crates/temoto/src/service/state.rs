@@ -30,6 +30,8 @@ pub struct World {
     pub found: HashMap<ComponentId, Option<Found>>,
     /// Whether the screen is locked.
     pub locked: bool,
+    /// Whether the user allowed touchpads to move the pointer.
+    pub pointer: bool,
     /// The app that is used right now.
     pub front: Focused,
 }
@@ -50,6 +52,12 @@ impl World {
             | Kind::Shortcut(_)
             | Kind::Text { .. }
             | Kind::Sequence { .. } => self.action(component),
+            Kind::Touchpad(_) if !self.pointer => State::Unavailable,
+            Kind::Touchpad(_) => State::Action {
+                status: ActionStatus::Idle,
+                on: None,
+                text: None,
+            },
             Kind::Clock { .. }
             | Kind::Countdown { .. }
             | Kind::Stopwatch

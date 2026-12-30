@@ -69,7 +69,8 @@ pub async fn serve() -> anyhow::Result<()> {
         signal(SignalKind::interrupt())?,
     );
     let updates = Updates::start(storage.clone(), alerts.clone(), temoto_update::look);
-    let keyboard = Keyboard::start(async move { Ok(keys) }, storage.clone());
+    let locked = screen_lock::follow();
+    let keyboard = Keyboard::start(async move { Ok(keys) }, storage.clone(), locked.clone());
     let websites = Websites::start(storage.website_icons(), favicon::load);
     let parts = Parts {
         storage,
@@ -80,7 +81,7 @@ pub async fn serve() -> anyhow::Result<()> {
         events,
         audio: Audio::start(),
         media: Media::start(),
-        locked: screen_lock::follow(),
+        locked,
         focused: focused::follow(),
         requests: asked,
         changes,

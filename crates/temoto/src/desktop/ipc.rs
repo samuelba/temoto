@@ -126,6 +126,11 @@ impl Service {
         self.ask(Request::AllowKeys).await
     }
 
+    /// Returns once the user answered the desktop.
+    async fn allow_pointer(&self) -> fdo::Result<()> {
+        self.ask(Request::AllowPointer).await
+    }
+
     async fn skip_update(&self, version: &str) -> fdo::Result<()> {
         let version = version.parse().map_err(invalid)?;
         self.ask(|answer| Request::SkipUpdate(version, answer))
@@ -186,6 +191,7 @@ trait Running {
     fn use_usb(&self, serial: &str, name: &str, on: bool) -> zbus::Result<()>;
     fn look_for_update(&self) -> zbus::Result<String>;
     fn allow_keys(&self) -> zbus::Result<()>;
+    fn allow_pointer(&self) -> zbus::Result<()>;
     fn skip_update(&self, version: &str) -> zbus::Result<()>;
     fn look_daily(&self, on: bool) -> zbus::Result<()>;
     fn quit(&self) -> zbus::Result<()>;
@@ -285,6 +291,10 @@ impl Client {
 
     pub async fn allow_keys(&self) -> Result<(), ClientError> {
         Ok(self.0.allow_keys().await?)
+    }
+
+    pub async fn allow_pointer(&self) -> Result<(), ClientError> {
+        Ok(self.0.allow_pointer().await?)
     }
 
     pub async fn skip_update(&self, version: &Version) -> Result<(), ClientError> {

@@ -66,7 +66,10 @@ data class DeckUiState(
 
     /** Whether the computer does what this control asks for right now. */
     fun takes(control: Control) =
-        isConnected && !(isLocked && (control is Control.Button || control == Control.Microphone))
+        isConnected && !(isLocked && control.needsUnlocked())
+
+    private fun Control.needsUnlocked() =
+        this is Control.Button || this == Control.Microphone || this is Control.Touchpad
 
     /** What [timing] looks like now. */
     val timed: Placed? get() = timing?.let { id -> layout?.components?.find { it.id == id } }

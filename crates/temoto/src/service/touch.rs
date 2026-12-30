@@ -8,6 +8,7 @@ use temoto_system::audio::{Change, Source};
 use temoto_system::media::Button;
 
 use super::keyboard::Strokes;
+use super::pointing::Pointing;
 use super::steps::{Stage, stages};
 
 const STEP: f32 = 0.05;
@@ -24,6 +25,7 @@ pub enum Action {
     Start(Program),
     /// One after the other.
     Steps(Vec<Stage>),
+    Point(Pointing),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,13 +43,14 @@ pub fn action(
     touched: ComponentId,
     gesture: Gesture,
 ) -> Option<Action> {
-    let is_shown = profile
-        .pages
-        .iter()
-        .flat_map(|page| &page.placements)
-        .any(|placement| placement.component == touched);
-    let component = deck.component(touched).filter(|_| is_shown)?;
-    meaning(component, gesture)
+    meaning(shown(deck, profile, touched)?, gesture)
+}
+
+/// The component, if it is on a page of this profile.
+pub fn shown<'a>(deck: &'a Deck, profile: &Profile, id: ComponentId) -> Option<&'a Component> {
+    let mut placements = profile.pages.iter().flat_map(|page| &page.placements);
+    let is_shown = placements.any(|placement| placement.component == id);
+    deck.component(id).filter(|_| is_shown)
 }
 
 /// What a press on the computer means. Nothing for what only the phone can do.
@@ -83,9 +86,10 @@ pub fn meaning(component: &Component, gesture: Gesture) -> Option<Action> {
                 Gesture::Previous => Button::Previous,
                 Gesture::Next => Button::Next,
                 Gesture::Set { value } => Button::Seek(value.get()),
-                Gesture::Hold | Gesture::Unknown => return None,
+                _ => return None,
             },
         },
+        (Kind::Touchpad(settings), gesture) => Action::Point(Pointing::of(gesture, *settings)?),
         (Kind::App { id }, Gesture::Tap) => Action::Start(Program::App(id.clone())),
         (Kind::Command { script, shell, .. }, Gesture::Tap) => {
             Action::Start(Program::Command(script.clone(), *shell))
@@ -120,7 +124,7 @@ fn slide(source: Source, gesture: Gesture) -> Option<Action> {
 
 #[cfg(test)]
 mod tests {
-    use temoto_deck::{Area, Grid, Modifier, Orientation, OutputDevice, Shortcut, Style};
+    use temoto_deck::{Area, Grid, Modifier, Orientation, OutputDevice, Shortcut, Style, Touchpad};
     use temoto_protocol::Fraction;
 
     use super::*;
@@ -200,6 +204,18 @@ mod tests {
         let use_desk = Change::UseOutput(Some("desk".into()));
         assert_eq!(output(Some(desk)), sound(use_desk));
         assert_eq!(touch(Kind::Output { device: None }, half), None);
+    }
+
+    #[test]
+    fn only_a_touchpad_moves_the_pointer() {
+        let release = Gesture::Release;
+        let touchpad = || Kind::Touchpad(Touchpad::default());
+        let up = Some(Action::Point(Pointing::Release));
+        assert_eq!(touch(touchpad(), release), up);
+        assert_eq!(touch(touchpad(), Gesture::Tap), None);
+        for kind in [Kind::Microphone, Kind::Media { player: None }] {
+            assert_eq!(touch(kind, release), None);
+        }
     }
 
     #[test]

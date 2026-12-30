@@ -27,6 +27,9 @@ internal abstract class LinkModule {
     abstract fun cable(impl: UsbCable): Cable
 
     @Binds
+    abstract fun radio(impl: WifiRadio): Radio
+
+    @Binds
     abstract fun discovery(impl: NsdDiscovery): Discovery
 }
 

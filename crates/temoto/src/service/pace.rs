@@ -37,7 +37,8 @@ impl Pace {
     }
 }
 
-/// A slider says a lot while it is dragged, and only its last value matters. Nobody taps as fast.
+/// A slider says a lot while it is dragged, and only its last value matters. A touchpad says even
+/// more, and leaves room for taps in between. Nobody taps as fast.
 /// What a phone says about its countdowns must not get lost, as it says so only once.
 fn cost(message: &FromPhone) -> f64 {
     match message {
@@ -45,6 +46,15 @@ fn cost(message: &FromPhone) -> f64 {
             gesture: Gesture::Set { .. },
             ..
         } => 1.0,
+        FromPhone::Touched {
+            gesture: Gesture::Move { .. } | Gesture::Scroll { .. } | Gesture::Zoom { .. },
+            ..
+        } => 0.5,
+        // A button must never stay down.
+        FromPhone::Touched {
+            gesture: Gesture::Release,
+            ..
+        } => 0.0,
         FromPhone::Touched { .. } | FromPhone::PageShown { .. } | FromPhone::WantBlobs { .. } => {
             4.0
         }
@@ -54,7 +64,7 @@ fn cost(message: &FromPhone) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use temoto_protocol::Fraction;
+    use temoto_protocol::{Fraction, PointerButton};
 
     use super::*;
 
@@ -80,6 +90,22 @@ mod tests {
         while pace.allows(&tap) {}
         let running = Vec::new();
         assert!(pace.allows(&FromPhone::Countdowns { running }));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_touchpad_is_never_cut_off() {
+        let mut pace = Pace::new();
+        let (x, y) = (1.0.into(), 1.0.into());
+        let click = Gesture::Click {
+            button: PointerButton::Left,
+        };
+        for each in 0..3600 {
+            assert!(pace.allows(&touched(Gesture::Move { x, y })), "{each}");
+            assert!(each % 15 != 0 || pace.allows(&touched(click)), "{each}");
+            tokio::time::advance(Duration::from_millis(16)).await;
+        }
+        while pace.allows(&touched(click)) {}
+        assert!(pace.allows(&touched(Gesture::Release)));
     }
 
     #[tokio::test(start_paused = true)]

@@ -3,5 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 17 and later ask the user for this before an app may talk to the local network. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Keeps the Wi-Fi awake while the touchpad is used. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.usb.accessory" android:required="false" />
 </manifest>

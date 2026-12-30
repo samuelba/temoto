@@ -8,7 +8,7 @@ mod turning;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
-use temoto_deck::{Component, ComponentId, Deck, PageId, Profile, ProfileId};
+use temoto_deck::{Component, ComponentId, Deck, Kind, PageId, Profile, ProfileId};
 use temoto_link::hub::{ConnectionId, Event, Hub, Link, PAIRING_OPEN, Phone};
 use temoto_link::identity::Fingerprint;
 use temoto_link::pairing::Digits;
@@ -16,6 +16,7 @@ use temoto_protocol::{FromDesktop, FromPhone};
 use temoto_system::art;
 use temoto_system::audio::{Audio, Change};
 use temoto_system::focused::Focused;
+use temoto_system::keys::Devices as Input;
 use temoto_system::media::Media;
 use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
@@ -29,8 +30,9 @@ use super::layout::layout;
 use super::measuring::{Measuring, Readings};
 use super::pace::Pace;
 use super::pictures::{Covers, Pictures};
+use super::pointing::Pointing;
 use super::programs::Programs;
-use super::request::{Answer, Request, Status};
+use super::request::{Answer, KeyAccess, Request, Status};
 use super::state::{self, Told, World};
 use super::steps::{Ask, LOCKED};
 use super::touch::{self, Action};
@@ -96,6 +98,8 @@ struct Service {
     updates: Updates,
     websites: Websites,
     keyboard: Keyboard,
+    /// The phone and the touchpad that hold a button of the mouse down.
+    holding: Option<(ConnectionId, ComponentId)>,
     work: JoinSet<Done>,
 }
 
@@ -158,10 +162,10 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         updates: parts.updates,
         websites: parts.websites,
         keyboard: parts.keyboard,
+        holding: None,
         work: JoinSet::new(),
     };
-    let mut sound = service.audio.sound();
-    let mut players = service.media.players();
+    let (mut sound, mut players) = (service.audio.sound(), service.media.players());
     let (mut locked, mut focused) = (parts.locked, parts.focused);
     let mut measuring = Measuring::start();
     let mut updates = service.updates.status();
@@ -174,6 +178,8 @@ pub async fn run(parts: Parts, stop: impl Future<Output = ()>) {
         service.world.sound = sound.borrow_and_update().clone();
         service.world.players = players.borrow_and_update().clone();
         service.world.locked = *locked.borrow_and_update();
+        service.world.pointer = keys.borrow_and_update().pointer == KeyAccess::Allowed;
+        service.let_go();
         service.see(&focused.borrow_and_update());
         service.world.actions = service.programs.statuses().clone();
         service.load_covers();
@@ -347,6 +353,8 @@ impl Service {
                 self.programs.refuse(component);
                 Err(LOCKED.to_owned())
             }
+            Action::Point(_) if is_locked => Err(LOCKED.to_owned()),
+            Action::Point(pointing) => self.point(component, pointing, phone),
             Action::Sound(change) if is_locked && change.is_for_microphone() => {
                 Err(LOCKED.to_owned())
             }
@@ -370,6 +378,46 @@ impl Service {
         };
         if let Some(answer) = answer {
             reply(answer, result);
+        }
+    }
+
+    /// Only whoever holds a button of the mouse lets go of it.
+    fn point(
+        &mut self,
+        component: ComponentId,
+        pointing: Pointing,
+        phone: Option<ConnectionId>,
+    ) -> Result<(), String> {
+        let toucher = phone.map(|phone| (phone, component));
+        if pointing == Pointing::Release {
+            if self.holding.is_none() || self.holding != toucher {
+                return Ok(());
+            }
+            self.holding = None;
+        }
+        self.keyboard.point(pointing)?;
+        if matches!(pointing, Pointing::Press(_)) {
+            self.holding = toucher;
+        }
+        Ok(())
+    }
+
+    /// Lets go of a button of the mouse once nobody can do that from the phone any more.
+    fn let_go(&mut self) {
+        let Some((connection, touchpad)) = self.holding else {
+            return;
+        };
+        let can_release = !self.world.locked
+            && self.phones.get(&connection).is_some_and(|connected| {
+                let profile = profile(&self.deck, &self.devices, connected.phone.fingerprint);
+                let shown = touch::shown(&self.deck, profile, touchpad);
+                shown.is_some_and(|component| matches!(component.kind, Kind::Touchpad(_)))
+            });
+        if !can_release {
+            self.holding = None;
+            if let Err(error) = self.keyboard.point(Pointing::Release) {
+                tracing::debug!(error, "the button is up already");
+            }
         }
     }
 
@@ -461,7 +509,10 @@ impl Service {
             }
             Request::UseUsb(phone, on, answer) => reply(answer, self.use_usb(phone, on)),
             Request::LookForUpdate(answer) => self.updates.look(answer),
-            Request::AllowKeys(answer) => self.keyboard.allow(answer),
+            Request::AllowKeys(answer) => self.keyboard.allow(Input::Keyboard, answer),
+            Request::AllowPointer(answer) => {
+                self.keyboard.allow(Input::KeyboardAndPointer, answer);
+            }
             Request::SkipUpdate(version, answer) => self.updates.skip(version, answer),
             Request::LookDaily(on, answer) => self.updates.look_daily(on, answer),
             Request::Quit => return true,

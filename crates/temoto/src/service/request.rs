@@ -41,6 +41,8 @@ pub enum Request {
     LookForUpdate(Answer<Option<Version>>),
     /// Asks the user whether Temoto may press keys.
     AllowKeys(Answer<()>),
+    /// Asks the user whether Temoto may move the pointer too.
+    AllowPointer(Answer<()>),
     SkipUpdate(Version, Answer<()>),
     LookDaily(bool, Answer<()>),
     Quit,
@@ -76,6 +78,9 @@ pub struct Status {
     /// Whether components can press keys.
     #[serde(default)]
     pub keys: KeyAccess,
+    /// Whether touchpads can move the pointer.
+    #[serde(default)]
+    pub pointer: KeyAccess,
     /// Whether the desktop tells which app is in front.
     #[serde(default)]
     pub knows_front: bool,

@@ -105,6 +105,10 @@ fn control(component: &Component, profile: &Profile) -> protocol::Control {
         | Kind::Output { .. }
         | Kind::Sequence { .. } => button(false),
         Kind::Command { confirm, .. } => button(*confirm),
+        Kind::Touchpad(settings) => protocol::Control::Touchpad {
+            buttons: settings.buttons,
+            pages: settings.pages,
+        },
         Kind::System { metric, view, .. } => {
             let view = match view {
                 MetricView::Value => protocol::View::Value,
@@ -230,6 +234,7 @@ pub fn usual_icon(kind: &Kind) -> Option<IconSource> {
         Kind::Shortcut(_) => "keyboard",
         Kind::Text { .. } => "text-cursor-input",
         Kind::Sequence { .. } => "list-checks",
+        Kind::Touchpad(_) => "touchpad",
         Kind::Website { url } => match Website::read(url) {
             Some(website) => return Some(IconSource::Website(website.origin)),
             None => GLOBE,

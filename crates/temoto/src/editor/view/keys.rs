@@ -87,17 +87,36 @@ impl App {
 
     /// Nothing once keys can be pressed.
     pub(super) fn key_access_view(&self) -> Option<Element<'_, Message>> {
+        let missing = "This desktop does not let programs press keys. It takes the RemoteDesktop \
+                       portal, which GNOME, KDE Plasma and COSMIC have.";
+        let ask = "Your desktop asks you once whether Temoto may press keys.";
+        self.access_view(self.status.keys, missing, ask, Message::AllowKeys)
+    }
+
+    /// Nothing once the pointer can be moved.
+    pub(super) fn pointer_access_view(&self) -> Option<Element<'_, Message>> {
+        let missing = "This desktop does not let programs move the pointer. It takes the \
+                       RemoteDesktop portal, which GNOME, KDE Plasma and COSMIC have.";
+        let ask = "Your desktop asks you once whether Temoto may move the pointer, also if it may \
+                   press keys already. Both are allowed after that.";
+        self.access_view(self.status.pointer, missing, ask, Message::AllowPointer)
+    }
+
+    fn access_view(
+        &self,
+        access: KeyAccess,
+        missing: &'static str,
+        ask: &'static str,
+        allow: Message,
+    ) -> Option<Element<'_, Message>> {
         let palette = self.palette;
         let note = |text: &'static str| style::note(text, palette);
-        let content = match self.status.keys {
+        let content = match access {
             KeyAccess::Allowed => return None,
-            KeyAccess::Missing => Column::new().push(note(
-                "This desktop does not let programs press keys. It takes the RemoteDesktop \
-                 portal, which GNOME, KDE Plasma and COSMIC have.",
-            )),
+            KeyAccess::Missing => Column::new().push(note(missing)),
             KeyAccess::NotAllowed => column![
-                note("Your desktop asks you once whether Temoto may press keys."),
-                primary_button(Icon::Done, "Allow", palette, Message::AllowKeys),
+                note(ask),
+                primary_button(Icon::Done, "Allow", palette, allow),
             ],
             KeyAccess::Asking => Column::new().push(note("Answer the question of your desktop.")),
         };

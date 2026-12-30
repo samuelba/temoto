@@ -91,6 +91,10 @@ async fn the_editor_reaches_the_service() {
                     changes.send_modify(|status| status.keys = KeyAccess::Allowed);
                     answer.send(Ok(())).unwrap();
                 }
+                Request::AllowPointer(answer) => {
+                    changes.send_modify(|status| status.pointer = KeyAccess::Allowed);
+                    answer.send(Ok(())).unwrap();
+                }
                 other => panic!("{other:?}"),
             }
         }
@@ -118,7 +122,11 @@ async fn the_editor_reaches_the_service() {
     assert_eq!(failures[&ComponentId(7)], "no such lamp");
 
     client.allow_keys().await.unwrap();
-    assert_eq!(client.status().await.unwrap().keys, KeyAccess::Allowed);
+    let status = client.status().await.unwrap();
+    assert_eq!(status.keys, KeyAccess::Allowed);
+    assert_eq!(status.pointer, KeyAccess::Missing);
+    client.allow_pointer().await.unwrap();
+    assert_eq!(client.status().await.unwrap().pointer, KeyAccess::Allowed);
 
     service.release_name(ipc::BUS_NAME).await.unwrap();
     let end = timeout(Duration::from_secs(5), async {

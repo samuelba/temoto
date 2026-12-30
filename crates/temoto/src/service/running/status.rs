@@ -19,6 +19,7 @@ impl Service {
             Transport::Network(_) => Way::Network,
             Transport::Usb => Way::Usb,
         };
+        let access = *self.keyboard.access().borrow();
         Status {
             phones: self
                 .devices
@@ -49,7 +50,8 @@ impl Service {
             failures: self.programs.failures().clone(),
             outputs: self.world.sound.outputs.clone(),
             playing: self.world.sound.apps.keys().cloned().collect(),
-            keys: *self.keyboard.access().borrow(),
+            keys: access.keys,
+            pointer: access.pointer,
             knows_front: self.world.front != Focused::Unknown,
             website_icons: *self.websites.changes().borrow(),
         }

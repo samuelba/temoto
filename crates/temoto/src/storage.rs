@@ -16,6 +16,7 @@ use sha2::{Digest as _, Sha256};
 use temoto_deck::{Deck, ProfileId};
 use temoto_link::identity::{Fingerprint, Identity, IdentityPem};
 use temoto_protocol::Hex;
+use temoto_system::keys;
 use temoto_update::Version;
 
 pub use backups::{Backup, Backups};
@@ -37,6 +38,14 @@ pub enum StoredDeck {
     Read(Deck),
     /// It makes no sense, and is kept in this file.
     Unreadable(PathBuf),
+}
+
+/// What opens the keyboard, and maybe the pointer, without asking the user again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyToken {
+    pub token: String,
+    /// It is worth nothing for others.
+    pub devices: keys::Devices,
 }
 
 /// The phones that may connect, and those to use over USB.
@@ -204,13 +213,26 @@ impl Storage {
         store::save(&self.updates_file(), updates)
     }
 
-    /// What opens the keyboard without asking the user again.
-    pub fn key_token(&self) -> Option<String> {
-        or_default(&self.key_token_file())
+    /// Before there were touchpads, it was only the text of a token for the keyboard.
+    pub fn key_token(&self) -> Option<KeyToken> {
+        let file = self.key_token_file();
+        let bytes = store::bytes(&file).ok().flatten()?;
+        match store::parse::<Option<String>>(&bytes, |_| Ok(())) {
+            Ok(token) => token.map(|token| KeyToken {
+                token,
+                devices: keys::Devices::Keyboard,
+            }),
+            Err(_) => or_default(&file),
+        }
     }
 
-    pub fn save_key_token(&self, token: Option<&str>) -> io::Result<()> {
-        store::save(&self.key_token_file(), &token)
+    /// Stays as it was for the keyboard alone, so that an earlier Temoto can read it.
+    pub fn save_key_token(&self, token: Option<&KeyToken>) -> io::Result<()> {
+        let file = self.key_token_file();
+        match token {
+            Some(both) if both.devices != keys::Devices::Keyboard => store::save(&file, &token),
+            _ => store::save(&file, &token.map(|token| &token.token)),
+        }
     }
 
     /// The certificate phones know this desktop by. A new one means that all must pair again.
@@ -293,10 +315,29 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let storage = Storage::at(folder.path());
         assert_eq!(storage.key_token(), None);
-        storage.save_key_token(Some("a token")).unwrap();
-        assert_eq!(storage.key_token().as_deref(), Some("a token"));
+        for devices in [keys::Devices::Keyboard, keys::Devices::KeyboardAndPointer] {
+            let token = KeyToken {
+                token: "a token".into(),
+                devices,
+            };
+            storage.save_key_token(Some(&token)).unwrap();
+            assert_eq!(storage.key_token(), Some(token));
+        }
         storage.save_key_token(None).unwrap();
         assert_eq!(storage.key_token(), None);
+    }
+
+    #[test]
+    fn a_permission_from_before_touchpads_is_for_the_keyboard() {
+        let folder = tempfile::tempdir().unwrap();
+        let storage = Storage::at(folder.path());
+        let file = folder.path().join("data/keyboard.ron");
+        store::write(&file, "Some(\"a token\")").unwrap();
+        let token = storage.key_token().unwrap();
+        assert_eq!(token.token, "a token");
+        assert_eq!(token.devices, keys::Devices::Keyboard);
+        storage.save_key_token(Some(&token)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "Some(\"a token\")");
     }
 
     #[test]

@@ -5,14 +5,15 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use temoto_protocol::{
-    ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Dial, Face, FromDesktop,
-    FromPhone, Gesture, Grid, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED, Message as _,
-    Orientation, Page, Pair, Placed, Progress, Refusal, Secret, State, VERSION, View,
-    VolumeControl,
+    ActionStatus, Area, BlobId, ComponentState, Control, Countdown, Dial, Distance, Face,
+    FromDesktop, FromPhone, Gesture, Grid, Hex, Icon, Layout, MAX_MESSAGE, MAX_WANTED,
+    Message as _, Orientation, Page, Pair, Placed, PointerButton, Progress, Refusal, Secret, Side,
+    State, VERSION, View, VolumeControl,
 };
 
 fn from_phone() -> Vec<FromPhone> {
     let touched = |component, gesture| FromPhone::Touched { component, gesture };
+    let click = |button| Gesture::Click { button };
     vec![
         FromPhone::Hello {
             version: VERSION,
@@ -38,6 +39,35 @@ fn from_phone() -> Vec<FromPhone> {
         touched(2, Gesture::PlayPause),
         touched(2, Gesture::Next),
         touched(3, Gesture::Hold),
+        touched(
+            4,
+            Gesture::Move {
+                x: 1.5.into(),
+                y: (-2.0).into(),
+            },
+        ),
+        touched(
+            4,
+            Gesture::Scroll {
+                x: 0.0.into(),
+                y: 12.5.into(),
+            },
+        ),
+        touched(4, Gesture::Zoom { steps: -1 }),
+        touched(4, click(PointerButton::Left)),
+        touched(4, click(PointerButton::Right)),
+        touched(4, click(PointerButton::Middle)),
+        touched(
+            4,
+            Gesture::Press {
+                button: PointerButton::Left,
+            },
+        ),
+        touched(4, Gesture::Release),
+        touched(4, Gesture::Swipe { to: Side::Left }),
+        touched(4, Gesture::Swipe { to: Side::Right }),
+        touched(4, Gesture::Swipe { to: Side::Up }),
+        touched(4, Gesture::Swipe { to: Side::Down }),
         FromPhone::WantBlobs {
             ids: [Hex([0xab; 16])].into(),
         },
@@ -187,6 +217,10 @@ fn controls() -> Vec<Control> {
             seconds: true,
             date: false,
             dial: Some(Dial::Station),
+        },
+        Control::Touchpad {
+            buttons: true,
+            pages: false,
         },
     ]
 }
@@ -356,6 +390,30 @@ fn odd_numbers_never_break_a_message() {
     }
     let far = br#"{"type":"touched","component":1,"gesture":{"type":"set","value":1e9}}"#;
     let gesture = Gesture::Set { value: 1.0.into() };
+    assert_eq!(
+        FromPhone::from_json(far).unwrap(),
+        FromPhone::Touched {
+            component: 1,
+            gesture
+        }
+    );
+}
+
+#[test]
+fn a_finger_never_moves_further_than_a_screen() {
+    for (value, sent) in [
+        (f32::NAN, 0.0),
+        (f32::NEG_INFINITY, -4096.0),
+        (1e9, 4096.0),
+        (-3.5, -3.5),
+    ] {
+        assert_eq!(Distance::from(value).get(), sent, "{value}");
+    }
+    let far = br#"{"type":"touched","component":1,"gesture":{"type":"move","x":1e99,"y":0}}"#;
+    let gesture = Gesture::Move {
+        x: 4096.0.into(),
+        y: 0.0.into(),
+    };
     assert_eq!(
         FromPhone::from_json(far).unwrap(),
         FromPhone::Touched {

@@ -1,10 +1,11 @@
-//! Pressing keys, through the desktop's `RemoteDesktop` portal.
+//! Pressing keys and moving the pointer, through the desktop's `RemoteDesktop` portal.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
+use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 use zbus::proxy::{OwnerChangedStream, SignalStream};
 use zbus::{Connection, OwnedObjectPath, Proxy, Variant};
@@ -15,6 +16,7 @@ const PORTAL: &str = "RemoteDesktop";
 const INTERFACE: &str = "org.freedesktop.portal.RemoteDesktop";
 const SESSION: &str = "org.freedesktop.portal.Session";
 const KEYBOARD: u32 = 1;
+const POINTER: u32 = 2;
 const UNTIL_REVOKED: u32 = 2;
 const PRESSED: u32 = 1;
 const RELEASED: u32 = 0;
@@ -24,8 +26,50 @@ const READY: Duration = Duration::from_millis(200);
 const PAUSE: Duration = Duration::from_millis(5);
 const ENTER: u32 = 0xff0d;
 const TAB: u32 = 0xff09;
+const CTRL: u16 = 29;
+const VERTICAL: u32 = 0;
 
-/// The desktop's permission to press keys, while it lasts.
+/// What a session is for. The permission for one is none for the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+pub enum Devices {
+    #[default]
+    Keyboard,
+    KeyboardAndPointer,
+}
+
+impl Devices {
+    const fn bits(self) -> u32 {
+        match self {
+            Self::Keyboard => KEYBOARD,
+            Self::KeyboardAndPointer => KEYBOARD | POINTER,
+        }
+    }
+
+    const fn are_in(self, bits: u32) -> bool {
+        bits & self.bits() == self.bits()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Right,
+    Middle,
+}
+
+impl Button {
+    /// As in `input-event-codes.h`.
+    const fn code(self) -> i32 {
+        match self {
+            Self::Left => 0x110,
+            Self::Right => 0x111,
+            Self::Middle => 0x112,
+        }
+    }
+}
+
+/// The desktop's permission to press keys, and to move the pointer if it was asked for that, while
+/// it lasts.
 pub struct Session {
     desktop: Proxy<'static>,
     itself: Proxy<'static>,
@@ -43,11 +87,12 @@ pub enum End {
     Gone,
 }
 
-/// Whether the desktop can let programs press keys.
-pub async fn is_available(bus: &Connection) -> zbus::Result<bool> {
+/// The most that the desktop can let programs do.
+pub async fn available(bus: &Connection) -> zbus::Result<Option<Devices>> {
     let desktop = Proxy::new(bus, DESTINATION, PATH, INTERFACE).await?;
     let devices: u32 = desktop.get_property("AvailableDeviceTypes").await?;
-    Ok(devices & KEYBOARD != 0)
+    let all = [Devices::KeyboardAndPointer, Devices::Keyboard];
+    Ok(all.into_iter().find(|each| each.are_in(devices)))
 }
 
 impl fmt::Debug for Session {
@@ -59,10 +104,11 @@ impl fmt::Debug for Session {
 }
 
 impl Session {
-    /// Asks the user, unless `token` is from the last time that they allowed it. Also gives the
-    /// token for the next time. Nothing when the user says no.
+    /// Asks the user, unless `token` is from the last time that they allowed the same devices. Also
+    /// gives the token for the next time. Nothing when the user says no.
     pub async fn open(
         bus: &Connection,
+        devices: Devices,
         token: Option<&str>,
     ) -> zbus::Result<Option<(Self, Option<String>)>> {
         let desktop = Proxy::new(bus, DESTINATION, PATH, INTERFACE).await?;
@@ -84,7 +130,7 @@ impl Session {
             itself,
             path,
         };
-        match session.start(bus, token).await {
+        match session.start(bus, devices, token).await {
             Ok(Some(token)) => Ok(Some((session, token))),
             other => {
                 session.close().await;
@@ -97,10 +143,11 @@ impl Session {
     async fn start(
         &self,
         bus: &Connection,
+        devices: Devices,
         token: Option<&str>,
     ) -> zbus::Result<Option<Option<String>>> {
         let mut options: Options<'_> = HashMap::from([
-            ("types", Variant::from(KEYBOARD)),
+            ("types", Variant::from(devices.bits())),
             ("persist_mode", Variant::from(UNTIL_REVOKED)),
         ]);
         if let Some(token) = token {
@@ -118,10 +165,10 @@ impl Session {
         let Some(started) = started.await? else {
             return Ok(None);
         };
-        let devices = started
+        let given = started
             .get("devices")
-            .and_then(|devices| u32::try_from(devices.clone()).ok());
-        if devices.is_some_and(|devices| devices & KEYBOARD == 0) {
+            .and_then(|given| u32::try_from(given.clone()).ok());
+        if given.is_some_and(|given| !devices.are_in(given)) {
             return Ok(None);
         }
         sleep(READY).await;
@@ -166,11 +213,52 @@ impl Session {
         Ok(())
     }
 
+    /// Moves the pointer, to the right and down.
+    pub async fn move_by(&self, x: f64, y: f64) -> zbus::Result<()> {
+        self.point("NotifyPointerMotion", (x, y)).await
+    }
+
+    /// Goes to what is further right and down, by about as many pixels.
+    pub async fn scroll(&self, x: f64, y: f64) -> zbus::Result<()> {
+        self.point("NotifyPointerAxis", (x, y)).await
+    }
+
+    pub async fn button(&self, button: Button, is_down: bool) -> zbus::Result<()> {
+        let state = if is_down { PRESSED } else { RELEASED };
+        let options: Options<'_> = HashMap::new();
+        let body = (&self.path, options, button.code(), state);
+        self.call("NotifyPointerButton", &body).await
+    }
+
+    /// Turns the wheel while Ctrl is held, as there is no gesture for it. Above 0 it zooms in.
+    pub async fn zoom(&self, steps: i32) -> zbus::Result<()> {
+        let ctrl = |state| self.notify("NotifyKeyboardKeycode", CTRL.into(), state);
+        let mut result = ctrl(PRESSED).await;
+        if result.is_ok() {
+            let options: Options<'_> = HashMap::new();
+            let body = (&self.path, options, VERTICAL, steps.saturating_neg());
+            result = self.call("NotifyPointerAxisDiscrete", &body).await;
+        }
+        // Also after an error, as a key that stays down makes the keyboard useless.
+        result.and(ctrl(RELEASED).await)
+    }
+
+    async fn point(&self, method: &str, (x, y): (f64, f64)) -> zbus::Result<()> {
+        let options: Options<'_> = HashMap::new();
+        self.call(method, &(&self.path, options, x, y)).await
+    }
+
     async fn notify(&self, method: &str, key: u32, state: u32) -> zbus::Result<()> {
         let options: Options<'_> = HashMap::new();
-        self.desktop
-            .call_method(method, &(&self.path, options, key.cast_signed(), state))
-            .await?;
+        let body = (&self.path, options, key.cast_signed(), state);
+        self.call(method, &body).await
+    }
+
+    async fn call<B>(&self, method: &str, body: &B) -> zbus::Result<()>
+    where
+        B: Serialize + zbus::zvariant::DynamicType,
+    {
+        self.desktop.call_method(method, body).await?;
         Ok(())
     }
 
