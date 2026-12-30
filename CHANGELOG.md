@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/samuelba/temoto/compare/v0.8.0...v0.9.0) (2026-12-30)
+
+
+### Features
+
+* follow windows by their title (experimental) (@samuelba) ([2a85d60](https://github.com/samuelba/temoto/commit/2a85d606e035d5589e14e9ad94f50cbca4d2ef41))
+
+
+### Bug Fixes
+
+* bring open apps to the front when they are started again (@samuelba) ([65b2c70](https://github.com/samuelba/temoto/commit/65b2c7005d4c005ee758eec34b57a3144ad2ed42))
+
 ## [0.8.0](https://github.com/samuelba/temoto/compare/v0.7.0...v0.8.0) (2026-12-30)
 
 
