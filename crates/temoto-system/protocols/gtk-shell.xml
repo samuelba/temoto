@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The part of GNOME's own protocol that announces the launch of an app. -->
+<protocol name="gtk">
+  <interface name="gtk_shell1" version="3">
+    <event name="capabilities">
+      <arg name="capabilities" type="uint"/>
+    </event>
+
+    <request name="get_gtk_surface">
+      <arg name="gtk_surface" type="new_id" interface="gtk_surface1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+
+    <request name="set_startup_id">
+      <arg name="startup_id" type="string" allow-null="true"/>
+    </request>
+
+    <request name="system_bell">
+      <arg name="surface" type="object" interface="gtk_surface1" allow-null="true"/>
+    </request>
+
+    <request name="notify_launch" since="3">
+      <arg name="startup_id" type="string"/>
+    </request>
+  </interface>
+
+  <!-- Never made here, so its requests are left out. -->
+  <interface name="gtk_surface1" version="3"/>
+</protocol>
