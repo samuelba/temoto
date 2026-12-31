@@ -5,8 +5,7 @@
 
 ### Features
 
-* bring open apps to the front on GNOME ([aa1f225](https://github.com/samuelba/temoto/commit/aa1f22567f7c604f7513a2d1efc08bdd3605e855))
-* bring open apps to the front on GNOME ([9da7c70](https://github.com/samuelba/temoto/commit/9da7c70f33553d5b5489ba7b98cf73d1c55e0365))
+* bring open apps to the front on GNOME (@samuelba) ([9da7c70](https://github.com/samuelba/temoto/commit/9da7c70f33553d5b5489ba7b98cf73d1c55e0365))
 
 ## [0.9.0](https://github.com/samuelba/temoto/compare/v0.8.0...v0.9.0) (2026-12-30)
 
