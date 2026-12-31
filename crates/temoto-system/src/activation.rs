@@ -4,6 +4,8 @@
 //! seconds. Temoto may have inherited the one it was started with itself, which must not be passed
 //! on: apps would use it instead of asking for their own, and stay behind other windows.
 
+mod gtk;
+
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -22,10 +24,14 @@ use wayland_protocols::xdg::activation::v1::client::xdg_activation_token_v1::{
 };
 use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 
+use gtk::client::gtk_shell1::GtkShell1;
+
 /// The second is for X11, and for older apps on Wayland.
 const VARIABLES: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
 /// Starting an app without a token is better than waiting longer.
 const WITHIN: Duration = Duration::from_millis(500);
+/// Linux makes a new one each time it is read.
+const RANDOM_ID: &str = "/proc/sys/kernel/random/uuid";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ActivationError {
@@ -47,41 +53,67 @@ pub enum ActivationError {
     Wait(#[from] tokio::task::JoinError),
 }
 
-/// A token for the next app. Only COSMIC is asked, as others want to see a click for it.
-pub(crate) async fn token() -> Option<String> {
-    let is_cosmic = current_desktop()?.iter().any(|name| name == "cosmic");
-    if !is_cosmic {
-        return None;
+/// How a desktop lets apps come to the front that were not started with a click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// COSMIC gives a token to whoever asks.
+    Ask,
+    /// GNOME wants to see a click for its tokens, but takes the ID of a launch it was told about.
+    Announce,
+}
+
+impl Way {
+    fn of(desktop: &[String]) -> Option<Self> {
+        desktop.iter().find_map(|name| match name.as_str() {
+            "cosmic" => Some(Self::Ask),
+            "gnome" => Some(Self::Announce),
+            _ => None,
+        })
     }
-    ask(None)
+}
+
+/// A token for the next app, on desktops where one is known to work.
+pub(crate) async fn token() -> Option<String> {
+    let way = Way::of(&current_desktop()?)?;
+    get(way, None)
         .await
         .inspect_err(|error| tracing::warn!(%error, "an open app may stay behind other windows"))
         .ok()
 }
 
-/// Asks another display than the one of the session.
-pub async fn token_at(socket: PathBuf) -> Result<String, ActivationError> {
-    ask(Some(socket)).await
+/// Gets it from another display than the one of the session.
+pub async fn token_at(way: Way, socket: PathBuf) -> Result<String, ActivationError> {
+    get(way, Some(socket)).await
 }
 
-async fn ask(socket: Option<PathBuf>) -> Result<String, ActivationError> {
-    let asking = tokio::task::spawn_blocking(move || request(socket));
+async fn get(way: Way, socket: Option<PathBuf>) -> Result<String, ActivationError> {
+    let asking = tokio::task::spawn_blocking(move || request(way, socket));
     timeout(WITHIN, asking)
         .await
         .map_err(|_| ActivationError::TooSlow)??
 }
 
-fn request(socket: Option<PathBuf>) -> Result<String, ActivationError> {
+fn request(way: Way, socket: Option<PathBuf>) -> Result<String, ActivationError> {
     let connection = match socket {
         Some(socket) => Connection::from_socket(UnixStream::connect(socket)?)?,
         None => Connection::connect_to_env()?,
     };
     let (globals, mut queue) = registry_queue_init::<Given>(&connection)?;
-    let activation: XdgActivationV1 = globals.bind(&queue.handle(), 1..=1, ())?;
-    activation
-        .get_activation_token(&queue.handle(), ())
-        .commit();
     let mut given = Given::default();
+    match way {
+        Way::Ask => {
+            let activation: XdgActivationV1 = globals.bind(&queue.handle(), 1..=1, ())?;
+            activation
+                .get_activation_token(&queue.handle(), ())
+                .commit();
+        }
+        Way::Announce => {
+            let shell: GtkShell1 = globals.bind(&queue.handle(), 3..=3, ())?;
+            let launch = std::fs::read_to_string(RANDOM_ID)?.trim().to_owned();
+            shell.notify_launch(launch.clone());
+            given.token = Some(launch);
+        }
+    }
     queue.roundtrip(&mut given)?;
     given.token.ok_or(ActivationError::Refused)
 }
@@ -129,12 +161,22 @@ impl Dispatch<XdgActivationTokenV1, ()> for Given {
 }
 
 delegate_noop!(Given: ignore XdgActivationV1);
+delegate_noop!(Given: ignore GtkShell1);
 
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
 
     use super::*;
+
+    #[test]
+    fn only_desktops_where_it_works_are_asked() {
+        let way =
+            |names: &[&str]| Way::of(&names.iter().map(ToString::to_string).collect::<Vec<_>>());
+        assert_eq!(way(&["cosmic"]), Some(Way::Ask));
+        assert_eq!(way(&["ubuntu", "gnome"]), Some(Way::Announce));
+        assert_eq!(way(&["kde"]), None);
+    }
 
     #[test]
     fn an_inherited_token_is_never_passed_on() {
